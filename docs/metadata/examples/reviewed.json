@@ -1,0 +1,188 @@
+{
+  "schemaVersion": "1.0.0",
+  "imageId": "fixture-occurrence-a",
+  "originalFile": {
+    "sourceId": "fixture-source-a",
+    "relativePath": "synthetic/bridge.jpg",
+    "fileName": "bridge.jpg",
+    "mediaType": "image/jpeg",
+    "sizeBytes": 2048,
+    "modifiedAt": "2026-11-01T00:00:00Z",
+    "createdAt": null
+  },
+  "embeddedEvidence": [
+    {
+      "id": "e1",
+      "container": "exif",
+      "origin": "embedded",
+      "key": "Exif.Photo.DateTimeOriginal",
+      "raw": "2024:06:01 14:23:10",
+      "observedAt": "2026-11-01T00:00:00Z"
+    },
+    {
+      "id": "e2",
+      "container": "xmp",
+      "origin": "embedded",
+      "key": "dc:description[x-default]",
+      "raw": "Footbridge at dusk.",
+      "observedAt": "2026-11-01T00:00:00Z"
+    },
+    {
+      "id": "e3",
+      "container": "exif",
+      "origin": "embedded",
+      "key": "GPS composite",
+      "raw": {
+        "latitude": -30,
+        "longitude": 150
+      },
+      "observedAt": "2026-11-01T00:00:00Z"
+    }
+  ],
+  "assertions": [
+    {
+      "id": "a1",
+      "field": "date",
+      "value": {
+        "kind": "capture",
+        "local": "2024-06-01T14:23:10",
+        "precision": "second"
+      },
+      "status": "observed",
+      "provenance": {
+        "kind": "embedded",
+        "at": "2026-11-01T00:00:00Z",
+        "evidenceIds": [
+          "e1"
+        ]
+      }
+    },
+    {
+      "id": "a2",
+      "field": "description",
+      "value": "Footbridge at dusk.",
+      "status": "observed",
+      "provenance": {
+        "kind": "embedded",
+        "at": "2026-11-01T00:00:00Z",
+        "evidenceIds": [
+          "e2"
+        ]
+      },
+      "language": "en"
+    },
+    {
+      "id": "a3",
+      "field": "location",
+      "value": {
+        "kind": "originalGps",
+        "coordinates": {
+          "latitude": -30,
+          "longitude": 150
+        }
+      },
+      "status": "observed",
+      "provenance": {
+        "kind": "embedded",
+        "at": "2026-11-01T00:00:00Z",
+        "evidenceIds": [
+          "e3"
+        ]
+      }
+    },
+    {
+      "id": "a4",
+      "field": "description",
+      "value": "A narrow footbridge crosses a creek at twilight.",
+      "status": "suggested",
+      "provenance": {
+        "kind": "provider",
+        "at": "2026-11-01T00:00:00Z",
+        "runId": "run1"
+      },
+      "language": "en",
+      "confidence": 0.76
+    },
+    {
+      "id": "a5",
+      "field": "description",
+      "value": "Footbridge over the creek at dusk.",
+      "status": "confirmed",
+      "provenance": {
+        "kind": "human",
+        "at": "2026-11-01T00:00:00Z"
+      },
+      "language": "en",
+      "supersedesIds": [
+        "a2"
+      ],
+      "review": {
+        "at": "2026-11-01T00:00:00Z",
+        "reviewerId": "fixture-reviewer"
+      }
+    },
+    {
+      "id": "a6",
+      "field": "ocr",
+      "value": null,
+      "status": "unknown",
+      "provenance": {
+        "kind": "provider",
+        "at": "2026-11-01T00:00:00Z",
+        "runId": "run1"
+      }
+    },
+    {
+      "id": "a7",
+      "field": "location",
+      "value": {
+        "kind": "contextual",
+        "name": "Example Reserve"
+      },
+      "status": "suggested",
+      "provenance": {
+        "kind": "context",
+        "at": "2026-11-01T00:00:00Z",
+        "method": "nearby reviewed capture"
+      }
+    },
+    {
+      "id": "a8",
+      "field": "person",
+      "value": {
+        "name": "Sample Person",
+        "region": {
+          "referenceFrame": "oriented-image",
+          "x": 0.3,
+          "y": 0.2,
+          "width": 0.15,
+          "height": 0.22
+        }
+      },
+      "status": "confirmed",
+      "provenance": {
+        "kind": "human",
+        "at": "2026-11-01T00:00:00Z"
+      },
+      "review": {
+        "at": "2026-11-01T00:00:00Z",
+        "reviewerId": "fixture-reviewer"
+      }
+    }
+  ],
+  "processingRuns": [
+    {
+      "id": "run1",
+      "capabilities": [
+        "description",
+        "ocr"
+      ],
+      "provider": "synthetic-provider",
+      "model": "fixture-vision",
+      "modelRevision": "r1",
+      "outputSchemaVersion": "1.0.0",
+      "preprocessingVersion": "rgb-v1",
+      "completedAt": "2026-11-01T00:00:00Z"
+    }
+  ]
+}

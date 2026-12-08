@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/PhotoArchive.Application/PhotoArchive.Application.csproj" />
+    <Project Path="src/PhotoArchive.Desktop/PhotoArchive.Desktop.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/PhotoArchive.ArchitectureTests/PhotoArchive.ArchitectureTests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,12 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:PhotoArchive.Desktop"
+        x:Class="PhotoArchive.Desktop.MainWindow"
+        x:DataType="local:MainWindowViewModel"
+        Width="720" Height="460" MinWidth="320" MinHeight="240"
+        Title="PhotoArchive" WindowStartupLocation="CenterScreen">
+  <StackPanel Margin="32" Spacing="12" VerticalAlignment="Center">
+    <TextBlock Text="PhotoArchive" FontSize="32" FontWeight="SemiBold" />
+    <TextBlock Text="{Binding Status}" TextWrapping="Wrap" />
+  </StackPanel>
+</Window>
