@@ -2,5 +2,6 @@
   <ItemGroup>
     <ProjectReference Include="../PhotoArchive.Application/PhotoArchive.Application.csproj" />
     <PackageReference Include="Microsoft.Data.Sqlite" />
+    <InternalsVisibleTo Include="PhotoArchive.InventoryTests" />
   </ItemGroup>
 </Project>

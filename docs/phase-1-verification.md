@@ -76,6 +76,8 @@ Raw results are in the ignored fixture directory at `.artifacts/inventory-tests/
 
 ## Known limitations and acceptance
 
+Phase 2 migrated a copy of this benchmark catalogue. The 80,000 observations and five jobs were retained. USB, SMB, physical file-symlink and case-sensitive NTFS qualification below remain outstanding. [Phase 2 verification](phase-2-verification.md)
+
 - Exercise physical USB unplug/replug, drive-letter reassignment and a genuinely different device at the old letter. Confirm persisted identity and inventory through restart. Exercise a dedicated SMB/UNC fixture, mapped-drive reconnect and share replacement or failover. These physical cases are outstanding.
 - Verify the system folder picker, keyboard accessibility and visual layout in the owner's desktop session. The UI Automation pass exercised the views and controls above with a pre-registered synthetic source.
 - File-level symlink setup was attempted but Windows reported that the session lacked the required privilege. Lookup and reparse handling for file links are covered by a deterministic filesystem double. Per-directory case-sensitive behavior is also covered with a double, with physical case-sensitive NTFS qualification outstanding.

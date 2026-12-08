@@ -2,7 +2,9 @@
 
 PhotoArchive is a local-first desktop application for cataloguing and searching large photographic archives. Portable descriptions and tags belong with each photograph, in the image or a companion XMP sidecar. The local catalogue indexes those fields and retains private and operational state.
 
-Phase 1 adds a Windows x64, read-only inventory. Register an explicit directory in **Storage sources**, select it, then choose **Start scan**. **Jobs** shows durable progress and controls. **Inventory** lists filename-extension candidates with filters and pagination. Candidate discovery reads filesystem attributes and preserves the registered archive.
+PhotoArchive provides read-only inventory and metadata extraction on Windows x64. Register an explicit directory in **Storage sources**, select it, then choose **Start scan**. **Jobs** shows durable progress and controls. **Inventory** lists filename-extension candidates with filters and pagination.
+
+For metadata extraction, configure a trusted local [ExifTool installation](docs/phase-2-metadata.md#setup-and-provider-choice). Once discovery completes, select a source and choose **Extract metadata**. Select an inventory item and choose **Inspect metadata** to see existing observations, raw evidence and conflicts. Extraction leaves images and sidecars intact.
 
 ## Build and run
 
@@ -26,6 +28,7 @@ dotnet run --project src/PhotoArchive.Desktop --no-build --no-restore -- --works
 - [Requirements and MVP](docs/requirements.md)
 - [Architecture](docs/architecture.md)
 - [Phase 1 inventory design, formats and safety](docs/phase-1-inventory.md)
+- [Phase 2 metadata design, provider and formats](docs/phase-2-metadata.md)
 - [Metadata contract and standards mappings](docs/metadata.md)
 - [Architecture decision records](docs/decisions.md)
 - [Technology evaluation](docs/technology.md)
@@ -33,6 +36,7 @@ dotnet run --project src/PhotoArchive.Desktop --no-build --no-restore -- --works
 - [Developer workflow](docs/development.md)
 - [Phase 0 verification](docs/phase-0-verification.md)
 - [Phase 1 verification and performance](docs/phase-1-verification.md)
+- [Phase 2 verification and performance](docs/phase-2-verification.md)
 - [Repository guidance](AGENTS.md)
 
 Source code is distributed under the [MIT license](LICENSE).

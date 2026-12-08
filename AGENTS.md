@@ -11,7 +11,7 @@
 - Use the pinned .NET feature band, nullable reference types, repository EditorConfig, central package versions and lock files. Use asynchronous I/O and cancellation where the feature needs them. Keep generated output out of source control.
 - Build and run all tests for changes. Verify the evaluated project graph when changing boundaries. Use deterministic synthetic fixtures or explicitly authorised fixtures within the repository. Exercise failure, cancellation, restart and recovery when changing durable workflows.
 - Update the applicable requirements, architecture decisions, metadata contract or phase acceptance criteria with behavioural changes. Record actual verification and any skipped checks.
-- Keep development writes inside the repository and test catalogues and archives under approved repository-local fixture directories. Obtain explicit owner approval before committing or pushing. Phase 1 permits read-only discovery and private catalogue writes. Start later phases only after owner approval.
+- Keep development writes inside the repository and test catalogues and archives under approved repository-local fixture directories. Obtain explicit owner approval before committing or pushing. Phase 2 permits read-only discovery and metadata extraction with private catalogue writes. Start later phases only after owner approval.
 
 ## Privacy and file safety
 

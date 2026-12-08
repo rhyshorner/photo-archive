@@ -50,6 +50,19 @@
                 <TextBlock Classes="metric" Text="{Binding Overview.ActiveJobs}" />
               </StackPanel></Border>
             </Grid>
+            <Border Classes="panel">
+              <StackPanel Spacing="6">
+                <TextBlock Classes="heading" Text="Metadata extraction" />
+                <WrapPanel ItemSpacing="16" LineSpacing="6">
+                  <TextBlock Text="{Binding MetadataCounts.Pending, StringFormat='Awaiting {0:N0}'}" />
+                  <TextBlock Text="{Binding MetadataCounts.Complete, StringFormat='Extracted {0:N0}'}" />
+                  <TextBlock Text="{Binding MetadataCounts.Partial, StringFormat='Partial {0:N0}'}" />
+                  <TextBlock Text="{Binding MetadataCounts.Failed, StringFormat='Failed {0:N0}'}" />
+                  <TextBlock Text="{Binding MetadataCounts.Stale, StringFormat='Stale {0:N0}'}" />
+                  <TextBlock Text="{Binding MetadataCounts.Active, StringFormat='Active jobs {0:N0}'}" />
+                </WrapPanel>
+              </StackPanel>
+            </Border>
             <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
               <Border Classes="panel"><StackPanel Spacing="8">
                 <TextBlock Classes="heading" Text="Recent scans" />
@@ -105,6 +118,11 @@
                   </WrapPanel>
                   <TextBlock Text="{Binding Review}" IsVisible="{Binding CanConfirm}" TextWrapping="Wrap" />
                   <Button Content="Confirm binding" Click="ConfirmBinding" IsVisible="{Binding CanConfirm}" />
+                  <TextBlock Text="{Binding MetadataCoverage}" TextWrapping="Wrap" />
+                  <WrapPanel ItemSpacing="8" LineSpacing="8">
+                    <Button Content="Extract metadata" Click="ExtractMetadata" IsEnabled="{Binding CanExtract}" />
+                    <Button Content="Re-extract all" Click="ReextractMetadata" IsEnabled="{Binding CanExtract}" />
+                  </WrapPanel>
                 </StackPanel>
               </Border>
             </StackPanel>
@@ -124,6 +142,11 @@
                       PlaceholderText="Any availability" AutomationProperties.Name="Filter by availability">
               <ComboBox.ItemTemplate><DataTemplate x:DataType="local:AvailabilityChoice"><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
             </ComboBox>
+            <ComboBox Width="162" ItemsSource="{Binding MetadataStatuses}" SelectedIndex="{Binding MetadataStatusIndex, Mode=TwoWay}" AutomationProperties.Name="Filter by metadata status" />
+            <ComboBox Width="170" ItemsSource="{Binding CaptureOptions}" SelectedIndex="{Binding CaptureIndex, Mode=TwoWay}" AutomationProperties.Name="Filter by capture date availability" />
+            <ComboBox Width="150" ItemsSource="{Binding GpsOptions}" SelectedIndex="{Binding GpsIndex, Mode=TwoWay}" AutomationProperties.Name="Filter by GPS availability" />
+            <TextBox Width="126" PlaceholderText="Detected format" Text="{Binding DetectedFormat, Mode=TwoWay}" AutomationProperties.Name="Filter by detected format" />
+            <TextBox Width="126" PlaceholderText="Camera model" Text="{Binding Camera, Mode=TwoWay}" AutomationProperties.Name="Filter by camera model" />
             <Button Content="Apply filters" Click="ApplyFilters" IsEnabled="{Binding Ready}" />
           </WrapPanel>
           <Grid Grid.Row="1" Margin="8,0,16,0" ColumnDefinitions="1.1*,1.65*,*,65,75,126,128">
@@ -135,10 +158,10 @@
             <TextBlock Grid.Column="5" Text="Modified" FontWeight="SemiBold" />
             <TextBlock Grid.Column="6" Text="Availability" FontWeight="SemiBold" />
           </Grid>
-          <ListBox Grid.Row="2" ItemsSource="{Binding Items}" AutomationProperties.Name="Image candidates">
+          <ListBox Grid.Row="2" ItemsSource="{Binding Items}" SelectedItem="{Binding SelectedImage, Mode=TwoWay}" AutomationProperties.Name="Image candidates">
             <ListBox.ItemTemplate>
               <DataTemplate x:DataType="local:InventoryRow">
-                <Grid ColumnDefinitions="1.1*,1.65*,*,65,75,126,128">
+                <Grid ColumnDefinitions="1.1*,1.65*,*,65,75,126,128" RowDefinitions="Auto,Auto" RowSpacing="3">
                   <TextBlock Classes="cell" Text="{Binding Name}" ToolTip.Tip="{Binding Name}" />
                   <TextBlock Grid.Column="1" Classes="cell" Text="{Binding Path}" ToolTip.Tip="{Binding Path}" />
                   <TextBlock Grid.Column="2" Classes="cell" Text="{Binding Source}" ToolTip.Tip="{Binding Source}" />
@@ -146,6 +169,8 @@
                   <TextBlock Grid.Column="4" Classes="cell" Text="{Binding Size}" ToolTip.Tip="{Binding Size}" />
                   <TextBlock Grid.Column="5" Classes="cell" Text="{Binding Modified}" ToolTip.Tip="{Binding Modified}" />
                   <TextBlock Grid.Column="6" Classes="cell" Text="{Binding Availability}" />
+                  <TextBlock Grid.Row="1" Grid.ColumnSpan="7" Classes="cell" Text="{Binding MetadataLine}"
+                             ToolTip.Tip="{Binding MetadataLine}" />
                 </Grid>
               </DataTemplate>
             </ListBox.ItemTemplate>
@@ -153,6 +178,7 @@
           <Grid Grid.Row="3" ColumnDefinitions="*,Auto">
             <TextBlock Text="{Binding InventoryStatus}" VerticalAlignment="Center" />
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+              <Button Content="Inspect metadata" Click="InspectMetadata" IsEnabled="{Binding CanInspectMetadata}" />
               <Button Content="Previous page" Click="PreviousPage" IsEnabled="{Binding CanPrevious}" />
               <Button Content="Next page" Click="NextPage" IsEnabled="{Binding CanNext}" />
             </StackPanel>
@@ -167,8 +193,11 @@
                      AutomationProperties.Name="Scan jobs">
               <ListBox.ItemTemplate>
                 <DataTemplate x:DataType="inventory:ScanJob">
-                  <Grid ColumnDefinitions="54,*,Auto" ColumnSpacing="8">
-                    <TextBlock Text="{Binding Id, StringFormat='Scan {0}'}" />
+                  <Grid ColumnDefinitions="88,*,Auto" ColumnSpacing="8">
+                    <StackPanel Orientation="Horizontal" Spacing="4">
+                      <TextBlock Text="{Binding Kind}" />
+                      <TextBlock Text="{Binding Id}" />
+                    </StackPanel>
                     <TextBlock Grid.Column="1" Text="{Binding SourceName}" TextTrimming="CharacterEllipsis" />
                     <TextBlock Grid.Column="2" Text="{Binding State}" />
                   </Grid>
@@ -178,7 +207,7 @@
           </Grid>
           <Border Grid.Column="1" Classes="panel" VerticalAlignment="Top">
             <StackPanel Spacing="12">
-              <TextBlock Classes="heading" Text="Scan progress" />
+              <TextBlock Classes="heading" Text="Job progress" />
               <TextBlock Text="{Binding JobDetails}" TextWrapping="Wrap" />
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <Button Content="Pause" Click="PauseJob" IsEnabled="{Binding CanPause}" />
@@ -195,6 +224,8 @@
             <TextBlock Classes="heading" Text="Local workspace" />
             <SelectableTextBlock Text="{Binding Workspace}" TextWrapping="Wrap" />
             <TextBlock Text="The catalogue and scan diagnostics are stored here on this computer." TextWrapping="Wrap" />
+            <TextBlock Classes="heading" Text="Metadata provider" Margin="0,10,0,0" />
+            <TextBlock Text="{Binding ProviderStatus}" TextWrapping="Wrap" />
           </StackPanel>
         </Border>
       </TabItem>

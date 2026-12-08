@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using Avalonia;
 using PhotoArchive.Application.Inventory;
+using PhotoArchive.Application.Metadata;
 using PhotoArchive.Infrastructure.Inventory;
+using PhotoArchive.Infrastructure.Metadata;
 
 namespace PhotoArchive.Desktop;
 
@@ -15,6 +17,7 @@ internal static class Program
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PhotoArchive");
         using var shutdown = new CancellationTokenSource();
         SqliteCatalogue? catalogue = null;
+        ExifToolProvider? provider = null;
         Task? worker = null;
         try
         {
@@ -24,8 +27,13 @@ internal static class Program
                 catalogue = new SqliteCatalogue(workspace, TimeProvider.System);
                 var files = new WindowsArchiveFileSystem();
                 var log = new OperationLog(catalogue.WorkspacePath);
-                var scanner = new ScanWorker(catalogue, files, TimeProvider.System, log.Write);
-                viewModel = new MainWindowViewModel(new InventoryService(catalogue, files, TimeProvider.System), workspace);
+                var executable = Environment.GetEnvironmentVariable("PHOTOARCHIVE_EXIFTOOL");
+                provider = new ExifToolProvider(executable);
+                var extractor = new MetadataWorker(catalogue, catalogue, files,
+                    new WindowsMetadataFiles(files), provider, TimeProvider.System);
+                var scanner = new ScanWorker(catalogue, files, TimeProvider.System, log.Write, extractor);
+                viewModel = new MainWindowViewModel(new InventoryService(catalogue, files, TimeProvider.System),
+                    workspace, catalogue, !string.IsNullOrWhiteSpace(executable));
                 worker = Task.Run(() => scanner.RunAsync(shutdown.Token));
             }
             catch (Exception exception)
@@ -51,6 +59,7 @@ internal static class Program
             {
                 if (worker is null || worker.Wait(TimeSpan.FromSeconds(5)))
                 {
+                    provider?.Dispose();
                     catalogue?.Dispose();
                 }
             }

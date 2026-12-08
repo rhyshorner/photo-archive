@@ -58,6 +58,24 @@ internal sealed partial class MainWindow : Window
     private async void StartScan(object? sender, RoutedEventArgs args) => await Model.ScanAsync();
     private async void ConfirmBinding(object? sender, RoutedEventArgs args) => await Model.ConfirmAsync();
     private async void ApplyFilters(object? sender, RoutedEventArgs args) => await Model.FilterAsync();
+    private async void ExtractMetadata(object? sender, RoutedEventArgs args) => await Model.ExtractAsync(false);
+    private async void ReextractMetadata(object? sender, RoutedEventArgs args) => await Model.ExtractAsync(true);
+    private async void InspectMetadata(object? sender, RoutedEventArgs args)
+    {
+        if (Model.SelectedImage is not { } row)
+        {
+            return;
+        }
+        try
+        {
+            var record = await Model.ReadMetadataAsync(row.Id);
+            await new MetadataInspector(row, record).ShowDialog(this);
+        }
+        catch (Exception)
+        {
+            Model.SetStatus("Metadata details could not be read from the catalogue.");
+        }
+    }
     private async void PreviousPage(object? sender, RoutedEventArgs args) => await Model.PageAsync(false);
     private async void NextPage(object? sender, RoutedEventArgs args) => await Model.PageAsync(true);
     private async void PauseJob(object? sender, RoutedEventArgs args) => await Model.ControlAsync(JobAction.Pause);

@@ -1,6 +1,9 @@
+using PhotoArchive.Application.Metadata;
+
 namespace PhotoArchive.Application.Inventory;
 
 public enum SourceAvailability { Available, Offline, Inaccessible, ReviewRequired }
+public enum JobKind { Inventory, Metadata }
 public enum SourceKind { Fixed, Removable, Network, Other }
 public enum JobState { Queued, Running, Paused, Waiting, Completed, Failed, Cancelled }
 public enum JobAction { Pause, Resume, Cancel }
@@ -29,12 +32,14 @@ public sealed record Candidate(string Key, string RelativePath, string Extension
 public sealed record ScanJob(
     long Id, Guid SourceId, string SourceName, int Binding, JobState State,
     DateTimeOffset CreatedAt, DateTimeOffset? StartedAt, DateTimeOffset? EndedAt, long Candidates,
-    long Directories, long Skipped, long Errors, int Retries, bool Partial, string? LastError)
+    long Directories, long Skipped, long Errors, int Retries, bool Partial, string? LastError,
+    JobKind Kind = JobKind.Inventory)
 {
     public TimeSpan Elapsed => (EndedAt ?? DateTimeOffset.UtcNow) - (StartedAt ?? CreatedAt);
 }
 
-public sealed record ScanLease(long JobId, string Token, StorageSource Source, int Retries, bool Recovered);
+public sealed record ScanLease(long JobId, string Token, StorageSource Source, int Retries, bool Recovered,
+    JobKind Kind = JobKind.Inventory);
 public sealed record Checkpoint(
     WorkDirectory Directory, string InitialStamp, IReadOnlyList<WorkDirectory> Children,
     IReadOnlyList<Candidate> Candidates, bool FinishDirectory = false,
@@ -43,10 +48,12 @@ public sealed record Checkpoint(
 public sealed record InventoryItem(
     Guid Id, Guid SourceId, string SourceName, string RelativePath, string FileName, string Extension,
     string Format, long Size, DateTimeOffset? CreatedAt, DateTimeOffset ModifiedAt, FileAttributes Attributes,
-    DateTimeOffset FirstSeen, DateTimeOffset LastSeen, long Revision, FileAvailability Availability, long SessionId);
+    DateTimeOffset FirstSeen, DateTimeOffset LastSeen, long Revision, FileAvailability Availability, long SessionId,
+    MetadataStatus MetadataState = MetadataStatus.Pending, MetadataProjection? Metadata = null);
 
 public sealed record InventoryFilter(
-    Guid? SourceId = null, string? FileName = null, string? Extension = null, FileAvailability? Availability = null);
+    Guid? SourceId = null, string? FileName = null, string? Extension = null, FileAvailability? Availability = null,
+    MetadataFilter? Metadata = null);
 
 public sealed record InventoryPage(IReadOnlyList<InventoryItem> Items, string? NextCursor);
 public sealed record Overview(int Sources, int AvailableSources, long Candidates, int ActiveJobs);

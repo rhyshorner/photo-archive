@@ -7,13 +7,13 @@ public sealed partial class SqliteCatalogue
 {
     private const string JobColumns = """
         j.id, j.source_id, s.name, j.binding, j.state, j.created_at, j.started_at, j.ended_at,
-        j.candidates, j.directories, j.skipped, j.errors, j.retries, j.partial, j.last_error
+        j.candidates, j.directories, j.skipped, j.errors, j.retries, j.partial, j.last_error, j.kind
         """;
 
     public long Enqueue(Guid sourceId) => Write(transaction =>
     {
         var source = ReadSource(transaction.Connection!, transaction, sourceId);
-        using var active = Command(transaction, "SELECT id FROM jobs WHERE source_id=@source AND state<4",
+        using var active = Command(transaction, "SELECT id FROM jobs WHERE source_id=@source AND kind=0 AND state<4",
             ("source", Id(sourceId)));
         if (active.ExecuteScalar() is long existing)
         {
@@ -61,7 +61,7 @@ public sealed partial class SqliteCatalogue
         new(reader.GetInt64(0), Guid.Parse(reader.GetString(1)), reader.GetString(2), reader.GetInt32(3),
             (JobState)reader.GetInt32(4), Time(reader.GetInt64(5)), Time(reader, 6), Time(reader, 7),
             reader.GetInt64(8), reader.GetInt64(9), reader.GetInt64(10), reader.GetInt64(11),
-            reader.GetInt32(12), reader.GetBoolean(13), Text(reader, 14));
+            reader.GetInt32(12), reader.GetBoolean(13), Text(reader, 14), (JobKind)reader.GetInt32(15));
 
     public bool Control(long id, JobAction action)
     {
@@ -92,8 +92,9 @@ public sealed partial class SqliteCatalogue
         Guid sourceId;
         int retries;
         bool recovered;
+        JobKind kind;
         using (var select = Command(transaction, """
-                   SELECT id, source_id, retries, state FROM jobs
+                   SELECT id, source_id, retries, state, kind FROM jobs
                    WHERE state=0 OR (state=3 AND due_at<=@now) OR (state=1 AND lease_until<=@now)
                    ORDER BY id LIMIT 1
                    """, ("now", now)))
@@ -108,17 +109,18 @@ public sealed partial class SqliteCatalogue
             sourceId = Guid.Parse(reader.GetString(1));
             retries = reader.GetInt32(2);
             recovered = reader.GetInt32(3) == (int)JobState.Running;
+            kind = (JobKind)reader.GetInt32(4);
         }
 
         var token = Guid.NewGuid().ToString("N");
         using var update = Command(transaction, """
             UPDATE jobs SET state=1, started_at=COALESCE(started_at,@now), lease=@token,
                 lease_until=@expiry WHERE id=@id;
-            UPDATE sources SET last_attempt=@now WHERE id=@source;
+            UPDATE sources SET last_attempt=@now WHERE id=@source AND @kind=0;
             """, ("now", now), ("token", token), ("expiry", now + (long)duration.TotalMilliseconds),
-            ("id", jobId), ("source", Id(sourceId)));
+            ("id", jobId), ("source", Id(sourceId)), ("kind", (int)kind));
         update.ExecuteNonQuery();
-        return new ScanLease(jobId, token, ReadSource(transaction.Connection!, transaction, sourceId), retries, recovered);
+        return new ScanLease(jobId, token, ReadSource(transaction.Connection!, transaction, sourceId), retries, recovered, kind);
     });
 
     private const string Fence = "id=@id AND state=1 AND lease=@token AND lease_until>@now";
@@ -185,9 +187,9 @@ public sealed partial class SqliteCatalogue
                 errors=errors+@partial, last_error=COALESCE(last_error,@error), lease=NULL, lease_until=NULL
             WHERE id=@id;
             UPDATE sources SET authoritative_job=@id, last_success=@now
-            WHERE id=@source AND binding=@binding AND (SELECT partial FROM jobs WHERE id=@id)=0;
+            WHERE id=@source AND binding=@binding AND @kind=0 AND (SELECT partial FROM jobs WHERE id=@id)=0;
             """, ("id", lease.JobId), ("now", now), ("partial", partial ? 1 : 0), ("error", error),
-            ("source", Id(lease.Source.Id)), ("binding", lease.Source.Binding));
+            ("source", Id(lease.Source.Id)), ("binding", lease.Source.Binding), ("kind", (int)lease.Kind));
         update.ExecuteNonQuery();
     });
 

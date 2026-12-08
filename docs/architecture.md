@@ -43,7 +43,7 @@ Register an explicit stable source ID with root path, platform capabilities and 
 
 ## Background jobs
 
-The desktop lifetime starts one inventory worker per instance. SQLite owns scan sessions, directory checkpoints, attempts, retry schedules and fenced leases. The inventory worker replays incomplete directories and commits each batch with its progress. Pausing and cancelling revoke the lease and keep previously committed observations. Future job kinds can introduce input revisions, priority and additional compute budgets when they are needed. [Phase 1 implementation and recovery](phase-1-inventory.md).
+The desktop lifetime starts one worker per instance. SQLite owns scan and metadata jobs, checkpoints, attempts, retry schedules and fenced leases. Inventory replays incomplete directories. Metadata uses an occurrence cursor, provider version and image and companion observations. Both processes commit outputs with their checkpoints. Pausing and cancelling revoke leases and preserve committed observations. [Phase 1 implementation and recovery](phase-1-inventory.md), [Phase 2 metadata lifecycle](phase-2-metadata.md).
 
 ```mermaid
 stateDiagram-v2

@@ -15,10 +15,14 @@ internal static class WindowsDirectoryHandles
     private const int FileIdInfo = 18;
     private const int FileCaseSensitiveInfo = 23;
 
-    internal static SafeFileHandle Open(string path)
+    internal static SafeFileHandle Open(string path) => Open(path, ReadAttributes, ShareAll);
+
+    internal static SafeFileHandle OpenRead(string path) => Open(path, 0x80000000, 1);
+
+    private static SafeFileHandle Open(string path, uint access, uint share)
     {
         var extended = path.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + path[2..] : @"\\?\" + path;
-        var handle = CreateFile(extended, ReadAttributes, ShareAll, 0, OpenExisting, OpenDirectory | OpenReparsePoint, 0);
+        var handle = CreateFile(extended, access, share, 0, OpenExisting, OpenDirectory | OpenReparsePoint, 0);
         if (handle.IsInvalid)
         {
             var error = Marshal.GetLastWin32Error();
@@ -106,6 +110,8 @@ internal static class WindowsDirectoryHandles
         public uint IndexLow;
 
         public readonly long Modified => ((long)ModifiedHigh << 32) | ModifiedLow;
+        public readonly long Created => ((long)CreatedHigh << 32) | CreatedLow;
+        public readonly long Size => ((long)SizeHigh << 32) | SizeLow;
     }
 
     [StructLayout(LayoutKind.Sequential)]

@@ -1,10 +1,11 @@
 using System.Globalization;
+using PhotoArchive.Application.Metadata;
 
 namespace PhotoArchive.Application.Inventory;
 
 public sealed class ScanWorker(
     IInventoryStore store, IArchiveFileSystem fileSystem, TimeProvider time,
-    Action<OperationEvent>? diagnostics = null)
+    Action<OperationEvent>? diagnostics = null, MetadataWorker? metadata = null)
 {
     public const int BatchSize = 128;
     public static readonly TimeSpan LeaseDuration = TimeSpan.FromSeconds(30);
@@ -57,7 +58,20 @@ public sealed class ScanWorker(
         try
         {
             Report(lease, lease.Recovered ? "LeaseRecovered" : "Claimed");
-            Process(lease, stopped.Token);
+            if (lease.Kind == JobKind.Metadata)
+            {
+                var extractor = metadata ?? throw new ArchiveReadException("ProviderUnavailable", true);
+                await extractor.ProcessAsync(lease, stopped.Token).ConfigureAwait(false);
+                var job = store.Job(lease.JobId);
+                if (job.State is JobState.Completed or JobState.Waiting)
+                {
+                    Report(lease, job.State.ToString());
+                }
+            }
+            else
+            {
+                Process(lease, stopped.Token);
+            }
         }
         catch (OperationCanceledException) when (stopped.IsCancellationRequested)
         {

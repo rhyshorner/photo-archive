@@ -4,7 +4,7 @@ namespace PhotoArchive.Infrastructure.Inventory;
 
 public sealed partial class SqliteCatalogue
 {
-    private const int SchemaVersion = 2;
+    private const int SchemaVersion = 3;
 
     private static void Migrate(SqliteConnection connection)
     {
@@ -33,8 +33,48 @@ public sealed partial class SqliteCatalogue
             indexes.ExecuteNonQuery();
         }
 
+        if (current < 3)
+        {
+            using var metadata = Command(transaction, MetadataSchema);
+            metadata.ExecuteNonQuery();
+        }
+
         transaction.Commit();
     }
+
+    private const string MetadataSchema = """
+        ALTER TABLE jobs ADD COLUMN kind INTEGER NOT NULL DEFAULT 0 CHECK(kind IN (0,1));
+        ALTER TABLE jobs ADD COLUMN metadata_cursor INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE jobs ADD COLUMN metadata_upper INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE jobs ADD COLUMN metadata_force INTEGER NOT NULL DEFAULT 0;
+        DROP INDEX active_source_scan;
+        CREATE UNIQUE INDEX active_source_kind ON jobs(source_id, kind) WHERE state < 4;
+        CREATE TABLE metadata_runs (
+            id INTEGER PRIMARY KEY,
+            occurrence_id TEXT NOT NULL REFERENCES occurrences(id),
+            revision INTEGER NOT NULL,
+            provider_key TEXT NOT NULL,
+            input_key TEXT NOT NULL,
+            record_json TEXT NOT NULL,
+            UNIQUE (occurrence_id, revision, provider_key, input_key)
+        );
+        CREATE TABLE metadata_current (
+            occurrence_id TEXT PRIMARY KEY REFERENCES occurrences(id),
+            revision INTEGER NOT NULL,
+            run_id INTEGER REFERENCES metadata_runs(id),
+            status INTEGER NOT NULL CHECK(status BETWEEN 1 AND 4),
+            detected_format TEXT,
+            capture_date TEXT,
+            camera TEXT,
+            width INTEGER,
+            height INTEGER,
+            gps INTEGER NOT NULL DEFAULT 0,
+            issue TEXT
+        ) WITHOUT ROWID;
+        CREATE INDEX metadata_current_status ON metadata_current(status);
+        CREATE INDEX metadata_current_format ON metadata_current(detected_format);
+        PRAGMA user_version=3;
+        """;
 
     private const string InitialSchema = """
         CREATE TABLE sources (

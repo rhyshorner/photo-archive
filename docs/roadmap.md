@@ -29,4 +29,8 @@ Phase numbers identify workstreams. Proceed by dependency and owner approval. Ea
 
 The Windows x64 slice registers explicit roots, stores inventory and jobs in local SQLite and exposes durable progress and offline state. Qualification covers local NTFS and deterministic failure scenarios. A dedicated physical removable drive and synthetic SMB share remain owner acceptance checks.
 
-Phase 1 implementation is ready for owner review. See the [inventory contract](phase-1-inventory.md) and [verification gate](phase-1-verification.md). Phase 2 should add a read-only evidence extraction slice keyed by occurrence ID and observation revision, with explicit format/sidecar qualification, provenance and deterministic fixture tests.
+Phase 1 was approved after owner review. See the [inventory contract](phase-1-inventory.md) and [remaining physical qualification](phase-1-verification.md#known-limitations-and-acceptance).
+
+## Phase 2 checkpoint
+
+Phase 2 delivers provider-backed, read-only extraction, conservative companion binding and a metadata inspector with revision-linked evidence. Review the [Phase 2 design](phase-2-metadata.md) and [verification](phase-2-verification.md) before approving synthetic exact duplicate detection in Phase 3.

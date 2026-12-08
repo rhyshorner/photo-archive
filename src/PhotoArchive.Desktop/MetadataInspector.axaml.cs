@@ -1,0 +1,72 @@
+using System.Text.Json;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using PhotoArchive.Application.Metadata;
+
+namespace PhotoArchive.Desktop;
+
+internal sealed partial class MetadataInspector : Window
+{
+    public MetadataInspector(InventoryRow row, MetadataRecord? record)
+    {
+        InitializeComponent();
+        DataContext = InspectorView.Build(row, record);
+    }
+
+    private void CloseInspector(object? sender, RoutedEventArgs args) => Close();
+}
+
+internal sealed record InspectorSection(string Heading, string Content, bool Expanded = false);
+internal sealed record InspectorEvidence(string Label, string Value);
+internal sealed record InspectorView(
+    string Name, string Status, IReadOnlyList<InspectorSection> Sections, IReadOnlyList<InspectorEvidence> Raw)
+{
+    public static InspectorView Build(InventoryRow row, MetadataRecord? record)
+    {
+        if (record is null)
+        {
+            return new InspectorView(row.Name, row.MetadataLine,
+                [new("Overview", "There is no stored extraction for this occurrence.", true)], []);
+        }
+        var sections = new List<InspectorSection>
+        {
+            new("Overview", $"{row.Path}\n{record.Provider.Name} {record.Provider.Version} · revision {record.Revision}\n" +
+                $"Observed {record.ObservedAt.ToLocalTime():g} · {record.Evidence.Count:N0} evidence items\n" +
+                (record.HasEmbeddedMetadata ? "Embedded EXIF, IPTC or XMP found." : "No embedded EXIF, IPTC or XMP reported."), true)
+        };
+        var groups = new (string Name, string[] Fields)[]
+        {
+            ("File properties", ["detectedFormat","mimeType","width","height","orientation","bitDepth","colourSpace","colourProfile","compression","thumbnailAvailable"]),
+            ("Capture and file dates", ["date"]),
+            ("Camera and exposure", ["cameraMake","cameraModel","lensMake","lensModel","exposureSeconds","aperture","iso","focalLengthMm","exposureCompensation","flash","meteringMode","exposureProgram","whiteBalance","software"]),
+            ("GPS and location", ["gps","location","country","state","city","sublocation"]),
+            ("Descriptions and keywords", ["title","caption","description","headline","keyword","subjectCode","event","activity","rating","label","classification"]),
+            ("People and regions", ["person","region"]),
+            ("Ownership and rights", ["creator","artist","copyright","rights","attribution","license"])
+        };
+        foreach (var (name, fields) in groups)
+        {
+            var assertions = record.Assertions.Where(item => fields.Contains(item.Field))
+                .Select(item => $"{item.Qualifier ?? item.Field}{(item.Language is null ? "" : $" [{item.Language}]")}: " +
+                    $"{Display(item.Value)}   (evidence {string.Join(", ", item.EvidenceIds)})").ToArray();
+            sections.Add(new InspectorSection(name, assertions.Length == 0 ? "No observations." : string.Join("\n", assertions)));
+        }
+        var conflicts = record.Conflicts.Count == 0 ? "No unresolved field conflicts recorded." :
+            "Unresolved conflicts: " + string.Join(", ", record.Conflicts);
+        var diagnostics = record.Issue is null ? "" : "\nExtraction issue: " + record.Issue;
+        var companions = string.Join("\n", record.Companions.Select(item => $"{item.Binding}: {item.Path}"));
+        sections.Add(new InspectorSection("Conflicts and extraction diagnostics", conflicts + diagnostics +
+            (companions.Length == 0 ? "" : "\n" + companions), record.Conflicts.Count > 0 || record.Issue is not null));
+        var raw = record.Evidence.Select(item => new InspectorEvidence(
+            $"#{item.Id} · {item.Origin} · {item.Tag.Group}:{item.Tag.Tag} [{item.Repetition}]" +
+            (item.Tag.Language is null ? "" : $" · {item.Tag.Language}") +
+            (item.Tag.Namespace is null ? "" : $" · {item.Tag.Namespace}"),
+            Display(item.Tag.Raw))).ToArray();
+        var status = row.MetadataState == MetadataStatus.Stale
+            ? "Stale · displaying a previous extraction" : $"{record.Status} · observed metadata";
+        return new InspectorView(row.Name, status, sections, raw);
+    }
+
+    private static string Display(JsonElement item) =>
+        item.ValueKind == JsonValueKind.String ? item.GetString() ?? "" : item.GetRawText();
+}

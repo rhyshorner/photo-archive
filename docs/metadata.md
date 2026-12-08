@@ -2,6 +2,8 @@
 
 The [JSON Schema](metadata/schema-v1.json) defines the versioned image record used for interchange between future application modules. [Observed metadata](metadata/examples/observed.json) and [reviewed metadata](metadata/examples/reviewed.json) are synthetic examples of the same image before and after enrichment. The canonical record is private by default. The portable representation is a deliberate projection into standard tags and selected XMP extensions.
 
+Phase 2 stores a complementary [observed extraction envelope](metadata/extraction-v1.json) containing provider/version, extraction status, occurrence revision, companion binding, source-qualified evidence and effective summaries. The initial canonical image record and examples retain their original version. [Extraction mappings and validation](phase-2-metadata.md#evidence-assertions-and-projection)
+
 ## Record and semantics
 
 | Section | Meaning |

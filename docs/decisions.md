@@ -38,3 +38,13 @@ Records marked **Accepted** set Phase 0 direction. **Provisional** entries ident
 | 018 Inventory worker lifecycle | Accepted for Phase 1 | Own a single cancellable worker at the existing desktop composition root. | SQLite remains the coordination mechanism. Evaluate Generic Host when more lifecycle-managed services exist. |
 
 See the [Phase 1 design](phase-1-inventory.md) for implementation details and deferred metadata refinements.
+
+## Phase 2 refinements
+
+| ADR | Status | Decision and rationale | Consequences and review |
+| --- | --- | --- | --- |
+| 019 Local read provider | Accepted for Phase 2 | Use an explicitly installed ExifTool 13.66-compatible provider with one persistent, bounded single-file request at a time. The benchmark showed a material startup cost for one process per file. | Retain raw grouped evidence. Qualify the exact binary, formats, security limits and licensing for distribution. |
+| 020 Companion binding | Accepted | Bind one unambiguous full-name or unique basename XMP companion and observe its identity independently. | Ambiguous, redirected and malformed companions remain visible without taking precedence over embedded evidence. |
+| 021 Revision-scoped extraction | Accepted | Extend the leased job queue and publish revision-checked evidence, observed assertions and filter projections in one SQLite transaction. | Schema 3 preserves Phase 1 catalogue rows. Extraction completeness, assertion status and current revision are independent. |
+
+See the [Phase 2 design](phase-2-metadata.md) and [verification](phase-2-verification.md).

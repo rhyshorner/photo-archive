@@ -192,7 +192,7 @@ public sealed class WindowsArchiveFileSystem : IArchiveFileSystem
         return (attributes & FileAttributes.Directory) != 0 ? info : throw new ArchiveReadException("EntryUnavailable");
     }
 
-    private static string? ReadDosPath(SafeFileHandle handle)
+    internal static string? ReadDosPath(SafeFileHandle handle)
     {
         var path = WindowsDirectoryHandles.FinalPath(handle, 0);
         if (path is null)
@@ -219,10 +219,10 @@ public sealed class WindowsArchiveFileSystem : IArchiveFileSystem
             : null;
     }
 
-    private static bool IsReadFailure(Exception exception) =>
+    internal static bool IsReadFailure(Exception exception) =>
         exception is IOException or UnauthorizedAccessException or Win32Exception or InventoryPolicyException or ArgumentException;
 
-    private static ArchiveReadException Translate(Exception exception)
+    internal static ArchiveReadException Translate(Exception exception)
     {
         if (exception is ArchiveReadException known)
         {

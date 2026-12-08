@@ -3,6 +3,7 @@ using System.Diagnostics.Metrics;
 using System.Globalization;
 using Microsoft.Data.Sqlite;
 using PhotoArchive.Application.Inventory;
+using PhotoArchive.Application.Metadata;
 
 namespace PhotoArchive.Infrastructure.Inventory;
 
@@ -62,12 +63,44 @@ public sealed partial class SqliteCatalogue
             parameters.Add(("status", (int)availability));
         }
 
+        if (filter.Metadata is { } metadata)
+        {
+            var current = $"({MetadataStatusSql}) IN (1,2)";
+            if (metadata.Status is { } status)
+            {
+                conditions.Add($"({MetadataStatusSql})=@metadataStatus");
+                parameters.Add(("metadataStatus", (int)status));
+            }
+            if (metadata.Capture is { } capture)
+            {
+                conditions.Add($"({current} AND m.capture_date IS NOT NULL)=@capture");
+                parameters.Add(("capture", capture));
+            }
+            if (metadata.Gps is { } gps)
+            {
+                conditions.Add($"({current} AND COALESCE(m.gps,0)=1)=@gps");
+                parameters.Add(("gps", gps));
+            }
+            if (!string.IsNullOrWhiteSpace(metadata.Format))
+            {
+                conditions.Add("m.revision=i.revision AND i.binding=s.binding AND upper(m.detected_format)=@format");
+                parameters.Add(("format", metadata.Format.Trim().ToUpperInvariant()));
+            }
+            if (!string.IsNullOrWhiteSpace(metadata.Camera))
+            {
+                conditions.Add($"{current} AND filename_contains(m.camera,@camera)");
+                parameters.Add(("camera", metadata.Camera.Trim()));
+            }
+        }
+
         using var connection = Open();
         using var command = Command(connection, $"""
             SELECT i.row_id, i.id, i.source_id, s.name, i.relative_path, i.file_name, i.extension, i.format,
                    i.size, i.created_ticks, i.modified_ticks, i.attributes, i.first_seen, i.last_seen,
-                   i.revision, ({AvailabilitySql}), i.last_job
+                   i.revision, ({AvailabilitySql}), i.last_job, ({MetadataStatusSql}),
+                   m.detected_format,m.capture_date,m.width,m.height,m.camera,m.gps
             FROM occurrences i JOIN sources s ON s.id=i.source_id
+            LEFT JOIN metadata_current m ON m.occurrence_id=i.id
             WHERE {string.Join(" AND ", conditions)} ORDER BY i.row_id LIMIT @limit
             """, parameters.ToArray());
         using var reader = command.ExecuteReader();
@@ -81,12 +114,16 @@ public sealed partial class SqliteCatalogue
             }
 
             last = reader.GetInt64(0);
+            var metadataState = (MetadataStatus)reader.GetInt32(17);
+            var projection = metadataState is MetadataStatus.Pending or MetadataStatus.Stale ? null :
+                new MetadataProjection(Text(reader, 18), Text(reader, 19), reader.IsDBNull(20) ? null : reader.GetInt32(20),
+                    reader.IsDBNull(21) ? null : reader.GetInt32(21), Text(reader, 22), reader.GetBoolean(23));
             items.Add(new InventoryItem(Guid.Parse(reader.GetString(1)), Guid.Parse(reader.GetString(2)),
                 reader.GetString(3), reader.GetString(4), reader.GetString(5), reader.GetString(6),
                 reader.GetString(7), reader.GetInt64(8), reader.IsDBNull(9) ? null : Utc(reader.GetInt64(9)),
                 Utc(reader.GetInt64(10)), (FileAttributes)reader.GetInt32(11), Time(reader.GetInt64(12)),
                 Time(reader.GetInt64(13)), reader.GetInt64(14), (FileAvailability)reader.GetInt32(15),
-                reader.GetInt64(16)));
+                reader.GetInt64(16), metadataState, projection));
         }
 
         return new InventoryPage(items, null);
