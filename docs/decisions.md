@@ -27,3 +27,14 @@ Records marked **Accepted** set Phase 0 direction. **Provisional** entries ident
 - ExifTool redistribution packaging, supported read formats, approved write matrix, and backup storage retention.
 - Local model and dataset selection, suburb/locality quality goals and vector index break-even.
 - XMP namespace/sidecar conventions and how approved edits interact with third-party catalogue tools.
+
+## Phase 1 refinements
+
+| ADR | Status | Decision and rationale | Consequences and review |
+| --- | --- | --- | --- |
+| 015 SQLite provider | Accepted for Phase 1 | Use Microsoft.Data.Sqlite 10.0.11 with its bundled engine, WAL and immediate writer transactions. | Independent connections permit short concurrent readers. Validate future runtime packaging and backup tooling. |
+| 016 Windows source identity | Accepted for Phase 1 | Verify handle-derived root ID with volume GUID or resolved UNC endpoint, and require explicit rebinding when normal evidence is insufficient. | Preserve records across disconnects. Confirm replacement as a new binding. SMB and removable storage need physical qualification. |
+| 017 Directory replay and absence | Accepted for Phase 1 | Store a durable directory queue and replay unfinished directories with fenced idempotent upserts. Publish absence by advancing the authoritative job marker only after a complete checked traversal. | Partial coverage preserves prior absence decisions. Live filesystem limitations and per-directory case policy are documented. |
+| 018 Inventory worker lifecycle | Accepted for Phase 1 | Own a single cancellable worker at the existing desktop composition root. | SQLite remains the coordination mechanism. Evaluate Generic Host when more lifecycle-managed services exist. |
+
+See the [Phase 1 design](phase-1-inventory.md) for implementation details and deferred metadata refinements.

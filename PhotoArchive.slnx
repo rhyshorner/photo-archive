@@ -2,8 +2,10 @@
   <Folder Name="/src/">
     <Project Path="src/PhotoArchive.Application/PhotoArchive.Application.csproj" />
     <Project Path="src/PhotoArchive.Desktop/PhotoArchive.Desktop.csproj" />
+    <Project Path="src/PhotoArchive.Infrastructure/PhotoArchive.Infrastructure.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/PhotoArchive.ArchitectureTests/PhotoArchive.ArchitectureTests.csproj" />
+    <Project Path="tests/PhotoArchive.InventoryTests/PhotoArchive.InventoryTests.csproj" />
   </Folder>
 </Solution>

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../src/PhotoArchive.Application/PhotoArchive.Application.csproj" />
+    <ProjectReference Include="../../src/PhotoArchive.Infrastructure/PhotoArchive.Infrastructure.csproj" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>FixtureRoot</_Parameter1>
+      <_Parameter2>$(MSBuildThisFileDirectory)../../.artifacts/inventory-tests</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
+</Project>

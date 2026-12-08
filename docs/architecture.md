@@ -20,13 +20,13 @@ flowchart TD
     UI[Avalonia views and view models] --> App[Application use cases and domain rules]
     Root[Desktop composition root] --> UI
     Root --> App
-    Root -.-> Adapters[Infrastructure adapters]
-    Adapters -.->|Implement application-owned contracts| App
-    Adapters -.-> SQLite[(SQLite and FTS5)]
-    Adapters -.-> Tools[File system and optional tools]
+    Root --> Adapters[Infrastructure adapters]
+    Adapters -->|Implement application-owned contracts| App
+    Adapters --> SQLite[(SQLite)]
+    Adapters --> Tools[Windows filesystem]
 ```
 
-Solid project dependencies in Phase 0 are Desktop → Application. The application assembly reserves the policy and use-case boundary and starts with no external dependencies. Infrastructure begins in Phase 1 with real source and inventory adapters. Future Desktop references Infrastructure solely for composition. Architecture tests use the declared project files and the verification pass also checks the evaluated graph. Feature modules remain namespaces until independent ownership or dependencies justify a new project.
+Desktop references Application and Infrastructure. Infrastructure references Application and implements its filesystem and catalogue contracts. Application depends only on the runtime. Desktop references Infrastructure at composition. Architecture tests use the declared project files and verification also checks the evaluated graph. Feature modules remain namespaces until independent ownership or dependencies justify a new project.
 
 | Module | Owns | Boundary |
 | --- | --- | --- |
@@ -43,7 +43,7 @@ Register an explicit stable source ID with root path, platform capabilities and 
 
 ## Background jobs
 
-A future .NET hosted coordinator starts with the desktop lifetime. SQLite owns job state (kind, scope, input revision, parameters, priority, state, cursor, attempt count, lease owner/expiry and next retry). Workers use bounded concurrency per source and compute class. Use a unique semantic key per work item and input revision. Claim work atomically and fence checkpoints and completion with the current lease token. Commit each output and checkpoint together when both share the catalogue transaction. Expired claims are eligible for recovery after inspecting any file-operation journal. Avoid duplicate effects on retry. Respect cancellation between bounded units and expose recoverable progress to the UI. Persist terminal errors with redacted context. Pause holds the cursor. Cancel preserves previously committed observations. Retry transient I/O with bounded backoff and place unavailable sources in a waiting state.
+The desktop lifetime starts one inventory worker per instance. SQLite owns scan sessions, directory checkpoints, attempts, retry schedules and fenced leases. The inventory worker replays incomplete directories and commits each batch with its progress. Pausing and cancelling revoke the lease and keep previously committed observations. Future job kinds can introduce input revisions, priority and additional compute budgets when they are needed. [Phase 1 implementation and recovery](phase-1-inventory.md).
 
 ```mermaid
 stateDiagram-v2

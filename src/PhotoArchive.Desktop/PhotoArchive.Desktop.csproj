@@ -5,6 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../PhotoArchive.Application/PhotoArchive.Application.csproj" />
+    <ProjectReference Include="../PhotoArchive.Infrastructure/PhotoArchive.Infrastructure.csproj" />
     <!-- Keep Avalonia's build telemetry task out of the build. -->
     <PackageReference Include="Avalonia.BuildServices" ExcludeAssets="all" PrivateAssets="all" />
     <PackageReference Include="Avalonia.Desktop" />

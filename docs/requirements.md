@@ -35,6 +35,6 @@ PhotoArchive helps people inventory, understand and explore collections accumula
 
 ## MVP and exclusions
 
-The first usable archive MVP is a read-only vertical slice of Phases 1–3 plus the baseline explorer and exact/lexical filters from Phase 8. A user can register sources, run or resume an incremental inventory, inspect extracted metadata, find exact duplicates and browse available and offline records. Simple navigable status and review of errors belong to the MVP. Phase 0 delivers only the shell, project boundary, contract documentation and roadmap.
+The first usable archive MVP is a read-only vertical slice of Phases 1–3 plus the baseline explorer and exact/lexical filters from Phase 8. A user can register sources, run or resume an incremental inventory, inspect extracted metadata, find exact duplicates and browse available and offline records. Phase 1 delivers registration, scan progress, basic filtered inventory and error summaries on Windows x64. [Implemented Phase 1 semantics](phase-1-inventory.md).
 
 MVP excludes mandatory AI, semantic/vector similarity, external services, geographic maps, biometric processing, portable writes, event inference and physical organisation. These remain later capabilities gated by the roadmap. Automatic deletion, unattended replacement of confirmed metadata and default external uploads are excluded product behaviours.

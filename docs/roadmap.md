@@ -25,6 +25,8 @@ Phase numbers identify workstreams. Proceed by dependency and owner approval. Ea
 - Phase 5 can run after Phase 2 in parallel with AI work. Phase 6 needs orientation and a vetted runtime but can use an independent detector. Phase 9 can start with time and directory evidence and incorporate geography, similarity and people when available.
 - Phase 12's fixture discipline, privacy checks, fault injection and dependency reviews begin in earlier phases. Unsupported platform/format pairs remain read-only or use an independently qualified sidecar path.
 
-## Phase 1 proposal
+## Phase 1 scope
 
-Start on Windows x64. Register explicitly selected synthetic roots, store the inventory and jobs in local SQLite, and expose durable progress and offline state. Choose the initial candidate extensions and source identity strategy before coding their acceptance tests. Validate volume replacement, read-only access, case semantics, overlapping roots, interruption, disconnection and scaling. Exercise network behaviour through deterministic doubles first and a dedicated synthetic share when available.
+The Windows x64 slice registers explicit roots, stores inventory and jobs in local SQLite and exposes durable progress and offline state. Qualification covers local NTFS and deterministic failure scenarios. A dedicated physical removable drive and synthetic SMB share remain owner acceptance checks.
+
+Phase 1 implementation is ready for owner review. See the [inventory contract](phase-1-inventory.md) and [verification gate](phase-1-verification.md). Phase 2 should add a read-only evidence extraction slice keyed by occurrence ID and observation revision, with explicit format/sidecar qualification, provenance and deterministic fixture tests.

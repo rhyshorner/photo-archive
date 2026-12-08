@@ -1,12 +1,205 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="using:PhotoArchive.Desktop"
+        xmlns:inventory="using:PhotoArchive.Application.Inventory"
         x:Class="PhotoArchive.Desktop.MainWindow"
         x:DataType="local:MainWindowViewModel"
-        Width="720" Height="460" MinWidth="320" MinHeight="240"
+        Width="1110" Height="720" MinWidth="800" MinHeight="510"
         Title="PhotoArchive" WindowStartupLocation="CenterScreen">
-  <StackPanel Margin="32" Spacing="12" VerticalAlignment="Center">
-    <TextBlock Text="PhotoArchive" FontSize="32" FontWeight="SemiBold" />
-    <TextBlock Text="{Binding Status}" TextWrapping="Wrap" />
-  </StackPanel>
+  <Window.Styles>
+    <Style Selector="TextBlock.heading">
+      <Setter Property="FontSize" Value="22" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="TextBlock.metric">
+      <Setter Property="FontSize" Value="32" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Border.panel">
+      <Setter Property="Padding" Value="16" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="{DynamicResource SystemControlForegroundBaseLowBrush}" />
+    </Style>
+    <Style Selector="TextBlock.cell">
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Setter Property="Margin" Value="0,0,8,0" />
+    </Style>
+  </Window.Styles>
+  <Grid Margin="24,18" RowDefinitions="Auto,*,Auto" RowSpacing="12">
+    <TextBlock Text="PhotoArchive" FontSize="30" FontWeight="SemiBold" />
+    <TabControl Grid.Row="1" SelectedIndex="{Binding Tab, Mode=TwoWay}">
+      <TabItem Header="Overview">
+        <ScrollViewer>
+          <StackPanel Margin="0,18,0,0" Spacing="16">
+            <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="12">
+              <Border Classes="panel"><StackPanel>
+                <TextBlock Text="Registered sources" />
+                <TextBlock Classes="metric" Text="{Binding Overview.Sources}" />
+              </StackPanel></Border>
+              <Border Grid.Column="1" Classes="panel"><StackPanel>
+                <TextBlock Text="Available sources" />
+                <TextBlock Classes="metric" Text="{Binding Overview.AvailableSources}" />
+              </StackPanel></Border>
+              <Border Grid.Column="2" Classes="panel"><StackPanel>
+                <TextBlock Text="Image candidates" />
+                <TextBlock Classes="metric" Text="{Binding Overview.Candidates, StringFormat={}{0:N0}}" />
+              </StackPanel></Border>
+              <Border Grid.Column="3" Classes="panel"><StackPanel>
+                <TextBlock Text="Active jobs" />
+                <TextBlock Classes="metric" Text="{Binding Overview.ActiveJobs}" />
+              </StackPanel></Border>
+            </Grid>
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+              <Border Classes="panel"><StackPanel Spacing="8">
+                <TextBlock Classes="heading" Text="Recent scans" />
+                <TextBlock Text="{Binding JobsStatus}" />
+                <ItemsControl ItemsSource="{Binding Recent}" />
+              </StackPanel></Border>
+              <Border Grid.Column="1" Classes="panel"><StackPanel Spacing="8">
+                <TextBlock Classes="heading" Text="Scan issues" />
+                <TextBlock Text="Waiting, partial and failed scans can be inspected in Jobs." TextWrapping="Wrap" />
+                <ItemsControl ItemsSource="{Binding Issues}" />
+              </StackPanel></Border>
+            </Grid>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+      <TabItem Header="Storage sources">
+        <Grid Margin="0,18,0,0" ColumnDefinitions="*,1.4*" ColumnSpacing="16">
+          <Grid RowDefinitions="Auto,*" RowSpacing="8">
+            <TextBlock Text="{Binding SourcesStatus}" TextWrapping="Wrap" />
+            <ListBox Grid.Row="1" ItemsSource="{Binding Sources}" SelectedItem="{Binding SelectedSource, Mode=TwoWay}"
+                     AutomationProperties.Name="Registered storage sources">
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="inventory:StorageSource">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Grid.Column="1" Text="{Binding Availability}" />
+                  </Grid>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </Grid>
+          <ScrollViewer Grid.Column="1">
+            <StackPanel Spacing="12">
+              <Border Classes="panel">
+                <StackPanel Spacing="8">
+                  <TextBlock Classes="heading" Text="Register source" />
+                  <TextBox Text="{Binding Name, Mode=TwoWay}" PlaceholderText="Display name" AutomationProperties.Name="Source display name" />
+                  <TextBlock Text="{Binding Folder}" TextWrapping="Wrap" />
+                  <WrapPanel Orientation="Horizontal" ItemSpacing="8">
+                    <Button Content="Choose folder…" Click="ChooseFolder" IsEnabled="{Binding Ready}" />
+                    <Button Content="Register" Click="RegisterSource" IsEnabled="{Binding CanRegister}" />
+                  </WrapPanel>
+                </StackPanel>
+              </Border>
+              <Border Classes="panel">
+                <StackPanel Spacing="8">
+                  <TextBlock Classes="heading" Text="Source details" />
+                  <SelectableTextBlock Text="{Binding SourceDetails}" TextWrapping="Wrap" />
+                  <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
+                    <Button Content="Start scan" Click="StartScan" IsEnabled="{Binding HasSource}" />
+                    <Button Content="Refresh status" Click="RefreshSource" IsEnabled="{Binding HasSource}" />
+                    <Button Content="Inspect binding…" Click="InspectBinding" IsEnabled="{Binding HasSource}" />
+                  </WrapPanel>
+                  <TextBlock Text="{Binding Review}" IsVisible="{Binding CanConfirm}" TextWrapping="Wrap" />
+                  <Button Content="Confirm binding" Click="ConfirmBinding" IsVisible="{Binding CanConfirm}" />
+                </StackPanel>
+              </Border>
+            </StackPanel>
+          </ScrollViewer>
+        </Grid>
+      </TabItem>
+      <TabItem Header="Inventory">
+        <Grid Margin="0,18,0,0" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="12">
+          <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
+            <ComboBox Width="156" ItemsSource="{Binding SourceChoices}" SelectedItem="{Binding FilterSource, Mode=TwoWay}"
+                      PlaceholderText="All sources" AutomationProperties.Name="Filter by source">
+              <ComboBox.ItemTemplate><DataTemplate x:DataType="local:SourceChoice"><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
+            </ComboBox>
+            <TextBox Width="160" PlaceholderText="Filename contains" Text="{Binding FileName, Mode=TwoWay}" AutomationProperties.Name="Filter by filename" />
+            <TextBox Width="94" PlaceholderText="Extension" Text="{Binding Extension, Mode=TwoWay}" AutomationProperties.Name="Filter by extension" />
+            <ComboBox Width="154" ItemsSource="{Binding AvailabilityChoices}" SelectedItem="{Binding FilterAvailability, Mode=TwoWay}"
+                      PlaceholderText="Any availability" AutomationProperties.Name="Filter by availability">
+              <ComboBox.ItemTemplate><DataTemplate x:DataType="local:AvailabilityChoice"><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
+            </ComboBox>
+            <Button Content="Apply filters" Click="ApplyFilters" IsEnabled="{Binding Ready}" />
+          </WrapPanel>
+          <Grid Grid.Row="1" Margin="8,0,16,0" ColumnDefinitions="1.1*,1.65*,*,65,75,126,128">
+            <TextBlock Text="Filename" FontWeight="SemiBold" />
+            <TextBlock Grid.Column="1" Text="Relative path" FontWeight="SemiBold" />
+            <TextBlock Grid.Column="2" Text="Source" FontWeight="SemiBold" />
+            <TextBlock Grid.Column="3" Text="Format" FontWeight="SemiBold" />
+            <TextBlock Grid.Column="4" Text="Bytes" FontWeight="SemiBold" />
+            <TextBlock Grid.Column="5" Text="Modified" FontWeight="SemiBold" />
+            <TextBlock Grid.Column="6" Text="Availability" FontWeight="SemiBold" />
+          </Grid>
+          <ListBox Grid.Row="2" ItemsSource="{Binding Items}" AutomationProperties.Name="Image candidates">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="local:InventoryRow">
+                <Grid ColumnDefinitions="1.1*,1.65*,*,65,75,126,128">
+                  <TextBlock Classes="cell" Text="{Binding Name}" ToolTip.Tip="{Binding Name}" />
+                  <TextBlock Grid.Column="1" Classes="cell" Text="{Binding Path}" ToolTip.Tip="{Binding Path}" />
+                  <TextBlock Grid.Column="2" Classes="cell" Text="{Binding Source}" ToolTip.Tip="{Binding Source}" />
+                  <TextBlock Grid.Column="3" Classes="cell" Text="{Binding Format}" />
+                  <TextBlock Grid.Column="4" Classes="cell" Text="{Binding Size}" ToolTip.Tip="{Binding Size}" />
+                  <TextBlock Grid.Column="5" Classes="cell" Text="{Binding Modified}" ToolTip.Tip="{Binding Modified}" />
+                  <TextBlock Grid.Column="6" Classes="cell" Text="{Binding Availability}" />
+                </Grid>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+          <Grid Grid.Row="3" ColumnDefinitions="*,Auto">
+            <TextBlock Text="{Binding InventoryStatus}" VerticalAlignment="Center" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+              <Button Content="Previous page" Click="PreviousPage" IsEnabled="{Binding CanPrevious}" />
+              <Button Content="Next page" Click="NextPage" IsEnabled="{Binding CanNext}" />
+            </StackPanel>
+          </Grid>
+        </Grid>
+      </TabItem>
+      <TabItem Header="Jobs">
+        <Grid Margin="0,18,0,0" ColumnDefinitions="*,1.2*" ColumnSpacing="16">
+          <Grid RowDefinitions="Auto,*" RowSpacing="8">
+            <TextBlock Text="{Binding JobsStatus}" />
+            <ListBox Grid.Row="1" ItemsSource="{Binding Jobs}" SelectedItem="{Binding SelectedJob, Mode=TwoWay}"
+                     AutomationProperties.Name="Scan jobs">
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="inventory:ScanJob">
+                  <Grid ColumnDefinitions="54,*,Auto" ColumnSpacing="8">
+                    <TextBlock Text="{Binding Id, StringFormat='Scan {0}'}" />
+                    <TextBlock Grid.Column="1" Text="{Binding SourceName}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Grid.Column="2" Text="{Binding State}" />
+                  </Grid>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </Grid>
+          <Border Grid.Column="1" Classes="panel" VerticalAlignment="Top">
+            <StackPanel Spacing="12">
+              <TextBlock Classes="heading" Text="Scan progress" />
+              <TextBlock Text="{Binding JobDetails}" TextWrapping="Wrap" />
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Content="Pause" Click="PauseJob" IsEnabled="{Binding CanPause}" />
+                <Button Content="Resume" Click="ResumeJob" IsEnabled="{Binding CanResume}" />
+                <Button Content="Cancel scan" Click="CancelJob" IsEnabled="{Binding CanCancel}" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+        </Grid>
+      </TabItem>
+      <TabItem Header="Settings">
+        <Border Classes="panel" Margin="0,18,0,0" VerticalAlignment="Top">
+          <StackPanel Spacing="8">
+            <TextBlock Classes="heading" Text="Local workspace" />
+            <SelectableTextBlock Text="{Binding Workspace}" TextWrapping="Wrap" />
+            <TextBlock Text="The catalogue and scan diagnostics are stored here on this computer." TextWrapping="Wrap" />
+          </StackPanel>
+        </Border>
+      </TabItem>
+    </TabControl>
+    <TextBlock Grid.Row="2" Text="{Binding Status}" TextWrapping="Wrap"
+               AutomationProperties.Name="Operation status" />
+  </Grid>
 </Window>

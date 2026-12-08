@@ -1,0 +1,135 @@
+using Microsoft.Data.Sqlite;
+using PhotoArchive.Application.Inventory;
+using PhotoArchive.Infrastructure.Inventory;
+using Xunit;
+
+namespace PhotoArchive.InventoryTests;
+
+public sealed class CatalogueTests
+{
+    [Fact]
+    public async Task Incremental_observations_keep_ids_and_only_authoritative_scans_mark_missing()
+    {
+        using var fixture = new Fixture();
+        var files = new FakeArchive(fixture.Archive);
+        files.Entries[""] = [FakeArchive.File("keep.JPG"), FakeArchive.File("vanish.png")];
+        var service = fixture.Service(files);
+        var source = service.Register(fixture.Archive, "Archive");
+        var worker = fixture.Worker(files);
+        async Task<ScanJob> Scan()
+        {
+            fixture.Clock.Advance(TimeSpan.FromMinutes(1));
+            var id = service.Enqueue(source.Id);
+            await worker.RunNextAsync();
+            return fixture.Store.Job(id);
+        }
+
+        await Scan();
+        var original = fixture.Store.GetInventory(new InventoryFilter()).Items.ToDictionary(row => row.FileName);
+        await Scan();
+        Assert.All(fixture.Store.GetInventory(new InventoryFilter()).Items, row =>
+        {
+            Assert.Equal(original[row.FileName].Id, row.Id);
+            Assert.Equal(1, row.Revision);
+            Assert.True(row.LastSeen > row.FirstSeen);
+        });
+
+        files.Entries[""] = [FakeArchive.File("keep.JPG", 96), FakeArchive.Directory("denied")];
+        files.Read = path => path == "denied" ? throw new ArchiveReadException("AccessDenied") : files.Entries[path];
+        var partial = await Scan();
+        Assert.True(partial.Partial);
+        Assert.Equal("AccessDenied", partial.LastError);
+        Assert.Equal(2, fixture.Store.GetInventory(new InventoryFilter(Availability: FileAvailability.Present)).Items.Count);
+        Assert.Equal(2, Assert.Single(fixture.Store.GetInventory(new InventoryFilter(FileName: "keep")).Items).Revision);
+
+        files.Read = null;
+        files.Entries[""] = [FakeArchive.File("keep.JPG", 96)];
+        Assert.False((await Scan()).Partial);
+        var missing = Assert.Single(fixture.Store.GetInventory(new InventoryFilter(Availability: FileAvailability.Missing)).Items);
+        Assert.Equal(original["vanish.png"].Id, missing.Id);
+
+        files.Entries[""] = [FakeArchive.File("keep.JPG", 96), FakeArchive.File("vanish.png")];
+        await Scan();
+        var reappeared = Assert.Single(fixture.Store.GetInventory(new InventoryFilter(FileName: "vanish")).Items);
+        Assert.Equal(missing.Id, reappeared.Id);
+        Assert.Equal(FileAvailability.Present, reappeared.Availability);
+        Assert.Equal(2, reappeared.Revision);
+    }
+
+    [Fact]
+    public void Version_one_migrates_and_foreign_keys_are_enforced()
+    {
+        using var fixture = new Fixture();
+        var source = fixture.Service(new FakeArchive(fixture.Archive)).Register(fixture.Archive, "Persisted");
+        using var connection = fixture.Connect();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            DROP INDEX occurrence_source;
+            DROP INDEX occurrence_extension;
+            DROP INDEX jobs_recent;
+            PRAGMA user_version=1;
+            """;
+        command.ExecuteNonQuery();
+        using var reopened = new SqliteCatalogue(fixture.Catalogue, fixture.Clock);
+        command.CommandText = "PRAGMA user_version";
+        Assert.Equal(2L, command.ExecuteScalar());
+        Assert.Equal("Persisted", reopened.Source(source.Id).Name);
+        command.CommandText = "PRAGMA journal_mode";
+        Assert.Equal("wal", command.ExecuteScalar());
+        command.CommandText = "INSERT INTO jobs(source_id,binding,state,created_at) VALUES('nonexistent',1,0,0)";
+        Assert.Throws<SqliteException>(() => command.ExecuteNonQuery());
+    }
+
+    [Fact]
+    public void Failed_checkpoint_rolls_back_occurrences_counters_and_directory_completion()
+    {
+        using var fixture = new Fixture();
+        var source = fixture.Service(new FakeArchive(fixture.Archive)).Register(fixture.Archive, "Archive");
+        var id = fixture.Store.Enqueue(source.Id);
+        var lease = fixture.Store.Claim(ScanWorker.LeaseDuration)!;
+        var directory = fixture.Store.NextDirectory(lease)!;
+        var good = CandidateFormats.Recognize(directory, "a", FakeArchive.File("a.jpg").File!)!;
+        var invalid = good with { Key = "b" };
+        using (var connection = fixture.Connect())
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText = """
+                CREATE TRIGGER fail_test_insert BEFORE INSERT ON occurrences WHEN NEW.path_key='b'
+                BEGIN SELECT RAISE(ABORT,'synthetic checkpoint failure'); END;
+                """;
+            command.ExecuteNonQuery();
+        }
+        Assert.Throws<SqliteException>(() => fixture.Store.SaveCheckpoint(lease,
+            new Checkpoint(directory, "stamp", [new WorkDirectory("new", "new")], [good, invalid], true)));
+        Assert.Empty(fixture.Store.GetInventory(new InventoryFilter()).Items);
+        Assert.Equal(0, fixture.Store.Job(id).Candidates);
+        Assert.Equal(directory, fixture.Store.NextDirectory(lease));
+        Assert.True(fixture.Store.SaveCheckpoint(lease, new Checkpoint(directory, "stamp", [], [good], true)));
+        Assert.True(fixture.Store.Finish(lease, false, null));
+        Assert.Single(fixture.Store.GetInventory(new InventoryFilter()).Items);
+    }
+
+    [Fact]
+    public async Task Concurrent_snapshot_reader_and_keyset_pages_work_during_writes()
+    {
+        using var fixture = new Fixture();
+        var files = new FakeArchive(fixture.Archive);
+        files.Entries[""] = Enumerable.Range(0, 205).Select(i => FakeArchive.File($"item-{i:D3}.jpg")).ToArray();
+        var source = fixture.Service(files).Register(fixture.Archive, "Archive");
+        fixture.Store.Enqueue(source.Id);
+        using var connection = fixture.Connect();
+        using var transaction = connection.BeginTransaction(deferred: true);
+        using var read = connection.CreateCommand();
+        read.Transaction = transaction;
+        read.CommandText = "SELECT count(*) FROM occurrences";
+        Assert.Equal(0L, read.ExecuteScalar());
+        await fixture.Worker(files).RunNextAsync();
+        Assert.Equal(0L, read.ExecuteScalar());
+        var first = fixture.Store.GetInventory(new InventoryFilter(), size: 100);
+        var second = fixture.Store.GetInventory(new InventoryFilter(), first.NextCursor, 100);
+        var last = fixture.Store.GetInventory(new InventoryFilter(), second.NextCursor, 100);
+        Assert.Equal(new[] { 100, 100, 5 }, new[] { first.Items.Count, second.Items.Count, last.Items.Count });
+        Assert.Null(last.NextCursor);
+        Assert.Equal(205, first.Items.Concat(second.Items).Concat(last.Items).Select(item => item.Id).Distinct().Count());
+    }
+}

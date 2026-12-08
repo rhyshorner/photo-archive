@@ -1,0 +1,216 @@
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
+using System.Globalization;
+using Microsoft.Data.Sqlite;
+using PhotoArchive.Application.Inventory;
+
+namespace PhotoArchive.Infrastructure.Inventory;
+
+public sealed partial class SqliteCatalogue
+{
+    private static readonly Meter Metrics = new("PhotoArchive.Inventory");
+    private static readonly Histogram<int> BatchEntries = Metrics.CreateHistogram<int>("catalogue.checkpoint.entries");
+    private static readonly Histogram<double> BatchDuration = Metrics.CreateHistogram<double>("catalogue.checkpoint.duration", "ms");
+
+    private const string AvailabilitySql = """
+        CASE WHEN i.binding <> s.binding THEN 3
+             WHEN i.last_job < s.authoritative_job THEN 1
+             WHEN s.availability <> 0 THEN 2 ELSE 0 END
+        """;
+
+    public Overview GetOverview()
+    {
+        using var connection = Open();
+        using var command = Command(connection, """
+            SELECT (SELECT COUNT(*) FROM sources),
+                   (SELECT COUNT(*) FROM sources WHERE availability=0),
+                   (SELECT COUNT(*) FROM occurrences),
+                   (SELECT COUNT(*) FROM jobs WHERE state<4)
+            """);
+        using var reader = command.ExecuteReader();
+        reader.Read();
+        return new Overview(reader.GetInt32(0), reader.GetInt32(1), reader.GetInt64(2), reader.GetInt32(3));
+    }
+
+    public InventoryPage GetInventory(InventoryFilter filter, string? after = null, int size = 100)
+    {
+        var cursor = after is null ? 0 : long.Parse(after, CultureInfo.InvariantCulture);
+        var limit = Math.Clamp(size, 1, 500);
+        var conditions = new List<string> { "i.row_id>@after" };
+        var parameters = new List<(string, object?)> { ("after", cursor), ("limit", limit + 1) };
+        if (filter.SourceId is Guid source)
+        {
+            conditions.Add("i.source_id=@source");
+            parameters.Add(("source", Id(source)));
+        }
+
+        if (!string.IsNullOrWhiteSpace(filter.FileName))
+        {
+            conditions.Add("filename_contains(i.file_name,@name)");
+            parameters.Add(("name", filter.FileName.Trim()));
+        }
+
+        if (!string.IsNullOrWhiteSpace(filter.Extension))
+        {
+            conditions.Add("i.extension=@ext");
+            parameters.Add(("ext", "." + filter.Extension.Trim().TrimStart('.').ToLowerInvariant()));
+        }
+
+        if (filter.Availability is FileAvailability availability)
+        {
+            conditions.Add($"({AvailabilitySql})=@status");
+            parameters.Add(("status", (int)availability));
+        }
+
+        using var connection = Open();
+        using var command = Command(connection, $"""
+            SELECT i.row_id, i.id, i.source_id, s.name, i.relative_path, i.file_name, i.extension, i.format,
+                   i.size, i.created_ticks, i.modified_ticks, i.attributes, i.first_seen, i.last_seen,
+                   i.revision, ({AvailabilitySql}), i.last_job
+            FROM occurrences i JOIN sources s ON s.id=i.source_id
+            WHERE {string.Join(" AND ", conditions)} ORDER BY i.row_id LIMIT @limit
+            """, parameters.ToArray());
+        using var reader = command.ExecuteReader();
+        var items = new List<InventoryItem>(limit);
+        var last = cursor;
+        while (reader.Read())
+        {
+            if (items.Count == limit)
+            {
+                return new InventoryPage(items, last.ToString(CultureInfo.InvariantCulture));
+            }
+
+            last = reader.GetInt64(0);
+            items.Add(new InventoryItem(Guid.Parse(reader.GetString(1)), Guid.Parse(reader.GetString(2)),
+                reader.GetString(3), reader.GetString(4), reader.GetString(5), reader.GetString(6),
+                reader.GetString(7), reader.GetInt64(8), reader.IsDBNull(9) ? null : Utc(reader.GetInt64(9)),
+                Utc(reader.GetInt64(10)), (FileAttributes)reader.GetInt32(11), Time(reader.GetInt64(12)),
+                Time(reader.GetInt64(13)), reader.GetInt64(14), (FileAvailability)reader.GetInt32(15),
+                reader.GetInt64(16)));
+        }
+
+        return new InventoryPage(items, null);
+    }
+
+    public bool SaveCheckpoint(ScanLease lease, Checkpoint checkpoint)
+    {
+        if (checkpoint.Candidates.Count + checkpoint.Children.Count > ScanWorker.BatchSize)
+        {
+            throw new ArgumentException("The checkpoint exceeds the transaction batch limit.", nameof(checkpoint));
+        }
+
+        var started = Stopwatch.GetTimestamp();
+        var committed = WithLease(lease, (transaction, now) =>
+        {
+            using var directory = Command(transaction, """
+                UPDATE directories SET stamp=COALESCE(stamp,@stamp), done=@done
+                WHERE job_id=@id AND path_key=@key AND done=0 RETURNING stamp
+                """, ("id", lease.JobId), ("key", checkpoint.Directory.Key), ("stamp", checkpoint.InitialStamp),
+                ("done", checkpoint.FinishDirectory));
+            if (directory.ExecuteScalar() is not string originalStamp)
+            {
+                return;
+            }
+
+            AddDirectories(transaction, lease.JobId, checkpoint.Children);
+            var observed = UpsertCandidates(transaction, lease, checkpoint.Candidates, now);
+            var changed = !string.Equals(originalStamp, checkpoint.InitialStamp, StringComparison.Ordinal);
+            using var progress = Command(transaction, """
+                UPDATE jobs SET candidates=candidates+@observed, directories=directories+@complete,
+                    skipped=skipped+@skipped, errors=errors+@errors, partial=MAX(partial,@partial),
+                    last_error=COALESCE(@category,last_error)
+                WHERE id=@id
+                """, ("id", lease.JobId), ("observed", observed), ("complete", checkpoint.FinishDirectory ? 1 : 0),
+                ("skipped", checkpoint.Skipped), ("errors", checkpoint.Errors),
+                ("partial", changed || checkpoint.Errors > 0),
+                ("category", checkpoint.Error ?? (changed ? "DirectoryChangedDuringReplay" : null)));
+            progress.ExecuteNonQuery();
+        });
+        if (committed)
+        {
+            BatchEntries.Record(checkpoint.Candidates.Count + checkpoint.Children.Count);
+            BatchDuration.Record(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+        }
+
+        return committed;
+    }
+
+    private static void AddDirectories(SqliteTransaction transaction, long job, IReadOnlyList<WorkDirectory> children)
+    {
+        if (children.Count == 0)
+        {
+            return;
+        }
+
+        using var command = Command(transaction, """
+            INSERT INTO directories(job_id,path_key,relative_path) VALUES(@id,@key,@path)
+            ON CONFLICT(job_id,path_key) DO NOTHING
+            """, ("id", job), ("key", ""), ("path", ""));
+        foreach (var child in children)
+        {
+            command.Parameters["@key"].Value = child.Key;
+            command.Parameters["@path"].Value = child.RelativePath;
+            command.ExecuteNonQuery();
+        }
+    }
+
+    private static int UpsertCandidates(SqliteTransaction transaction, ScanLease lease, IReadOnlyList<Candidate> candidates, long now)
+    {
+        if (candidates.Count == 0)
+        {
+            return 0;
+        }
+
+        var source = Id(lease.Source.Id);
+        using var seen = Command(transaction, """
+            SELECT last_job FROM occurrences WHERE source_id=@source AND binding=@binding AND path_key=@key
+            """, ("source", source), ("binding", lease.Source.Binding), ("key", ""));
+        using var upsert = Command(transaction, """
+            INSERT INTO occurrences(id,source_id,binding,path_key,relative_path,file_name,extension,format,
+                                    size,created_ticks,modified_ticks,attributes,first_seen,last_seen,last_job)
+            VALUES(@occurrence,@source,@binding,@key,@path,@name,@ext,@format,@size,@created,@modified,@attrs,@now,@now,@job)
+            ON CONFLICT(source_id,binding,path_key) DO UPDATE SET
+                relative_path=excluded.relative_path, file_name=excluded.file_name, extension=excluded.extension,
+                format=excluded.format, size=excluded.size, created_ticks=excluded.created_ticks,
+                modified_ticks=excluded.modified_ticks, attributes=excluded.attributes, last_seen=excluded.last_seen,
+                last_job=excluded.last_job, revision=occurrences.revision+CASE
+                    WHEN occurrences.relative_path IS NOT excluded.relative_path
+                      OR occurrences.size IS NOT excluded.size
+                      OR occurrences.created_ticks IS NOT excluded.created_ticks
+                      OR occurrences.modified_ticks IS NOT excluded.modified_ticks
+                      OR occurrences.attributes IS NOT excluded.attributes
+                      OR occurrences.last_job < (SELECT authoritative_job FROM sources WHERE id=@source)
+                    THEN 1 ELSE 0 END
+            """, ("occurrence", ""), ("source", source), ("binding", lease.Source.Binding), ("key", ""),
+            ("path", ""), ("name", ""), ("ext", ""), ("format", ""), ("size", 0L), ("created", null),
+            ("modified", 0L), ("attrs", 0), ("now", now), ("job", lease.JobId));
+        seen.Prepare();
+        upsert.Prepare();
+        var number = 0;
+        foreach (var candidate in candidates)
+        {
+            seen.Parameters["@key"].Value = candidate.Key;
+            if (!Equals(seen.ExecuteScalar(), lease.JobId))
+            {
+                number++;
+            }
+
+            var file = candidate.File;
+            upsert.Parameters["@occurrence"].Value = Id(Guid.NewGuid());
+            upsert.Parameters["@key"].Value = candidate.Key;
+            upsert.Parameters["@path"].Value = candidate.RelativePath;
+            upsert.Parameters["@name"].Value = file.Name;
+            upsert.Parameters["@ext"].Value = candidate.Extension;
+            upsert.Parameters["@format"].Value = candidate.Format;
+            upsert.Parameters["@size"].Value = file.Size;
+            upsert.Parameters["@created"].Value = (object?)file.CreatedAt?.UtcTicks ?? DBNull.Value;
+            upsert.Parameters["@modified"].Value = file.ModifiedAt.UtcTicks;
+            upsert.Parameters["@attrs"].Value = (int)file.Attributes;
+            upsert.ExecuteNonQuery();
+        }
+
+        return number;
+    }
+
+    private static DateTimeOffset Utc(long ticks) => new(ticks, TimeSpan.Zero);
+}

@@ -1,10 +1,9 @@
-using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 
 namespace PhotoArchive.Desktop;
 
-internal sealed partial class App(MainWindowViewModel mainWindow) : Application
+internal sealed partial class App(MainWindowViewModel mainWindow) : Avalonia.Application
 {
     public override void Initialize() => AvaloniaXamlLoader.Load(this);
 
