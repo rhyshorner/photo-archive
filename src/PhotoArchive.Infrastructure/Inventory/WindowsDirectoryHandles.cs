@@ -18,11 +18,12 @@ internal static class WindowsDirectoryHandles
     internal static SafeFileHandle Open(string path) => Open(path, ReadAttributes, ShareAll);
 
     internal static SafeFileHandle OpenRead(string path) => Open(path, 0x80000000, 1);
+    internal static SafeFileHandle OpenBinary(string path) => Open(path, 0x80000000, 1, 0x40000000 | 0x08000000);
 
-    private static SafeFileHandle Open(string path, uint access, uint share)
+    private static SafeFileHandle Open(string path, uint access, uint share, uint extraFlags = 0)
     {
         var extended = path.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + path[2..] : @"\\?\" + path;
-        var handle = CreateFile(extended, access, share, 0, OpenExisting, OpenDirectory | OpenReparsePoint, 0);
+        var handle = CreateFile(extended, access, share, 0, OpenExisting, OpenDirectory | OpenReparsePoint | extraFlags, 0);
         if (handle.IsInvalid)
         {
             var error = Marshal.GetLastWin32Error();

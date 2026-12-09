@@ -1,9 +1,11 @@
 using PhotoArchive.Application.Metadata;
+using PhotoArchive.Application.BinaryIdentity;
+using PhotoArchive.Application.VisualIdentity;
 
 namespace PhotoArchive.Application.Inventory;
 
 public enum SourceAvailability { Available, Offline, Inaccessible, ReviewRequired }
-public enum JobKind { Inventory, Metadata }
+public enum JobKind { Inventory, Metadata, Binary, Visual, Description }
 public enum SourceKind { Fixed, Removable, Network, Other }
 public enum JobState { Queued, Running, Paused, Waiting, Completed, Failed, Cancelled }
 public enum JobAction { Pause, Resume, Cancel }
@@ -33,9 +35,10 @@ public sealed record ScanJob(
     long Id, Guid SourceId, string SourceName, int Binding, JobState State,
     DateTimeOffset CreatedAt, DateTimeOffset? StartedAt, DateTimeOffset? EndedAt, long Candidates,
     long Directories, long Skipped, long Errors, int Retries, bool Partial, string? LastError,
-    JobKind Kind = JobKind.Inventory)
+    JobKind Kind = JobKind.Inventory, long BytesProcessed = 0, long Unsupported = 0, long VisualPixels = 0)
 {
     public TimeSpan Elapsed => (EndedAt ?? DateTimeOffset.UtcNow) - (StartedAt ?? CreatedAt);
+    public string OutcomeLabel => ProcessingFeedback.Outcome(this);
 }
 
 public sealed record ScanLease(long JobId, string Token, StorageSource Source, int Retries, bool Recovered,
@@ -49,11 +52,13 @@ public sealed record InventoryItem(
     Guid Id, Guid SourceId, string SourceName, string RelativePath, string FileName, string Extension,
     string Format, long Size, DateTimeOffset? CreatedAt, DateTimeOffset ModifiedAt, FileAttributes Attributes,
     DateTimeOffset FirstSeen, DateTimeOffset LastSeen, long Revision, FileAvailability Availability, long SessionId,
-    MetadataStatus MetadataState = MetadataStatus.Pending, MetadataProjection? Metadata = null);
+    MetadataStatus MetadataState = MetadataStatus.Pending, MetadataProjection? Metadata = null,
+    BinaryStatus FingerprintStatus = BinaryStatus.Unhashed, long KnownBinaryMembers = 0,
+    VisualStatus VisualState = VisualStatus.Pending, bool HasPerceptual = false, bool HasVisualEquivalent = false);
 
 public sealed record InventoryFilter(
     Guid? SourceId = null, string? FileName = null, string? Extension = null, FileAvailability? Availability = null,
-    MetadataFilter? Metadata = null);
+    MetadataFilter? Metadata = null, BinaryFilter? Binary = null, VisualFilter? Visual = null);
 
 public sealed record InventoryPage(IReadOnlyList<InventoryItem> Items, string? NextCursor);
 public sealed record Overview(int Sources, int AvailableSources, long Candidates, int ActiveJobs);
@@ -61,7 +66,7 @@ public sealed record Overview(int Sources, int AvailableSources, long Candidates
 public sealed record OperationEvent(
     string Outcome, Guid SourceId, long JobId, int Retries = 0,
     long Candidates = 0, long Directories = 0, long Errors = 0, long ElapsedMilliseconds = 0,
-    string? ErrorCategory = null);
+    string? ErrorCategory = null, long BytesProcessed = 0);
 
 public sealed class InventoryPolicyException(string message) : Exception(message);
 public sealed class ArchiveReadException(string category, bool transient = false) : IOException(category)

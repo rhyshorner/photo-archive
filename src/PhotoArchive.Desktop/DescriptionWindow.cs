@@ -1,0 +1,176 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Platform.Storage;
+using PhotoArchive.Application.AiExperiments;
+using PhotoArchive.Application.Inventory;
+using PhotoArchive.Infrastructure.AiExperiments;
+using PhotoArchive.Infrastructure.Inventory;
+
+namespace PhotoArchive.Desktop;
+
+internal sealed class DescriptionWindow : Window
+{
+    public DescriptionWindow(SqliteCatalogue store, StorageSource? source)
+    {
+        Title = "Process folder";
+        Width = 700;
+        Height = 720;
+        var folder = new TextBox { IsReadOnly = true, PlaceholderText = "Select a registered source or browse to a folder" };
+        var recursive = new CheckBox { Content = "Include subfolders", IsChecked = false };
+        var force = new CheckBox { Content = "Force reprocessing", IsChecked = false };
+        var modelTags = new[] { "qwen3-vl:4b-instruct-q4_K_M", "qwen3-vl:2b-instruct-q4_K_M" };
+        var models = new ComboBox { ItemsSource = new[] { "Standard: Qwen3-VL 4B", "Lightweight: Qwen3-VL 2B (experimental)" }, SelectedIndex = 0 };
+        var status = new TextBlock { Text = "Choose a registered source or browse to a folder. Originals and companion files remain unchanged.", TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+        var dependencies = new TextBlock { Text = "Checking ExifTool and local model availability...", TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+        async Task ShowDependenciesAsync()
+        {
+            string exif;
+            using var exifTool = new PhotoArchive.Infrastructure.Metadata.ExifToolProvider(
+                Environment.GetEnvironmentVariable("PHOTOARCHIVE_EXIFTOOL"));
+            try
+            {
+                var identity = await exifTool.IdentifyAsync(CancellationToken.None);
+                exif = $"ExifTool {identity.Version}: available";
+            }
+            catch (ArchiveReadException)
+            {
+                exif = "ExifTool unavailable. Set PHOTOARCHIVE_EXIFTOOL to exiftool.exe and restart PhotoArchive.";
+            }
+            using var local = new OllamaDescriptionProvider();
+            var model = await local.InspectAsync(modelTags[models.SelectedIndex], CancellationToken.None);
+            dependencies.Text = exif + "\n" + (model.Model is { } available
+                ? $"Ollama {available.RuntimeVersion}: available; {available.Model}: {model.Status}"
+                : $"Ollama/model: {model.Status}. Start the qualified local Ollama service with cloud disabled.");
+        }
+        var choose = new Button { Content = "Browse..." };
+        var estimate = new Button { Content = "Check model and estimate" };
+        var start = new Button { Content = "Start processing", IsEnabled = false };
+        var sources = new ComboBox { ItemsSource = store.Sources().Select(s => s.Name).ToArray(), SelectedIndex = -1 };
+        var register = new CheckBox { Content = "Explicitly register this new folder as a storage source" };
+        var discover = new CheckBox { Content = "Discover new and changed images", IsChecked = true };
+        var metadata = new CheckBox { Content = "Extract existing metadata", IsChecked = true };
+        var binary = new CheckBox { Content = "Identify exact duplicates", IsChecked = true };
+        var visual = new CheckBox { Content = "Identify visual similarities", IsChecked = true };
+        var ai = new CheckBox { Content = "Generate AI descriptions", IsChecked = true };
+        var operations = new[] { discover, metadata, binary, visual, ai };
+        var all = new Button { Content = "Select all" };
+        var clear = new Button { Content = "Clear selection" };
+        all.Click += (_, _) => { foreach (var operation in operations) operation.IsChecked = true; };
+        clear.Click += (_, _) => { foreach (var operation in operations) operation.IsChecked = false; };
+        string? selectedPath = null;
+        DescriptionScope? prepared = null;
+        long eligible = 0;
+        bool requireDiscovery = true;
+        long? job = null;
+        void Invalidate() { prepared = null; start.IsEnabled = folder.Tag is not null && operations.Any(o => o.IsChecked == true); }
+        recursive.IsCheckedChanged += (_, _) => Invalidate();
+        register.IsCheckedChanged += (_, _) => Invalidate();
+        force.IsCheckedChanged += (_, _) => Invalidate();
+        models.SelectionChanged += (_, _) => Invalidate();
+        models.SelectionChanged += async (_, _) => await ShowDependenciesAsync();
+        choose.Click += async (_, _) =>
+        {
+            var selected = (await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Choose processing scope" })).FirstOrDefault()?.TryGetLocalPath();
+            if (selected is null) return;
+            selectedPath = selected;
+            folder.Text = selected;
+            source = store.Sources().Where(s => ArchivePaths.Under(s.BoundPath, selected)).OrderByDescending(s => s.BoundPath.Length).FirstOrDefault();
+            folder.Tag = true;
+            Invalidate();
+        };
+        sources.SelectionChanged += (_, _) =>
+        {
+            source = store.Sources().ElementAtOrDefault(sources.SelectedIndex);
+            selectedPath = source?.BoundPath;
+            folder.Text = selectedPath;
+            folder.Tag = source is null ? null : true;
+            Invalidate();
+        };
+        foreach (var operation in operations) operation.IsCheckedChanged += (_, _) => Invalidate();
+        ai.IsCheckedChanged += (_, _) => models.IsVisible = ai.IsChecked == true;
+        async Task CheckAsync()
+        {
+            Invalidate();
+            if (folder.Tag is null) { status.Text = "Choose the processing folder explicitly."; return; }
+            if (!operations.Any(o => o.IsChecked == true)) { status.Text = "Select at least one operation."; return; }
+            if (metadata.IsChecked == true && !File.Exists(Environment.GetEnvironmentVariable("PHOTOARCHIVE_EXIFTOOL")))
+            { status.Text = "Set PHOTOARCHIVE_EXIFTOOL to the trusted exiftool.exe and restart PhotoArchive, or deselect metadata."; return; }
+            LocalModel model = new("unused", "1", "ollama", "unused", "unused:unused", new string('0',64), null, 0, true);
+            if (ai.IsChecked == true)
+            {
+                using var provider = new OllamaDescriptionProvider();
+                var inspection = await provider.InspectAsync(modelTags[models.SelectedIndex], CancellationToken.None);
+                if (inspection.Status != InferenceStatus.Success || inspection.Model is null)
+                { status.Text = $"Local model unavailable ({inspection.Status}). Start Ollama with cloud disabled, or deselect AI."; return; }
+                model = inspection.Model;
+            }
+            if (source is null && register.IsChecked != true)
+            { status.Text = "This folder needs explicit source registration. Select the registration checkbox."; return; }
+            var relative = source is null ? "" : Path.GetRelativePath(source.BoundPath, selectedPath!).Replace('\\', '/');
+            if (relative == ".") relative = "";
+            prepared = new(relative, recursive.IsChecked == true, force.IsChecked == true, model, new());
+            var count = await Task.Run(() => source is null ? 0 : store.DescriptionCount(source.Id, prepared));
+            eligible = count;
+            requireDiscovery = discover.IsChecked == true || count == 0;
+            status.Text = count == 0 ? "Eligible count is unknown until discovery." :
+                $"{count} known eligible images. Estimated AI duration {TimeSpan.FromSeconds(ai.IsChecked == true ? count * (models.SelectedIndex == 0 ? 9 : 6) : 0):g}. Compatible results can be reused.";
+            status.Text += "\nDiscovery runs first when selected or when no eligible images are known. Originals and companions remain unchanged.\n" + string.Join(", ", operations.Where(o => o.IsChecked == true).Select(o => o.Content)); start.IsEnabled = true;
+        }
+        estimate.Click += async (_, _) => await CheckAsync();
+        start.Click += async (_, _) =>
+        {
+            if (prepared is null) await CheckAsync();
+            if (prepared is null) return;
+            try
+            {
+                source ??= new InventoryService(store, new WindowsArchiveFileSystem(), TimeProvider.System)
+                    .Register(selectedPath!, new DirectoryInfo(selectedPath!).Name);
+                job = store.EnqueueProcessing(source.Id, prepared, metadata.IsChecked == true,
+                    binary.IsChecked == true, visual.IsChecked == true, ai.IsChecked == true, requireDiscovery);
+                status.Text = $"Folder workflow {job} queued. Review progress in Jobs.";
+                start.IsEnabled = false;
+            }
+            catch (Exception e) when (e is InventoryPolicyException or ArchiveReadException or Microsoft.Data.Sqlite.SqliteException)
+            {
+                status.Text = "Verify folder access and source binding, and finish or cancel active jobs for this source before retrying.";
+            }
+        };
+        var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+        controls.Children.Add(start);
+        var jobButtons = new Dictionary<JobAction, Button>();
+        foreach (var action in new[] { JobAction.Pause, JobAction.Resume, JobAction.Cancel })
+        {
+            var button = new Button { Content = action.ToString(), IsEnabled = false };
+            jobButtons[action] = button;
+            button.Click += (_, _) => { if (job.HasValue) { store.Control(job.Value, action); status.Text = store.Job(job.Value).State.ToString(); } };
+            controls.Children.Add(button);
+        }
+        Content = new ScrollViewer { Content = new StackPanel
+        {
+            Margin = new Thickness(20), Spacing = 12,
+            Children = { sources, choose, folder, register, recursive, discover, metadata, binary, visual, ai, all, clear, force, models, dependencies, estimate, status, controls }
+        }};
+        var timer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        timer.Tick += (_, _) =>
+        {
+            if (!job.HasValue) return;
+            var stages = store.ProcessingJobs(job.Value);
+            var current = stages.FirstOrDefault(s => s.State != JobState.Completed) ?? stages.Last();
+            var active = stages.Where(s => s.State < JobState.Completed).ToArray();
+            jobButtons[JobAction.Pause].IsEnabled = active.Any(s => s.State is JobState.Queued or JobState.Running or JobState.Waiting);
+            jobButtons[JobAction.Resume].IsEnabled = active.Any(s => s.State is JobState.Paused or JobState.Waiting);
+            jobButtons[JobAction.Cancel].IsEnabled = active.Length > 0;
+            var processed = current.Candidates + current.Skipped + current.Errors;
+            var rate = current.Candidates / Math.Max(1, current.Elapsed.TotalSeconds);
+            var overall = current with { Errors = stages.Sum(s => s.Errors), Partial = stages.Any(s => s.Partial || s.Unsupported > 0) };
+            status.Text = $"{ProcessingFeedback.Outcome(overall)} · {current.Candidates} successful · {current.Skipped} reused · {current.Errors} failed in {current.Kind}\n" +
+                $"{rate * 60:F1} successful images/min · " +
+                (rate > 0 ? $"approximately {TimeSpan.FromSeconds(Math.Max(0, eligible - processed) / rate):g} remaining · " : "") +
+                current.LastError + "\n" + string.Join("\n", stages.Select(ProcessingFeedback.Stage)) + "\n" + store.ProcessingIssues(job.Value);
+        };
+        Opened += (_, _) => timer.Start();
+        Opened += async (_, _) => await ShowDependenciesAsync();
+        Closed += (_, _) => timer.Stop();
+    }
+}

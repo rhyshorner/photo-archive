@@ -8,4 +8,7 @@
     <Project Path="tests/PhotoArchive.ArchitectureTests/PhotoArchive.ArchitectureTests.csproj" />
     <Project Path="tests/PhotoArchive.InventoryTests/PhotoArchive.InventoryTests.csproj" />
   </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/PhotoArchive.AiEvaluation/PhotoArchive.AiEvaluation.csproj" />
+  </Folder>
 </Solution>

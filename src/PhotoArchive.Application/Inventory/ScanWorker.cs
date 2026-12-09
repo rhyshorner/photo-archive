@@ -1,11 +1,14 @@
 using System.Globalization;
 using PhotoArchive.Application.Metadata;
+using PhotoArchive.Application.BinaryIdentity;
+using PhotoArchive.Application.VisualIdentity;
 
 namespace PhotoArchive.Application.Inventory;
 
 public sealed class ScanWorker(
     IInventoryStore store, IArchiveFileSystem fileSystem, TimeProvider time,
-    Action<OperationEvent>? diagnostics = null, MetadataWorker? metadata = null)
+    Action<OperationEvent>? diagnostics = null, MetadataWorker? metadata = null, BinaryWorker? binary = null,
+    VisualWorker? visual = null, PhotoArchive.Application.AiExperiments.IDescriptionWorker? description = null)
 {
     public const int BatchSize = 128;
     public static readonly TimeSpan LeaseDuration = TimeSpan.FromSeconds(30);
@@ -58,19 +61,37 @@ public sealed class ScanWorker(
         try
         {
             Report(lease, lease.Recovered ? "LeaseRecovered" : "Claimed");
-            if (lease.Kind == JobKind.Metadata)
+            if (lease.Kind == JobKind.Inventory)
             {
-                var extractor = metadata ?? throw new ArchiveReadException("ProviderUnavailable", true);
-                await extractor.ProcessAsync(lease, stopped.Token).ConfigureAwait(false);
+                Process(lease, stopped.Token);
+            }
+            else
+            {
+                if (lease.Kind == JobKind.Metadata)
+                {
+                    var extractor = metadata ?? throw new ArchiveReadException("ProviderUnavailable", true);
+                    await extractor.ProcessAsync(lease, stopped.Token).ConfigureAwait(false);
+                }
+                else if (lease.Kind == JobKind.Binary)
+                {
+                    var hasher = binary ?? throw new ArchiveReadException("BinaryWorkerUnavailable");
+                    await hasher.ProcessAsync(lease, stopped.Token).ConfigureAwait(false);
+                }
+                else if (lease.Kind == JobKind.Description)
+                {
+                    var processor = description ?? throw new ArchiveReadException("DescriptionWorkerUnavailable");
+                    await processor.ProcessAsync(lease, stopped.Token).ConfigureAwait(false);
+                }
+                else
+                {
+                    var processor = visual ?? throw new ArchiveReadException("VisualWorkerUnavailable");
+                    await processor.ProcessAsync(lease, stopped.Token).ConfigureAwait(false);
+                }
                 var job = store.Job(lease.JobId);
                 if (job.State is JobState.Completed or JobState.Waiting)
                 {
                     Report(lease, job.State.ToString());
                 }
-            }
-            else
-            {
-                Process(lease, stopped.Token);
             }
         }
         catch (OperationCanceledException) when (stopped.IsCancellationRequested)
@@ -275,7 +296,8 @@ public sealed class ScanWorker(
         {
             while (true)
             {
-                await Task.Delay(HeartbeatInterval, time, stopped.Token).ConfigureAwait(false);
+                var interval = lease.Kind is JobKind.Binary or JobKind.Visual ? TimeSpan.FromMilliseconds(500) : HeartbeatInterval;
+                await Task.Delay(interval, time, stopped.Token).ConfigureAwait(false);
                 if (!store.Renew(lease, LeaseDuration))
                 {
                     await stopped.CancelAsync().ConfigureAwait(false);
@@ -301,7 +323,8 @@ public sealed class ScanWorker(
 
         var job = store.Job(lease.JobId);
         diagnostics(new OperationEvent(outcome, lease.Source.Id, job.Id, job.Retries, job.Candidates,
-            job.Directories, job.Errors, (long)job.Elapsed.TotalMilliseconds, category ?? job.LastError));
+            job.Directories, job.Errors, (long)job.Elapsed.TotalMilliseconds, category ?? job.LastError,
+            job.BytesProcessed));
     }
 
     private static TimeSpan RetryDelay(int retries) => TimeSpan.FromSeconds(1 << Math.Min(retries, 5));

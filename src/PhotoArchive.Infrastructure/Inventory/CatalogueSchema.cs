@@ -4,7 +4,7 @@ namespace PhotoArchive.Infrastructure.Inventory;
 
 public sealed partial class SqliteCatalogue
 {
-    private const int SchemaVersion = 3;
+    private const int SchemaVersion = 7;
 
     private static void Migrate(SqliteConnection connection)
     {
@@ -39,8 +39,167 @@ public sealed partial class SqliteCatalogue
             metadata.ExecuteNonQuery();
         }
 
+        if (current < 4)
+        {
+            using var binary = Command(transaction, BinarySchema);
+            binary.ExecuteNonQuery();
+        }
+
+        if (current < 5)
+        {
+            using var visual = Command(transaction, VisualSchema);
+            visual.ExecuteNonQuery();
+        }
+
+        if (current < 6)
+        {
+            using var descriptions = Command(transaction, """
+                DROP INDEX active_source_kind;
+                ALTER TABLE jobs RENAME COLUMN kind TO previous_kind;
+                ALTER TABLE jobs ADD COLUMN kind INTEGER NOT NULL DEFAULT 0 CHECK(kind IN (0,1,2,3,4));
+                UPDATE jobs SET kind=previous_kind;
+                ALTER TABLE jobs DROP COLUMN previous_kind;
+                CREATE UNIQUE INDEX active_source_kind ON jobs(source_id,kind) WHERE state<4;
+                CREATE TABLE description_jobs(
+                    job_id INTEGER PRIMARY KEY REFERENCES jobs(id), configuration TEXT NOT NULL,
+                    cursor INTEGER NOT NULL DEFAULT 0, upper_row INTEGER NOT NULL);
+                CREATE TABLE description_suggestions(
+                    id INTEGER PRIMARY KEY, job_id INTEGER NOT NULL REFERENCES jobs(id),
+                    occurrence_id TEXT NOT NULL REFERENCES occurrences(id), revision INTEGER NOT NULL,
+                    input_key TEXT NOT NULL, provenance TEXT NOT NULL, status TEXT NOT NULL,
+                    output TEXT, suspicious INTEGER NOT NULL, created_at INTEGER NOT NULL);
+                CREATE INDEX description_reuse ON description_suggestions(input_key);
+                CREATE INDEX description_occurrence ON description_suggestions(occurrence_id,id DESC);
+                PRAGMA user_version=6;
+                """);
+            descriptions.ExecuteNonQuery();
+        }
+        if (current < 7)
+        {
+            using var workflow = Command(transaction, """
+                CREATE TABLE processing_scope(job_id INTEGER PRIMARY KEY REFERENCES jobs(id),
+                    workflow INTEGER NOT NULL, folder TEXT NOT NULL, recursive INTEGER NOT NULL);
+                CREATE INDEX processing_workflow ON processing_scope(workflow,job_id);
+                PRAGMA user_version=7;
+                """);
+            workflow.ExecuteNonQuery();
+        }
         transaction.Commit();
     }
+
+    private const string VisualSchema = """
+        DROP INDEX active_source_kind;
+        ALTER TABLE jobs RENAME COLUMN kind TO previous_kind;
+        ALTER TABLE jobs ADD COLUMN kind INTEGER NOT NULL DEFAULT 0 CHECK(kind IN (0,1,2,3));
+        UPDATE jobs SET kind=previous_kind;
+        ALTER TABLE jobs DROP COLUMN previous_kind;
+        CREATE UNIQUE INDEX active_source_kind ON jobs(source_id, kind) WHERE state < 4;
+        ALTER TABLE jobs ADD COLUMN visual_cursor INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE jobs ADD COLUMN visual_upper INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE jobs ADD COLUMN visual_force INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE jobs ADD COLUMN visual_unsupported INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE jobs ADD COLUMN visual_pixels INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE jobs ADD COLUMN visual_protocol TEXT;
+        CREATE TABLE visual_runs (
+            id INTEGER PRIMARY KEY,
+            job_id INTEGER NOT NULL REFERENCES jobs(id),
+            occurrence_id TEXT NOT NULL REFERENCES occurrences(id),
+            revision INTEGER NOT NULL CHECK(revision>0),
+            protocol TEXT NOT NULL,
+            canonical_version INTEGER NOT NULL,
+            perceptual_version INTEGER NOT NULL,
+            status INTEGER NOT NULL CHECK(status BETWEEN 1 AND 6),
+            size INTEGER NOT NULL CHECK(size>=0),
+            finished_at INTEGER NOT NULL,
+            source_identity TEXT NOT NULL,
+            physical_identity TEXT,
+            modified_ticks INTEGER,
+            created_ticks INTEGER,
+            attrs INTEGER,
+            link_count INTEGER,
+            binary_digest BLOB CHECK(binary_digest IS NULL OR length(binary_digest)=32),
+            visual_digest BLOB CHECK((status=1 AND visual_digest IS NOT NULL AND length(visual_digest)=32) OR
+                (status<>1 AND visual_digest IS NULL)),
+            perceptual INTEGER,
+            width INTEGER,
+            height INTEGER,
+            format TEXT,
+            issue TEXT,
+            shared INTEGER NOT NULL DEFAULT 0,
+            UNIQUE(job_id, occurrence_id)
+        );
+        CREATE INDEX visual_exact ON visual_runs(protocol,visual_digest) WHERE status=1;
+        CREATE INDEX visual_binary ON visual_runs(protocol,binary_digest,size,id) WHERE status=1;
+        CREATE INDEX visual_revision ON visual_runs(occurrence_id,revision,id);
+        CREATE TABLE visual_current (
+            occurrence_id TEXT PRIMARY KEY REFERENCES occurrences(id),
+            run_id INTEGER NOT NULL UNIQUE REFERENCES visual_runs(id)
+        ) WITHOUT ROWID;
+        CREATE TABLE visual_bands (
+            band INTEGER NOT NULL CHECK(band BETWEEN 0 AND 3),
+            value INTEGER NOT NULL CHECK(value BETWEEN 0 AND 65535),
+            run_id INTEGER NOT NULL REFERENCES visual_runs(id),
+            PRIMARY KEY(band,value,run_id)
+        ) WITHOUT ROWID;
+        CREATE INDEX visual_band_run ON visual_bands(run_id);
+        CREATE VIEW visual_members AS
+        SELECT i.row_id,i.id AS occurrence_id,i.file_name,i.relative_path,i.source_id,s.name AS source_name,
+            v.id AS run_id,v.visual_digest,v.binary_digest,v.perceptual,v.width,v.height,v.protocol,
+            CASE WHEN i.binding<>s.binding THEN 3 WHEN i.last_job<s.authoritative_job THEN 1
+                WHEN s.availability<>0 THEN 2 ELSE 0 END AS availability
+        FROM visual_runs v JOIN visual_current c ON c.run_id=v.id JOIN occurrences i ON i.id=c.occurrence_id
+            JOIN sources s ON s.id=i.source_id
+        WHERE v.status=1 AND v.revision=i.revision AND v.size=i.size;
+        PRAGMA user_version=5;
+        """;
+
+    private const string BinarySchema = """
+        DROP INDEX active_source_kind;
+        ALTER TABLE jobs RENAME COLUMN kind TO previous_kind;
+        ALTER TABLE jobs ADD COLUMN kind INTEGER NOT NULL DEFAULT 0 CHECK(kind IN (0,1,2));
+        UPDATE jobs SET kind=previous_kind;
+        ALTER TABLE jobs DROP COLUMN previous_kind;
+        CREATE UNIQUE INDEX active_source_kind ON jobs(source_id, kind) WHERE state < 4;
+        ALTER TABLE jobs ADD COLUMN binary_cursor INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE jobs ADD COLUMN binary_upper INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE jobs ADD COLUMN binary_force INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE jobs ADD COLUMN bytes_processed INTEGER NOT NULL DEFAULT 0;
+        CREATE TABLE binary_attempts (
+            id INTEGER PRIMARY KEY,
+            job_id INTEGER NOT NULL REFERENCES jobs(id),
+            occurrence_id TEXT NOT NULL REFERENCES occurrences(id),
+            revision INTEGER NOT NULL CHECK (revision>0),
+            algorithm TEXT NOT NULL,
+            version INTEGER NOT NULL,
+            status INTEGER NOT NULL CHECK(status IN (1,2,3)),
+            size INTEGER NOT NULL CHECK(size>=0),
+            digest BLOB CHECK((status=1 AND digest IS NOT NULL AND length(digest)=32) OR (status<>1 AND digest IS NULL)),
+            finished_at INTEGER NOT NULL,
+            source_identity TEXT NOT NULL,
+            physical_identity TEXT,
+            modified_ticks INTEGER,
+            created_ticks INTEGER,
+            attrs INTEGER,
+            link_count INTEGER,
+            issue TEXT,
+            UNIQUE(job_id, occurrence_id)
+        );
+        CREATE INDEX binary_revision ON binary_attempts(occurrence_id, revision, version);
+        CREATE INDEX binary_digest ON binary_attempts(algorithm, version, digest, size) WHERE status=1;
+        CREATE TABLE binary_current (
+            occurrence_id TEXT PRIMARY KEY REFERENCES occurrences(id),
+            attempt_id INTEGER NOT NULL UNIQUE REFERENCES binary_attempts(id)
+        ) WITHOUT ROWID;
+        CREATE VIEW binary_members AS
+        SELECT i.row_id,i.id,i.source_id,s.name AS source_name,i.relative_path,i.file_name,i.created_ticks,
+            i.modified_ticks,i.revision,i.binding,b.digest,b.size,b.finished_at,b.link_count,b.physical_identity,
+            CASE WHEN i.binding<>s.binding THEN 3 WHEN i.last_job<s.authoritative_job THEN 1
+                 WHEN s.availability<>0 THEN 2 ELSE 0 END AS availability
+        FROM binary_attempts b JOIN binary_current p ON p.attempt_id=b.id
+        JOIN occurrences i ON i.id=p.occurrence_id JOIN sources s ON s.id=i.source_id
+        WHERE b.status=1 AND b.algorithm='SHA-256' AND b.version=1 AND b.revision=i.revision AND b.size=i.size;
+        PRAGMA user_version=4;
+        """;
 
     private const string MetadataSchema = """
         ALTER TABLE jobs ADD COLUMN kind INTEGER NOT NULL DEFAULT 0 CHECK(kind IN (0,1));

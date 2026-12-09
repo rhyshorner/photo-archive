@@ -28,9 +28,10 @@ public sealed record MetadataTag(
 public sealed record ProviderRead(IReadOnlyList<MetadataTag> Tags, string? Issue = null, bool Failed = false);
 public sealed record MetadataEvidence(int Id, string Origin, string? Companion, int Repetition, MetadataTag Tag);
 public sealed record MetadataAssertion(
-    string Field, string? Qualifier, string? Language, JsonElement Value, IReadOnlyList<int> EvidenceIds)
+    string Field, string? Qualifier, string? Language, JsonElement Value, IReadOnlyList<int> EvidenceIds,
+    string VerificationStatus = "observed")
 {
-    public string Status => "observed";
+    public string Status => VerificationStatus;
 }
 
 public sealed record MetadataProjection(

@@ -69,6 +69,8 @@ The fixture manifest verified reported file types and preserved paths, SHA-256 b
 
 ## Owner acceptance and outstanding qualification
 
+The Phase 3A review measured the Phase 2 restart log and traced the unchanged and single-edit workload through the provider and cursor checks. Physical storage and provider qualification remain outstanding. [Follow-up findings](phase-3a-binary-identity.md#phase-2-follow-up)
+
 1. Configure the trusted ExifTool installation. Start discovery and extraction against a fresh synthetic source.
 2. Inspect the effective summary, unresolved embedded and sidecar alternatives, multilingual text and raw evidence.
 3. Exercise removal and replacement of a synthetic companion, source disconnect, and re-extraction. Confirm that no archive files change during processing.

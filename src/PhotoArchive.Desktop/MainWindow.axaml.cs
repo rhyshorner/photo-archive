@@ -3,6 +3,7 @@ using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using PhotoArchive.Application.Inventory;
+using PhotoArchive.Application.VisualIdentity;
 
 namespace PhotoArchive.Desktop;
 
@@ -54,22 +55,125 @@ internal sealed partial class MainWindow : Window
     }
 
     private async void RegisterSource(object? sender, RoutedEventArgs args) => await Model.RegisterAsync();
+    private async void DescribeFolder(object? sender, RoutedEventArgs args)
+    {
+        if (Model.Descriptions is PhotoArchive.Infrastructure.Inventory.SqliteCatalogue store)
+            await new DescriptionWindow(store, Model.SelectedSource).ShowDialog(this);
+    }
     private async void RefreshSource(object? sender, RoutedEventArgs args) => await Model.RefreshAsync();
     private async void StartScan(object? sender, RoutedEventArgs args) => await Model.ScanAsync();
     private async void ConfirmBinding(object? sender, RoutedEventArgs args) => await Model.ConfirmAsync();
     private async void ApplyFilters(object? sender, RoutedEventArgs args) => await Model.FilterAsync();
     private async void ExtractMetadata(object? sender, RoutedEventArgs args) => await Model.ExtractAsync(false);
     private async void ReextractMetadata(object? sender, RoutedEventArgs args) => await Model.ExtractAsync(true);
+    private async void HashCurrent(object? sender, RoutedEventArgs args) => await Model.HashAsync(false);
+    private async void ForceHash(object? sender, RoutedEventArgs args) => await Model.HashAsync(true);
+    private async void ProcessVisual(object? sender, RoutedEventArgs args) => await Model.ProcessVisualAsync(false);
+    private async void ForceVisual(object? sender, RoutedEventArgs args) => await Model.ProcessVisualAsync(true);
+    private async void TabChanged(object? sender, SelectionChangedEventArgs args)
+    {
+        if (ReferenceEquals(sender, args.Source) && sender is TabControl { SelectedIndex: 4 } && DataContext is MainWindowViewModel model)
+        {
+            if (RelationshipTabs.SelectedIndex == 0)
+            {
+                await model.Explorer.ApplyAsync();
+            }
+            else if (RelationshipTabs.SelectedIndex == 1)
+            {
+                await model.Visual.GroupsAsync(0);
+            }
+        }
+    }
+    private async void RelationshipChanged(object? sender, SelectionChangedEventArgs args)
+    {
+        if (ReferenceEquals(sender, args.Source) && sender is TabControl tabs && DataContext is MainWindowViewModel { Tab: 4 } model)
+        {
+            if (tabs.SelectedIndex == 0)
+            {
+                await model.Explorer.ApplyAsync();
+            }
+            else if (tabs.SelectedIndex == 1)
+            {
+                await model.Visual.GroupsAsync(0);
+            }
+        }
+    }
+    private async void RefreshVisualGroups(object? sender, RoutedEventArgs args) => await Model.Visual.GroupsAsync(0);
+    private async void PreviousVisualGroups(object? sender, RoutedEventArgs args) => await Model.Visual.GroupsAsync(-1);
+    private async void NextVisualGroups(object? sender, RoutedEventArgs args) => await Model.Visual.GroupsAsync(1);
+    private async void PreviousVisualMembers(object? sender, RoutedEventArgs args) => await Model.Visual.MembersAsync(-1);
+    private async void NextVisualMembers(object? sender, RoutedEventArgs args) => await Model.Visual.MembersAsync(1);
+    private async void VisualGroupChanged(object? sender, SelectionChangedEventArgs args)
+    {
+        if (DataContext is MainWindowViewModel model && sender is ListBox { SelectedItem: VisualGroupRow group })
+        {
+            model.Visual.Group = group;
+            await model.Visual.MembersAsync(0);
+        }
+    }
+    private async void SimilarFromInventory(object? sender, RoutedEventArgs args)
+    {
+        if (Model.SelectedImage is { Searchable: true } item)
+        {
+            await FindSimilar(item.Id, item.Name);
+        }
+    }
+    private async void SimilarFromVisualGroup(object? sender, RoutedEventArgs args)
+    {
+        if (Model.Visual.SelectedMember?.Member is { } item)
+        {
+            await FindSimilar(item.Id, item.Name);
+        }
+    }
+    private async Task FindSimilar(Guid id, string name)
+    {
+        RelationshipTabs.SelectedIndex = 2;
+        Model.Tab = 4;
+        await Model.Visual.AnchorAsync(id, name);
+    }
+    private async void RefreshCandidates(object? sender, RoutedEventArgs args) => await Model.Visual.CandidatesAsync(0);
+    private async void PreviousCandidates(object? sender, RoutedEventArgs args) => await Model.Visual.CandidatesAsync(-1);
+    private async void NextCandidates(object? sender, RoutedEventArgs args) => await Model.Visual.CandidatesAsync(1);
+    private async void InspectVisualMember(object? sender, RoutedEventArgs args) => await InspectVisual(Model.Visual.SelectedMember?.Member);
+    private async void InspectVisualCandidate(object? sender, RoutedEventArgs args) => await InspectVisual(Model.Visual.SelectedCandidate?.Member);
+    private Task InspectVisual(VisualMember? member) => member is null ? Task.CompletedTask :
+        ShowInspector(new InventoryRow(member.Id, member.Name, member.Path, member.Source, "", "", "",
+            member.Availability.ToString(), Application.Metadata.MetadataStatus.Pending, ""));
+    private async void RefreshDuplicates(object? sender, RoutedEventArgs args) => await Model.Explorer.ApplyAsync();
+    private async void PreviousGroups(object? sender, RoutedEventArgs args) => await Model.Explorer.GroupsAsync(-1);
+    private async void NextGroups(object? sender, RoutedEventArgs args) => await Model.Explorer.GroupsAsync(1);
+    private async void PreviousMembers(object? sender, RoutedEventArgs args) => await Model.Explorer.MembersAsync(-1);
+    private async void NextMembers(object? sender, RoutedEventArgs args) => await Model.Explorer.MembersAsync(1);
+    private async void DuplicateGroupChanged(object? sender, SelectionChangedEventArgs args)
+    {
+        if (DataContext is MainWindowViewModel model && sender is ListBox { SelectedItem: DuplicateGroupRow group })
+        {
+            model.Explorer.SelectedGroup = group;
+            await model.Explorer.SelectAsync();
+        }
+    }
+    private async void InspectDuplicateMember(object? sender, RoutedEventArgs args)
+    {
+        if (Model.Explorer.SelectedMember is { } member)
+        {
+            await ShowInspector(new InventoryRow(member.Id, member.Name, member.RelativePath, member.Source,
+                "", "", "", member.Availability.ToString(), member.MetadataState, $"Metadata: {member.MetadataState}"));
+        }
+    }
     private async void InspectMetadata(object? sender, RoutedEventArgs args)
     {
         if (Model.SelectedImage is not { } row)
         {
             return;
         }
+        await ShowInspector(row);
+    }
+    private async Task ShowInspector(InventoryRow row)
+    {
         try
         {
             var record = await Model.ReadMetadataAsync(row.Id);
-            await new MetadataInspector(row, record).ShowDialog(this);
+            await new MetadataInspector(row, record, Model.Descriptions?.ReadDescription(row.Id)).ShowDialog(this);
         }
         catch (Exception)
         {

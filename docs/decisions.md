@@ -48,3 +48,33 @@ See the [Phase 1 design](phase-1-inventory.md) for implementation details and de
 | 021 Revision-scoped extraction | Accepted | Extend the leased job queue and publish revision-checked evidence, observed assertions and filter projections in one SQLite transaction. | Schema 3 preserves Phase 1 catalogue rows. Extraction completeness, assertion status and current revision are independent. |
 
 See the [Phase 2 design](phase-2-metadata.md) and [verification](phase-2-verification.md).
+
+## Phase 3A refinements
+
+| ADR | Status | Decision and rationale | Consequences |
+| --- | --- | --- | --- |
+| 022 Full binary catalogue | Accepted | Stream SHA-256 v1 for all eligible occurrence revisions and record the digest and length. | Unique-sized files may support future content reuse. Forced reads can detect a changed stream under unchanged attributes. The occurrence ID and its context remain independent. |
+| 023 Derived duplicate groups | Accepted | Query the current fingerprint association and availability. Show historical group members with explicit status. | Logical redundant bytes reflect paths. Hard links and filesystem allocation need independent evidence. |
+| 024 Conservative hash scheduling | Accepted | Use one live binary lease per catalogue and default to one read. Cap fixed-drive concurrency at four, and use one read on other sources. | More reads are opt-in because drive type and workload vary. Phase 3B remains independently gated. |
+
+See the [Phase 3A design and Phase 2 follow-up](phase-3a-binary-identity.md).
+
+## Phase 3B decisions
+
+| ADR | Status | Decision | Consequences |
+| --- | --- | --- | --- |
+| 025 Qualified visual decoding | Accepted | Use pinned SkiaSharp for a conservative Windows single-frame baseline JPEG, PNG and BMP subset. | Keep the Application dependency boundary. Requalify native builds and retain isolation work. |
+| 026 Canonical visual identity | Accepted | Hash orientation-normalised, full-sized straight RGBA8 sRGB pixels and dimensions with versioned SHA-256. | Group compatible canonical results while retaining binary, visual and contextual evidence separately. |
+| 027 Bounded perceptual search | Accepted | Use integer dHash64 with a radius of 0–7 and exact retrieval of candidates within that radius through four indexed bands. | Pairwise distances remain approximate visual evidence. Low-information images can lack perceptual fingerprints. |
+| 028 Visual resource policy | Accepted | Verify inputs under the shared leased queue with bounded memory, decoder concurrency and resource gates. | Preserve previous outcomes and block stale publication. Native decoder isolation remains a qualification gate. |
+
+[Phase 3B design](phase-3b-visual-identity.md)
+
+## Phase 4A decisions pending owner acceptance
+
+| ADR | Status | Decision | Consequences |
+| --- | --- | --- | --- |
+| 029 Local model experiments | Proposed | Qualify one Ollama adapter in a fixture-only developer harness, using versioned application-owned contracts and explicit model digest approval. | Desktop has no runtime requirement. Loopback clients still require separately verified service egress isolation before real inference. |
+| 030 Model input and experimental evidence | Proposed | Use a separate bounded image representation, independent schema validation and versioned provenance. Establish exact model-input hashes for future content-only reuse. | Canonical visual identity retains its existing protocol. Experimental output stays in ignored run records. Review, catalogue integration and portability require later approvals. |
+
+[Phase 4A design](phase-4a-ai-infrastructure.md)

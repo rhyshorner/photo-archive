@@ -7,7 +7,8 @@ public sealed partial class SqliteCatalogue
 {
     private const string JobColumns = """
         j.id, j.source_id, s.name, j.binding, j.state, j.created_at, j.started_at, j.ended_at,
-        j.candidates, j.directories, j.skipped, j.errors, j.retries, j.partial, j.last_error, j.kind
+        j.candidates, j.directories, j.skipped, j.errors, j.retries, j.partial, j.last_error, j.kind, j.bytes_processed,
+        j.visual_unsupported, j.visual_pixels
         """;
 
     public long Enqueue(Guid sourceId) => Write(transaction =>
@@ -61,7 +62,8 @@ public sealed partial class SqliteCatalogue
         new(reader.GetInt64(0), Guid.Parse(reader.GetString(1)), reader.GetString(2), reader.GetInt32(3),
             (JobState)reader.GetInt32(4), Time(reader.GetInt64(5)), Time(reader, 6), Time(reader, 7),
             reader.GetInt64(8), reader.GetInt64(9), reader.GetInt64(10), reader.GetInt64(11),
-            reader.GetInt32(12), reader.GetBoolean(13), Text(reader, 14), (JobKind)reader.GetInt32(15));
+            reader.GetInt32(12), reader.GetBoolean(13), Text(reader, 14), (JobKind)reader.GetInt32(15),
+            reader.GetInt64(16), reader.GetInt64(17), reader.GetInt64(18));
 
     public bool Control(long id, JobAction action)
     {
@@ -80,6 +82,22 @@ public sealed partial class SqliteCatalogue
         };
         return Write(transaction =>
         {
+            using var scope = Command(transaction, """
+                SELECT job_id FROM processing_scope WHERE workflow=(SELECT workflow FROM processing_scope WHERE job_id=@id)
+                """, ("id", id));
+            var ids = new List<long>();
+            using (var reader = scope.ExecuteReader())
+                while (reader.Read()) ids.Add(reader.GetInt64(0));
+            if (ids.Count > 0)
+            {
+                var changed = false;
+                foreach (var stage in ids)
+                {
+                    using var control = Command(transaction, sql, ("id", stage), ("now", Now()));
+                    changed |= control.ExecuteNonQuery() == 1;
+                }
+                return changed;
+            }
             using var command = Command(transaction, sql, ("id", id), ("now", Now()));
             return command.ExecuteNonQuery() == 1;
         });
@@ -94,9 +112,14 @@ public sealed partial class SqliteCatalogue
         bool recovered;
         JobKind kind;
         using (var select = Command(transaction, """
-                   SELECT id, source_id, retries, state, kind FROM jobs
-                   WHERE state=0 OR (state=3 AND due_at<=@now) OR (state=1 AND lease_until<=@now)
-                   ORDER BY id LIMIT 1
+                   SELECT j.id, j.source_id, j.retries, j.state, j.kind FROM jobs j
+                   WHERE (j.state=0 OR (j.state=3 AND j.due_at<=@now) OR (j.state=1 AND j.lease_until<=@now))
+                     AND NOT EXISTS(SELECT 1 FROM processing_scope ps JOIN processing_scope prior ON prior.workflow=ps.workflow
+                         JOIN jobs dependency ON dependency.id=prior.job_id
+                         WHERE ps.job_id=j.id AND prior.job_id<j.id AND dependency.state<>4)
+                     AND (j.kind<2 OR NOT EXISTS(SELECT 1 FROM jobs active
+                         WHERE active.kind>=2 AND active.state=1 AND active.lease_until>@now))
+                   ORDER BY j.id LIMIT 1
                    """, ("now", now)))
         using (var reader = select.ExecuteReader())
         {
@@ -187,7 +210,8 @@ public sealed partial class SqliteCatalogue
                 errors=errors+@partial, last_error=COALESCE(last_error,@error), lease=NULL, lease_until=NULL
             WHERE id=@id;
             UPDATE sources SET authoritative_job=@id, last_success=@now
-            WHERE id=@source AND binding=@binding AND @kind=0 AND (SELECT partial FROM jobs WHERE id=@id)=0;
+            WHERE id=@source AND binding=@binding AND @kind=0 AND (SELECT partial FROM jobs WHERE id=@id)=0
+                AND NOT EXISTS(SELECT 1 FROM processing_scope WHERE job_id=@id);
             """, ("id", lease.JobId), ("now", now), ("partial", partial ? 1 : 0), ("error", error),
             ("source", Id(lease.Source.Id)), ("binding", lease.Source.Binding), ("kind", (int)lease.Kind));
         update.ExecuteNonQuery();

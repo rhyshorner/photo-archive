@@ -7,10 +7,16 @@ namespace PhotoArchive.Desktop;
 
 internal sealed partial class MetadataInspector : Window
 {
-    public MetadataInspector(InventoryRow row, MetadataRecord? record)
+    public MetadataInspector(InventoryRow row, MetadataRecord? record, PhotoArchive.Application.AiExperiments.DescriptionSuggestion? suggestion = null)
     {
         InitializeComponent();
-        DataContext = InspectorView.Build(row, record);
+        var view = InspectorView.Build(row, record);
+        if (suggestion is not null)
+            view = view with { Sections = [.. view.Sections, new("AI suggested assertions",
+                $"{suggestion.Status} · revision {suggestion.Revision} · {(suggestion.Current ? "current" : "stale")}\n" +
+                (suggestion.Suspicious ? "Suspicious output held for review.\n" : "") +
+                suggestion.ValidatedOutput + "\nProvenance\n" + suggestion.Provenance, true)] };
+        DataContext = view;
     }
 
     private void CloseInspector(object? sender, RoutedEventArgs args) => Close();

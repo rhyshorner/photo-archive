@@ -1,5 +1,7 @@
 using Microsoft.Data.Sqlite;
 using PhotoArchive.Application.Inventory;
+using PhotoArchive.Application.VisualIdentity;
+using PhotoArchive.Infrastructure.VisualIdentity;
 
 namespace PhotoArchive.Infrastructure.Inventory;
 
@@ -9,9 +11,10 @@ public sealed partial class SqliteCatalogue : IInventoryStore, IDisposable
     private readonly TimeProvider time;
     private readonly SqliteConnection anchor;
 
-    public SqliteCatalogue(string workspacePath, TimeProvider time)
+    public SqliteCatalogue(string workspacePath, TimeProvider time, VisualPolicy? visualPolicy = null)
     {
         this.time = time;
+        VisualPolicy = visualPolicy ?? SkiaImageDecoder.DefaultPolicy;
         WorkspacePath = PrepareWorkspace(workspacePath);
         DatabasePath = Path.Combine(WorkspacePath, "catalogue.sqlite");
         foreach (var file in new[] { DatabasePath, DatabasePath + "-wal", DatabasePath + "-shm", DatabasePath + "-journal" })
@@ -64,6 +67,9 @@ public sealed partial class SqliteCatalogue : IInventoryStore, IDisposable
             connection.Open();
             connection.CreateFunction<string?, string?, bool>("filename_contains",
                 (name, term) => name?.Contains(term ?? "", StringComparison.OrdinalIgnoreCase) == true,
+                isDeterministic: true);
+            connection.CreateFunction<long, long, int>("visual_distance",
+                (first, second) => CanonicalPixels.Distance(unchecked((ulong)first), unchecked((ulong)second)),
                 isDeterministic: true);
             return connection;
         }

@@ -2,8 +2,12 @@ using System.Diagnostics;
 using Avalonia;
 using PhotoArchive.Application.Inventory;
 using PhotoArchive.Application.Metadata;
+using PhotoArchive.Application.BinaryIdentity;
+using PhotoArchive.Infrastructure.BinaryIdentity;
 using PhotoArchive.Infrastructure.Inventory;
 using PhotoArchive.Infrastructure.Metadata;
+using PhotoArchive.Application.VisualIdentity;
+using PhotoArchive.Infrastructure.VisualIdentity;
 
 namespace PhotoArchive.Desktop;
 
@@ -18,6 +22,7 @@ internal static class Program
         using var shutdown = new CancellationTokenSource();
         SqliteCatalogue? catalogue = null;
         ExifToolProvider? provider = null;
+        PhotoArchive.Infrastructure.AiExperiments.OllamaDescriptionProvider? descriptionProvider = null;
         Task? worker = null;
         try
         {
@@ -31,9 +36,19 @@ internal static class Program
                 provider = new ExifToolProvider(executable);
                 var extractor = new MetadataWorker(catalogue, catalogue, files,
                     new WindowsMetadataFiles(files), provider, TimeProvider.System);
-                var scanner = new ScanWorker(catalogue, files, TimeProvider.System, log.Write, extractor);
+                var width = int.TryParse(Environment.GetEnvironmentVariable("PHOTOARCHIVE_HASH_CONCURRENCY"), out var configured)
+                    ? Math.Clamp(configured, 1, 4) : 1;
+                var visualReaders = Environment.GetEnvironmentVariable("PHOTOARCHIVE_VISUAL_CONCURRENCY") == "2" ? 2 : 1;
+                var observedFiles = new WindowsBinaryFiles(files);
+                var hasher = new BinaryWorker(catalogue, catalogue, files, observedFiles, width);
+                var visual = new VisualWorker(catalogue, catalogue, files, observedFiles,
+                    new SkiaImageDecoder(catalogue.VisualPolicy), visualReaders);
+                descriptionProvider = new();
+                var descriptions = new PhotoArchive.Infrastructure.AiExperiments.DescriptionWorker(catalogue, files, observedFiles,
+                    descriptionProvider);
+                var scanner = new ScanWorker(catalogue, files, TimeProvider.System, log.Write, extractor, hasher, visual, descriptions);
                 viewModel = new MainWindowViewModel(new InventoryService(catalogue, files, TimeProvider.System),
-                    workspace, catalogue, !string.IsNullOrWhiteSpace(executable));
+                    workspace, catalogue, !string.IsNullOrWhiteSpace(executable), catalogue, width, catalogue, catalogue);
                 worker = Task.Run(() => scanner.RunAsync(shutdown.Token));
             }
             catch (Exception exception)
@@ -60,6 +75,7 @@ internal static class Program
                 if (worker is null || worker.Wait(TimeSpan.FromSeconds(5)))
                 {
                     provider?.Dispose();
+                    descriptionProvider?.Dispose();
                     catalogue?.Dispose();
                 }
             }

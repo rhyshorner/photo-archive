@@ -1,0 +1,26 @@
+namespace PhotoArchive.Application.Inventory;
+
+public static class ProcessingFeedback
+{
+    public static string Outcome(ScanJob job) => job.State == JobState.Completed
+        ? job.Errors > 0 ? "Completed with errors" : job.Partial || job.Unsupported > 0
+            ? "Completed with warnings" : "Completed successfully"
+        : job.State.ToString();
+
+    public static string Stage(ScanJob job) =>
+        $"{job.Kind}: {Outcome(job)} — {job.Candidates} processed, {job.Skipped} reused/skipped, " +
+        $"{job.Errors} failed, {job.Unsupported} unsupported" +
+        (job.LastError is null ? "" : "\n" + Explain(job.LastError));
+
+    public static string Explain(string issue) => issue switch
+    {
+        "MalformedImage" => "Image decoding failed. Earlier decoder versions also rejected JPEG trailing data. Retry visual and AI processing with the current decoder; if it persists, inspect the image format.",
+        "UnqualifiedJpegTrailer" => "JPEG has excessive trailing data or another image after its end marker. Use a qualified single-image export.",
+        "ProviderWarning" => "ExifTool returned metadata warnings. Available observations were retained; review the inspector.",
+        "VisualResourceLimit" or "ModelInputResourceLimit" => "Image exceeds configured decoding limits. Review dimensions and resource settings.",
+        "UnqualifiedJpegEncoding" => "JPEG encoding is outside the qualified decoder subset. Use a baseline JPEG export.",
+        "UnqualifiedRenderingMetadata" => "Rendering metadata is outside the qualified decoder subset. Review the colour/profile format.",
+        "SuspiciousOutput" => "AI output was held for human review because it contained suspicious instructions.",
+        _ => $"{issue}. Check the image inspector and local dependency availability before retrying."
+    };
+}

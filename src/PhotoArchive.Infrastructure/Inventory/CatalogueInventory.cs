@@ -4,11 +4,24 @@ using System.Globalization;
 using Microsoft.Data.Sqlite;
 using PhotoArchive.Application.Inventory;
 using PhotoArchive.Application.Metadata;
+using PhotoArchive.Application.BinaryIdentity;
+using PhotoArchive.Application.VisualIdentity;
 
 namespace PhotoArchive.Infrastructure.Inventory;
 
 public sealed partial class SqliteCatalogue
 {
+    private const string KnownBinaryMembers = """
+        CASE WHEN b.status=1 AND b.revision=i.revision AND b.algorithm='SHA-256' AND b.version=1 AND b.size=i.size
+             THEN (SELECT COUNT(*) FROM binary_members bm WHERE bm.digest=b.digest AND bm.size=b.size)
+             ELSE 0 END
+        """;
+    private const string HasVisualEquivalent = """
+        CASE WHEN v.status=1 AND v.revision=i.revision AND v.size=i.size AND v.protocol=@visualProtocol THEN EXISTS(
+            SELECT 1 FROM visual_members x WHERE x.protocol=v.protocol AND x.visual_digest=v.visual_digest
+                AND x.occurrence_id<>i.id)
+            ELSE 0 END
+        """;
     private static readonly Meter Metrics = new("PhotoArchive.Inventory");
     private static readonly Histogram<int> BatchEntries = Metrics.CreateHistogram<int>("catalogue.checkpoint.entries");
     private static readonly Histogram<double> BatchDuration = Metrics.CreateHistogram<double>("catalogue.checkpoint.duration", "ms");
@@ -92,15 +105,55 @@ public sealed partial class SqliteCatalogue
                 parameters.Add(("camera", metadata.Camera.Trim()));
             }
         }
+        if (filter.Binary is { } binary)
+        {
+            if (binary.Status is { } status)
+            {
+                conditions.Add($"({BinaryStatusSql})=@binaryStatus");
+                parameters.Add(("binaryStatus", (int)status));
+            }
+            if (binary.Membership == DuplicateFilter.ExactDuplicate)
+            {
+                conditions.Add($"({KnownBinaryMembers})>=2");
+            }
+            else if (binary.Membership == DuplicateFilter.Unique)
+            {
+                conditions.Add($"({KnownBinaryMembers})=1");
+            }
+        }
+        parameters.Add(("visualProtocol", VisualPolicy.Key));
+        if (filter.Visual is { } visual)
+        {
+            if (visual.Status is { } status)
+            {
+                conditions.Add($"({VisualStatusSql})=@visualStatus");
+                parameters.Add(("visualStatus", (int)status));
+            }
+            if (visual.HasPerceptual is bool perceptual)
+            {
+                conditions.Add($"(({VisualStatusSql})=1 AND v.perceptual IS NOT NULL)=@perceptual");
+                parameters.Add(("perceptual", perceptual));
+            }
+            if (visual.Equivalent)
+            {
+                conditions.Add($"({HasVisualEquivalent})=1");
+            }
+        }
 
         using var connection = Open();
         using var command = Command(connection, $"""
             SELECT i.row_id, i.id, i.source_id, s.name, i.relative_path, i.file_name, i.extension, i.format,
                    i.size, i.created_ticks, i.modified_ticks, i.attributes, i.first_seen, i.last_seen,
                    i.revision, ({AvailabilitySql}), i.last_job, ({MetadataStatusSql}),
-                   m.detected_format,m.capture_date,m.width,m.height,m.camera,m.gps
+                   m.detected_format,m.capture_date,m.width,m.height,m.camera,m.gps,
+                   ({BinaryStatusSql}),({KnownBinaryMembers}),({VisualStatusSql}),
+                   ({VisualStatusSql})=1 AND v.perceptual IS NOT NULL,({HasVisualEquivalent})
             FROM occurrences i JOIN sources s ON s.id=i.source_id
             LEFT JOIN metadata_current m ON m.occurrence_id=i.id
+            LEFT JOIN binary_current p ON p.occurrence_id=i.id
+            LEFT JOIN binary_attempts b ON b.id=p.attempt_id
+            LEFT JOIN visual_current c ON c.occurrence_id=i.id
+            LEFT JOIN visual_runs v ON v.id=c.run_id
             WHERE {string.Join(" AND ", conditions)} ORDER BY i.row_id LIMIT @limit
             """, parameters.ToArray());
         using var reader = command.ExecuteReader();
@@ -123,7 +176,8 @@ public sealed partial class SqliteCatalogue
                 reader.GetString(7), reader.GetInt64(8), reader.IsDBNull(9) ? null : Utc(reader.GetInt64(9)),
                 Utc(reader.GetInt64(10)), (FileAttributes)reader.GetInt32(11), Time(reader.GetInt64(12)),
                 Time(reader.GetInt64(13)), reader.GetInt64(14), (FileAvailability)reader.GetInt32(15),
-                reader.GetInt64(16), metadataState, projection));
+                reader.GetInt64(16), metadataState, projection, (BinaryStatus)reader.GetInt32(24), reader.GetInt64(25),
+                (VisualStatus)reader.GetInt32(26), reader.GetBoolean(27), reader.GetBoolean(28)));
         }
 
         return new InventoryPage(items, null);
@@ -149,7 +203,9 @@ public sealed partial class SqliteCatalogue
                 return;
             }
 
-            AddDirectories(transaction, lease.JobId, checkpoint.Children);
+            using var recursion = Command(transaction, "SELECT recursive FROM processing_scope WHERE job_id=@id", ("id", lease.JobId));
+            var recursive = recursion.ExecuteScalar();
+            AddDirectories(transaction, lease.JobId, recursive is long value && value == 0 ? [] : checkpoint.Children);
             var observed = UpsertCandidates(transaction, lease, checkpoint.Candidates, now);
             var changed = !string.Equals(originalStamp, checkpoint.InitialStamp, StringComparison.Ordinal);
             using var progress = Command(transaction, """

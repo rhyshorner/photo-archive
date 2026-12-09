@@ -1,0 +1,297 @@
+using System.Buffers.Binary;
+using PhotoArchive.Application.VisualIdentity;
+using SkiaSharp;
+
+namespace PhotoArchive.Infrastructure.VisualIdentity;
+
+public sealed class SkiaImageDecoder(VisualPolicy policy) : IImageDecoder
+{
+    public static VisualPolicy DefaultPolicy => new("SkiaSharp-3.119.4-JPEG-v2",
+        Limit("PHOTOARCHIVE_VISUAL_MAX_PIXELS", 16_000_000, 1, 24_000_000),
+        Limit("PHOTOARCHIVE_VISUAL_MAX_EDGE", 8192, 1, 12000),
+        Limit("PHOTOARCHIVE_VISUAL_MAX_ENCODED_MIB", 32, 1, 64) * 1024L * 1024L);
+
+    public VisualPolicy Policy { get; } = policy;
+
+    public DecodedImage Decode(Stream input, CancellationToken cancellation)
+    {
+        var length = input.Length;
+        if (length > Policy.MaxEncodedBytes || length > int.MaxValue)
+        {
+            throw Deferred();
+        }
+        var bytes = new byte[(int)length];
+        for (var offset = 0; offset < bytes.Length;)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var take = Math.Min(128 * 1024, bytes.Length - offset);
+            input.ReadExactly(bytes.AsSpan(offset, take));
+            offset += take;
+        }
+        var (format, width, height) = Inspect(bytes, cancellation);
+        if (width < 1 || height < 1)
+        {
+            throw Malformed();
+        }
+        if (width > Policy.MaxEdge || height > Policy.MaxEdge || (long)width * height > Policy.MaxPixels)
+        {
+            throw Deferred();
+        }
+        cancellation.ThrowIfCancellationRequested();
+        using var encoded = new MemoryStream(bytes, writable: false);
+        using var codec = SKCodec.Create(encoded) ?? throw Malformed();
+        // Skia reports zero frames for some still-image codecs.
+        if (codec.Info.Width != width || codec.Info.Height != height || codec.FrameCount > 1 ||
+            (int)codec.EncodedOrigin is < 1 or > 8)
+        {
+            throw Unsupported("UnqualifiedImageStructure");
+        }
+        using var srgb = SKColorSpace.CreateSrgb();
+        var info = new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Unpremul, srgb);
+        var pixels = new byte[checked(width * height * 4)];
+        if (codec.GetPixels(info, pixels) != SKCodecResult.Success)
+        {
+            throw Malformed();
+        }
+        cancellation.ThrowIfCancellationRequested();
+        return new DecodedImage(width, height, (int)codec.EncodedOrigin, pixels, format);
+    }
+
+    private static (string Format, int Width, int Height) Inspect(ReadOnlySpan<byte> bytes, CancellationToken cancellation)
+    {
+        if (bytes.StartsWith(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }))
+        {
+            return Png(bytes, cancellation);
+        }
+        if (bytes.Length >= 2 && bytes[0] == 255 && bytes[1] == 216)
+        {
+            return Jpeg(bytes, cancellation);
+        }
+        if (bytes.StartsWith("BM"u8))
+        {
+            if (bytes.Length < 54)
+            {
+                throw Malformed();
+            }
+            if (BinaryPrimitives.ReadInt32LittleEndian(bytes[14..]) != 40 ||
+                BinaryPrimitives.ReadUInt16LittleEndian(bytes[26..]) != 1 ||
+                BinaryPrimitives.ReadUInt16LittleEndian(bytes[28..]) != 24 ||
+                BinaryPrimitives.ReadInt32LittleEndian(bytes[30..]) != 0)
+            {
+                throw Unsupported("UnqualifiedBmp");
+            }
+            var height = BinaryPrimitives.ReadInt32LittleEndian(bytes[22..]);
+            return ("BMP", BinaryPrimitives.ReadInt32LittleEndian(bytes[18..]),
+                height == int.MinValue ? 0 : Math.Abs(height));
+        }
+        throw Unsupported("UnqualifiedImageFormat");
+    }
+
+    private static (string, int, int) Png(ReadOnlySpan<byte> bytes, CancellationToken cancellation)
+    {
+        if (bytes.Length < 33 || !bytes.Slice(12, 4).SequenceEqual("IHDR"u8) ||
+            BinaryPrimitives.ReadUInt32BigEndian(bytes[8..]) != 13)
+        {
+            throw Malformed();
+        }
+        if (bytes[24] != 8)
+        {
+            throw Unsupported("UnqualifiedBitDepth");
+        }
+        var width = BinaryPrimitives.ReadInt32BigEndian(bytes[16..]);
+        var height = BinaryPrimitives.ReadInt32BigEndian(bytes[20..]);
+        for (var offset = 8; offset <= bytes.Length - 12;)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var length = BinaryPrimitives.ReadUInt32BigEndian(bytes[offset..]);
+            if (length > bytes.Length - offset - 12)
+            {
+                throw Malformed();
+            }
+            var type = bytes.Slice(offset + 4, 4);
+            if (type.SequenceEqual("acTL"u8) || type.SequenceEqual("fcTL"u8) || type.SequenceEqual("fdAT"u8))
+            {
+                throw Unsupported("UnqualifiedMultiFrame");
+            }
+            if (type.SequenceEqual("iCCP"u8) || type.SequenceEqual("gAMA"u8) || type.SequenceEqual("cHRM"u8) ||
+                type.SequenceEqual("cICP"u8) || type.SequenceEqual("mDCv"u8) || type.SequenceEqual("cLLi"u8) ||
+                type.SequenceEqual("eXIf"u8))
+            {
+                throw Unsupported("UnqualifiedRenderingMetadata");
+            }
+            if (type.SequenceEqual("zTXt"u8) || type.SequenceEqual("iTXt"u8))
+            {
+                throw Unsupported("UnqualifiedPngTextEncoding");
+            }
+            offset += (int)length + 12;
+            if (type.SequenceEqual("IEND"u8))
+            {
+                return length == 0 && offset == bytes.Length ? ("PNG", width, height) : throw Malformed();
+            }
+        }
+        throw Malformed();
+    }
+
+    private static (string, int, int) Jpeg(ReadOnlySpan<byte> bytes, CancellationToken cancellation)
+    {
+        var width = 0;
+        var height = 0;
+        var scanned = false;
+        for (var offset = 2; offset < bytes.Length - 1;)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (bytes[offset++] != 255)
+            {
+                throw Malformed();
+            }
+            while (offset < bytes.Length && bytes[offset] == 255)
+            {
+                offset++;
+            }
+            if (offset >= bytes.Length)
+            {
+                throw Malformed();
+            }
+            var marker = bytes[offset++];
+            if (marker == 0xd9)
+            {
+                if (!scanned) throw Malformed();
+                var trailer = bytes[offset..];
+                if (trailer.Length > 4096 || trailer.IndexOf(new byte[] { 255, 216 }) >= 0)
+                    throw Unsupported("UnqualifiedJpegTrailer");
+                return ("JPEG", width, height);
+            }
+            if (marker == 0xd8 || offset > bytes.Length - 2)
+            {
+                throw Malformed();
+            }
+            var length = BinaryPrimitives.ReadUInt16BigEndian(bytes[offset..]);
+            if (length < 2 || length > bytes.Length - offset)
+            {
+                throw Malformed();
+            }
+            var data = bytes.Slice(offset + 2, length - 2);
+            if (marker == 0xc0)
+            {
+                if (data.Length < 6 || width != 0)
+                {
+                    throw Malformed();
+                }
+                if (data[0] != 8 || data[5] is not (1 or 3))
+                {
+                    throw Unsupported("UnqualifiedJpegColourOrDepth");
+                }
+                height = BinaryPrimitives.ReadUInt16BigEndian(data[1..]);
+                width = BinaryPrimitives.ReadUInt16BigEndian(data[3..]);
+            }
+            else if (marker is >= 0xc0 and <= 0xcf and not (0xc4 or 0xcc))
+            {
+                throw Unsupported("UnqualifiedJpegEncoding");
+            }
+            if (marker == 0xe2 && (data.StartsWith("ICC_PROFILE\0"u8) || data.StartsWith("MPF\0"u8)))
+            {
+                throw Unsupported("UnqualifiedRenderingMetadata");
+            }
+            if (marker == 0xe1 && data.StartsWith("Exif\0\0"u8))
+            {
+                InspectExifColour(data[6..]);
+            }
+            offset += length;
+            if (marker == 0xda)
+            {
+                scanned = true;
+                offset = NextJpegMarker(bytes, offset, cancellation);
+            }
+        }
+        throw Malformed();
+    }
+
+    private static void InspectExifColour(ReadOnlySpan<byte> tiff)
+    {
+        var little = tiff.StartsWith("II"u8);
+        if (tiff.Length < 8 || (!little && !tiff.StartsWith("MM"u8)) || Read16(tiff[2..], little) != 42)
+        {
+            throw Malformed();
+        }
+        var root = Read32(tiff[4..], little);
+        var exif = InspectDirectory(root, tiff, little);
+        if (exif != 0)
+        {
+            InspectDirectory(exif, tiff, little);
+        }
+    }
+
+    private static uint InspectDirectory(uint offset, ReadOnlySpan<byte> tiff, bool little)
+    {
+        if (offset < 8 || offset > tiff.Length - 2)
+        {
+            throw Malformed();
+        }
+        var directory = tiff[(int)offset..];
+        var count = Read16(directory, little);
+        if (count > (directory.Length - 2) / 12)
+        {
+            throw Malformed();
+        }
+        uint exif = 0;
+        for (var entry = 0; entry < count; entry++)
+        {
+            var field = directory.Slice(2 + 12 * entry, 12);
+            var tag = Read16(field, little);
+            if (tag == 0xa001 && (Read16(field[2..], little) != 3 ||
+                Read32(field[4..], little) != 1 || Read16(field[8..], little) != 1))
+            {
+                throw Unsupported("UnqualifiedRenderingMetadata");
+            }
+            if (tag == 0x8769)
+            {
+                if (Read16(field[2..], little) != 4 || Read32(field[4..], little) != 1)
+                {
+                    throw Malformed();
+                }
+                exif = Read32(field[8..], little);
+            }
+        }
+        return exif;
+    }
+
+    private static ushort Read16(ReadOnlySpan<byte> input, bool little) => little
+        ? BinaryPrimitives.ReadUInt16LittleEndian(input) : BinaryPrimitives.ReadUInt16BigEndian(input);
+
+    private static uint Read32(ReadOnlySpan<byte> input, bool little) => little
+        ? BinaryPrimitives.ReadUInt32LittleEndian(input) : BinaryPrimitives.ReadUInt32BigEndian(input);
+
+    private static int NextJpegMarker(ReadOnlySpan<byte> bytes, int offset, CancellationToken cancellation)
+    {
+        while (offset < bytes.Length - 1)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var marker = bytes[offset..].IndexOf((byte)255);
+            if (marker < 0 || offset + marker >= bytes.Length - 1)
+            {
+                break;
+            }
+            offset += marker;
+            if (bytes[offset + 1] is 0 or >= 0xd0 and <= 0xd7)
+            {
+                offset += 2;
+            }
+            else if (bytes[offset + 1] == 255)
+            {
+                offset++;
+            }
+            else
+            {
+                return offset;
+            }
+        }
+        throw Malformed();
+    }
+
+    private static int Limit(string name, int fallback, int min, int max) =>
+        int.TryParse(Environment.GetEnvironmentVariable(name), out var value) ? Math.Clamp(value, min, max) : fallback;
+
+    private static DecodeException Unsupported(string issue) => new(VisualStatus.Unsupported, issue);
+    private static DecodeException Deferred() => new(VisualStatus.Deferred, "VisualResourceLimit");
+    private static DecodeException Malformed() => new(VisualStatus.Malformed, "MalformedImage");
+}

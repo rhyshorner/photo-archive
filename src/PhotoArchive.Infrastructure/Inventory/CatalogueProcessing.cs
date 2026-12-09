@@ -1,0 +1,91 @@
+using System.Text.Json;
+using PhotoArchive.Application.AiExperiments;
+using PhotoArchive.Application.Inventory;
+
+namespace PhotoArchive.Infrastructure.Inventory;
+
+public sealed partial class SqliteCatalogue
+{
+    public string ProcessingIssues(long job)
+    {
+        using var connection = Open();
+        using var command = Command(connection, """
+            SELECT a.status,a.provenance,COUNT(*) FROM description_suggestions a
+            JOIN processing_scope ps ON ps.job_id=a.job_id
+            WHERE ps.workflow=(SELECT workflow FROM processing_scope WHERE job_id=@job)
+                AND a.output IS NULL GROUP BY a.status,a.provenance
+            """, ("job", job));
+        using var reader = command.ExecuteReader();
+        var issues = new List<string>();
+        while (reader.Read())
+        {
+            var category = reader.GetString(0) == "UnsupportedInput" ? reader.GetString(1) : reader.GetString(0);
+            issues.Add($"{reader.GetInt64(2)} descriptions: {ProcessingFeedback.Explain(category)}");
+        }
+        return string.Join("\n", issues);
+    }
+    public string? ProcessingLabel(long job)
+    {
+        using var connection = Open();
+        using var command = Command(connection, "SELECT folder,recursive FROM processing_scope WHERE job_id=@job", ("job", job));
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? $"Process folder {(reader.GetString(0).Length == 0 ? "(source root)" : reader.GetString(0))} " +
+            (reader.GetBoolean(1) ? "(including subfolders)" : "(direct images)") : null;
+    }
+    public long EnqueueProcessing(Guid sourceId, DescriptionScope scope, bool metadata, bool binary, bool visual, bool ai,
+        bool discover = true)
+        => Write(transaction =>
+    {
+        if (!discover && !metadata && !binary && !visual && !ai)
+            throw new InventoryPolicyException("Select at least one processing operation.");
+        var source = ReadSource(transaction.Connection!, transaction, sourceId);
+        ArchivePaths.Resolve(source.BoundPath, scope.Folder);
+        using var active = Command(transaction, "SELECT 1 FROM jobs WHERE source_id=@source AND state<4", ("source", Id(sourceId)));
+        if (active.ExecuteScalar() is not null)
+            throw new InventoryPolicyException("Finish or cancel active jobs for this source before starting a folder workflow.");
+        long workflow = 0;
+        foreach (var kind in (discover ? new[] { JobKind.Inventory } : [])
+            .Concat(metadata ? [JobKind.Metadata] : []).Concat(binary ? [JobKind.Binary] : [])
+            .Concat(visual ? [JobKind.Visual] : []).Concat(ai ? [JobKind.Description] : []))
+        {
+            using var insert = Command(transaction, """
+                INSERT INTO jobs(source_id,binding,state,created_at,kind,metadata_upper,metadata_force,
+                    binary_upper,binary_force,visual_upper,visual_force,visual_protocol)
+                VALUES(@source,@binding,0,@now,@kind,9223372036854775807,@force,
+                    9223372036854775807,@force,9223372036854775807,@force,@protocol) RETURNING id
+                """, ("source", Id(sourceId)), ("binding", source.Binding), ("now", Now()),
+                ("kind", (int)kind), ("force", scope.Force), ("protocol", VisualPolicy.Key));
+            var id = (long)insert.ExecuteScalar()!;
+            if (workflow == 0) workflow = id;
+            using var addScope = Command(transaction, "INSERT INTO processing_scope VALUES(@id,@workflow,@folder,@recursive)",
+                ("id", id), ("workflow", workflow), ("folder", scope.Folder), ("recursive", scope.Recursive));
+            addScope.ExecuteNonQuery();
+            if (kind == JobKind.Inventory)
+            {
+                using var directory = Command(transaction, "INSERT INTO directories VALUES(@id,@key,@folder,NULL,0)",
+                    ("id", id), ("key", source.Evidence.CaseSensitive ? scope.Folder : scope.Folder.ToUpperInvariant()), ("folder", scope.Folder));
+                directory.ExecuteNonQuery();
+            }
+            if (kind == JobKind.Description)
+            {
+                using var configuration = Command(transaction, "INSERT INTO description_jobs VALUES(@id,@config,0,9223372036854775807)",
+                    ("id", id), ("config", JsonSerializer.Serialize(scope)));
+                configuration.ExecuteNonQuery();
+            }
+        }
+        return workflow;
+    });
+
+    public IReadOnlyList<ScanJob> ProcessingJobs(long id)
+    {
+        using var connection = Open();
+        using var command = Command(connection, """
+            SELECT job_id FROM processing_scope WHERE workflow=(SELECT workflow FROM processing_scope WHERE job_id=@id)
+            ORDER BY job_id
+            """, ("id", id));
+        using var reader = command.ExecuteReader();
+        var ids = new List<long>();
+        while (reader.Read()) ids.Add(reader.GetInt64(0));
+        return ids.Select(Job).ToArray();
+    }
+}

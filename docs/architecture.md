@@ -32,6 +32,7 @@ Desktop references Application and Infrastructure. Infrastructure references App
 | --- | --- | --- |
 | Sources and inventory | Source IDs, mount observations, file occurrences, scan sessions | Archive access only through the read path |
 | Metadata | Evidence snapshots, canonical assertions, standards projections | Reading and writing are separate ports, with writes behind approval and recovery |
+| Binary identity | Streamed hashes, revision-bound results, exact groups and coverage | Reads only file bytes. Occurrences and their metadata stay independent. |
 | Understanding | Capability routing, schema validation, model run provenance and visual features | Adapter receives only approved input and returns candidates |
 | Geography and people | Gazetteer matches and spatial observations, private face store and reviewed identities | Separate privacy policy and retention; only approved portable assertions flow to Metadata |
 | Search and relationships | FTS, spatial/vector retrieval, duplicate and event candidate generation | Read models and candidate output; review owns promotion |
@@ -43,7 +44,7 @@ Register an explicit stable source ID with root path, platform capabilities and 
 
 ## Background jobs
 
-The desktop lifetime starts one worker per instance. SQLite owns scan and metadata jobs, checkpoints, attempts, retry schedules and fenced leases. Inventory replays incomplete directories. Metadata uses an occurrence cursor, provider version and image and companion observations. Both processes commit outputs with their checkpoints. Pausing and cancelling revoke leases and preserve committed observations. [Phase 1 implementation and recovery](phase-1-inventory.md), [Phase 2 metadata lifecycle](phase-2-metadata.md).
+The desktop lifetime starts one worker per instance. SQLite owns inventory, metadata and binary jobs, checkpoints, attempts, retry schedules and fenced leases. Inventory replays incomplete directories. Metadata and binary jobs use an occurrence cursor and revision-scoped observations. SHA-256 uses a separate bounded streaming adapter, and only one hashing lease can run per catalogue. Work commits outputs with checkpoints. Pausing and cancelling revoke leases and preserve committed observations. [Inventory](phase-1-inventory.md), [Metadata](phase-2-metadata.md), [Binary identity](phase-3a-binary-identity.md)
 
 ```mermaid
 stateDiagram-v2
@@ -74,6 +75,8 @@ Use SQLite transactions, SQLite FTS5 for human text, B-tree indexes for source/d
 
 Carry invariant IDs across filtering and scoring. Filter by structured predicates and spatial bounds, then rank lexical and optional vector results under those predicates. Evaluate retrieval by known queries and benchmark recall, latency and catalogue size. Use deterministically ordered pagination for exact results. Visual similarity and text-to-image search compare only compatible vector spaces. Rebuild search projections from evidence without overwriting private state. Maintain independent backups for journals, source bindings, private review decisions and any data unavailable in portable metadata.
 
+Phase 3B adds application-owned decoding, canonical pixel and perceptual contracts, a SkiaSharp infrastructure adapter and SQLite visual projections. The shared job queue fences processing by source binding and observation revision. Digest groups and radius-bounded pairwise candidate retrieval have separate queries and desktop views. No decoded raster or pair list is persisted. [Visual identity architecture](phase-3b-visual-identity.md)
+
 ## Geography and people
 
 Reverse geocoding maps original GPS to a versioned offline gazetteer and records method, precision and dataset attribution. Manual places and related-photo suggestions get distinct assertions. Spatial filtering uses WGS84 coordinates with exact checking after candidate bounding boxes, including antimeridian cases. Treat map basemaps as an independent privacy and licensing decision. Avoid sending coordinates or map viewports by default.
@@ -91,6 +94,22 @@ Separate source occurrence identity, whole-file digest and versioned visual-cont
 
 Sidecars use the same precondition and staged-publication pattern, including verified backup for an existing companion. Identify sidecars by path and explicit binding evidence. Any naming collision or competing external edit needs reconciliation. Do not infer atomic replace semantics from a filesystem label or a tool's write support.
 
+## Experimental local inference
+
+The Phase 4A console composes the existing Skia decoder and a local Ollama adapter through application-owned description contracts. It uses explicitly selected built-in fixtures and ignored run outputs. The desktop hosts production catalogue and queue workflows. Future integration should verify a source revision and lease before storing unreviewed evidence. [Phase 4A design](phase-4a-ai-infrastructure.md)
+
 ## Deployment
 
 Start on Windows x64 with the .NET desktop shell and a writable, per-user local workspace outside indexed roots. Validate Linux and macOS, installer/upgrades and native asset distribution separately. Keep ExifTool, optional models and map/geographic packs out of Phase 0. Distribute later native components only after compatibility and notice review. Log operational events locally when diagnostics are configured and keep sensitive inputs out of them. Workspace ownership, backup/restore, accessibility and clear opt-in controls are release criteria.
+
+## Phase 4B folder-scoped descriptions
+
+The owner accepted Phase 4A and authorised Phase 4B. Desktop composes a description worker into the existing leased ScanWorker queue (kind 4). Catalogue schema 6 persists source binding, relative folder, recursion, force flag, full model identity and settings, upper occurrence bound, cursor and revision-linked suggestion history. The worker checks the source and safe directory ancestry before opening a read-only image handle, prepares a bounded model input, reuses exact compatible inputs and checkpoints under the lease and revision fence. Missing services, model changes and bounded provider failures use the existing retry/wait policy. Historical suggestions survive and stale revisions are marked in the inspector. Suspicious outputs remain held and are excluded from assertion projection and reuse.
+
+Validated JSON is private suggested evidence with field-level MetadataAssertion projection and status suggested. Observed assertions keep status observed. The description projection does not change imported or confirmed values or publish portable metadata. Prompt v2 explicitly rejects depicted instructions as authority. A small suspicious-phrase check provides a review hold and is incomplete by design. Model responses have no action or tool interface. User-managed loopback Ollama must have cloud disabled. Production does not manage firewall rules or require elevation.
+
+## Phase 4B.1 unified processing
+
+Process folder coordinates the existing persistent job kinds. Catalogue schema 7 links each stage to a workflow and a relative folder/recursion scope. One transaction creates all selected stages. Claiming a stage requires all preceding stages to have completed. Workflow-level pause, resume and cancellation update all unfinished stages in one transaction. Completed stages and their results survive restart, failure and cancellation. Reopening the catalogue recovers the next stage through the existing lease mechanism. Overlapping active requests for the same source are rejected with a retry instruction.
+
+Discovery starts at the explicit folder and omits descendant directories for non-recursive requests. Metadata, binary and visual target queries use the same persisted folder boundary; descriptions retain their existing scope checks. Scoped discovery conservatively retains the source-wide absence marker, preserving records outside the traversal. Scoped absence reconciliation is deferred, so a removed image can remain inventoried until a complete source scan establishes its absence. Discovery is disclosed as a prerequisite when no eligible inventory is known. Existing inventory allows independent operation selection. The Jobs screen groups stages into a folder workflow and shows individual stage outcomes in its details. Counts summed across stages represent operations, not distinct photographs.

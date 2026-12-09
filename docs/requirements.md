@@ -35,8 +35,14 @@ PhotoArchive helps people inventory, understand and explore collections accumula
 
 ## MVP and exclusions
 
-The first usable archive MVP is a read-only vertical slice of Phases 1–3 plus the baseline explorer and exact/lexical filters from Phase 8. A user can register sources, run or resume an incremental inventory, inspect extracted metadata, find exact duplicates and browse available and offline records. Phase 1 delivers registration, scan progress, basic filtered inventory and error summaries on Windows x64. [Implemented Phase 1 semantics](phase-1-inventory.md).
+The first usable archive MVP is a read-only vertical slice of Phases 1, 2 and 3A plus the baseline explorer and lexical filters from Phase 8. A user can register sources, run or resume an incremental inventory, inspect extracted metadata, find exact duplicates and browse available and offline records. Phase 1 delivers registration, scan progress, basic filtered inventory and error summaries on Windows x64. [Implemented Phase 1 semantics](phase-1-inventory.md).
 
 Phase 2 adds read-only extraction and inspection of existing embedded and companion metadata. The catalogue separates observed evidence, field-level assertions, conflicts, effective filters and stale or failed extraction states. [Phase 2 coverage](phase-2-metadata.md)
 
+Phase 3A establishes SHA-256 identity by occurrence revision and groups byte-identical candidates across sources. The UI distinguishes available memberships from previously verified offline, missing and previous-binding paths. Logical redundant byte totals count paths, with hard-link evidence reported separately. Phase 3B requires separate approval for visual-content identity and perceptual similarity. [Phase 3A requirements and semantics](phase-3a-binary-identity.md)
+
+Phase 3B provides orientation-corrected exact canonical pixels under a versioned decoding protocol. It separately offers approximate pairwise perceptual suggestions for available occurrences, with adjustable Hamming distance. Keep exact binary, exact canonical and perceptual evidence separate and preserve per-occurrence context. Unsupported inputs and stale revisions must remain visible as processing states. [Phase 3B requirements and semantics](phase-3b-visual-identity.md)
+
 MVP excludes mandatory AI, semantic/vector similarity, external services, geographic maps, biometric processing, portable writes, event inference and physical organisation. These remain later capabilities gated by the roadmap. Automatic deletion, unattended replacement of confirmed metadata and default external uploads are excluded product behaviours.
+
+Phase 4A qualifies local description infrastructure and a labelled fixture experiment for F3. Require explicit software/model acquisition approval, verified local-only inference, versioned inputs, independent schema validation and traceable experimental evidence. User-facing description jobs and catalogue integration require separate Phase 4B approval. [Phase 4A design](phase-4a-ai-infrastructure.md)

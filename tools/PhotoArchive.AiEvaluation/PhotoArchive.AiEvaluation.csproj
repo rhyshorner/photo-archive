@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/PhotoArchive.Application/PhotoArchive.Application.csproj" />
+    <ProjectReference Include="../../src/PhotoArchive.Infrastructure/PhotoArchive.Infrastructure.csproj" />
+  </ItemGroup>
+</Project>

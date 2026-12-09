@@ -2,10 +2,21 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="using:PhotoArchive.Desktop"
         xmlns:inventory="using:PhotoArchive.Application.Inventory"
+        xmlns:binary="using:PhotoArchive.Application.BinaryIdentity"
         x:Class="PhotoArchive.Desktop.MainWindow"
         x:DataType="local:MainWindowViewModel"
         Width="1110" Height="720" MinWidth="800" MinHeight="510"
         Title="PhotoArchive" WindowStartupLocation="CenterScreen">
+  <Window.Resources>
+    <DataTemplate x:Key="VisualOccurrence" x:DataType="local:VisualRow">
+      <StackPanel Spacing="3" Margin="0,3">
+        <TextBlock Text="{Binding Member.Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding Member.Path}" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding Description}" TextWrapping="Wrap" />
+        <TextBlock Text="{Binding Evidence}" FontSize="11" TextWrapping="Wrap" />
+      </StackPanel>
+    </DataTemplate>
+  </Window.Resources>
   <Window.Styles>
     <Style Selector="TextBlock.heading">
       <Setter Property="FontSize" Value="22" />
@@ -28,7 +39,7 @@
   </Window.Styles>
   <Grid Margin="24,18" RowDefinitions="Auto,*,Auto" RowSpacing="12">
     <TextBlock Text="PhotoArchive" FontSize="30" FontWeight="SemiBold" />
-    <TabControl Grid.Row="1" SelectedIndex="{Binding Tab, Mode=TwoWay}">
+    <TabControl Grid.Row="1" SelectedIndex="{Binding Tab, Mode=TwoWay}" SelectionChanged="TabChanged">
       <TabItem Header="Overview">
         <ScrollViewer>
           <StackPanel Margin="0,18,0,0" Spacing="16">
@@ -52,7 +63,8 @@
             </Grid>
             <Border Classes="panel">
               <StackPanel Spacing="6">
-                <TextBlock Classes="heading" Text="Metadata extraction" />
+                <Button Content="Process folder" Click="DescribeFolder" IsEnabled="{Binding Ready}" />
+<TextBlock Classes="heading" Text="Metadata extraction" />
                 <WrapPanel ItemSpacing="16" LineSpacing="6">
                   <TextBlock Text="{Binding MetadataCounts.Pending, StringFormat='Awaiting {0:N0}'}" />
                   <TextBlock Text="{Binding MetadataCounts.Complete, StringFormat='Extracted {0:N0}'}" />
@@ -61,6 +73,14 @@
                   <TextBlock Text="{Binding MetadataCounts.Stale, StringFormat='Stale {0:N0}'}" />
                   <TextBlock Text="{Binding MetadataCounts.Active, StringFormat='Active jobs {0:N0}'}" />
                 </WrapPanel>
+              </StackPanel>
+            </Border>
+            <Border Classes="panel">
+              <StackPanel Spacing="6">
+                <TextBlock Classes="heading" Text="Binary identity" />
+                <TextBlock Text="{Binding BinarySummary}" TextWrapping="Wrap" />
+                <TextBlock Classes="heading" Text="Visual identity" Margin="0,10,0,0" />
+                <TextBlock Text="{Binding VisualSummary}" TextWrapping="Wrap" />
               </StackPanel>
             </Border>
             <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
@@ -113,6 +133,7 @@
                   <SelectableTextBlock Text="{Binding SourceDetails}" TextWrapping="Wrap" />
                   <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
                     <Button Content="Start scan" Click="StartScan" IsEnabled="{Binding HasSource}" />
+                    <Button Content="Process folder" Click="DescribeFolder" IsEnabled="{Binding Ready}" />
                     <Button Content="Refresh status" Click="RefreshSource" IsEnabled="{Binding HasSource}" />
                     <Button Content="Inspect binding…" Click="InspectBinding" IsEnabled="{Binding HasSource}" />
                   </WrapPanel>
@@ -122,6 +143,16 @@
                   <WrapPanel ItemSpacing="8" LineSpacing="8">
                     <Button Content="Extract metadata" Click="ExtractMetadata" IsEnabled="{Binding CanExtract}" />
                     <Button Content="Re-extract all" Click="ReextractMetadata" IsEnabled="{Binding CanExtract}" />
+                  </WrapPanel>
+                  <TextBlock Text="{Binding BinaryCoverage}" TextWrapping="Wrap" />
+                  <WrapPanel ItemSpacing="8" LineSpacing="8">
+                    <Button Content="Hash current revisions" Click="HashCurrent" IsEnabled="{Binding CanHash}" />
+                    <Button Content="Force rehash" Click="ForceHash" IsEnabled="{Binding CanHash}" />
+                  </WrapPanel>
+                  <TextBlock Text="{Binding VisualCoverage}" TextWrapping="Wrap" />
+                  <WrapPanel ItemSpacing="8" LineSpacing="8">
+                    <Button Content="Process visual identity" Click="ProcessVisual" IsEnabled="{Binding CanProcessVisual}" />
+                    <Button Content="Force visual reprocessing" Click="ForceVisual" IsEnabled="{Binding CanProcessVisual}" />
                   </WrapPanel>
                 </StackPanel>
               </Border>
@@ -147,6 +178,10 @@
             <ComboBox Width="150" ItemsSource="{Binding GpsOptions}" SelectedIndex="{Binding GpsIndex, Mode=TwoWay}" AutomationProperties.Name="Filter by GPS availability" />
             <TextBox Width="126" PlaceholderText="Detected format" Text="{Binding DetectedFormat, Mode=TwoWay}" AutomationProperties.Name="Filter by detected format" />
             <TextBox Width="126" PlaceholderText="Camera model" Text="{Binding Camera, Mode=TwoWay}" AutomationProperties.Name="Filter by camera model" />
+            <ComboBox Width="175" ItemsSource="{Binding BinaryStatuses}" SelectedIndex="{Binding BinaryStatusIndex, Mode=TwoWay}" AutomationProperties.Name="Filter by fingerprint state" />
+            <ComboBox Width="174" ItemsSource="{Binding MembershipOptions}" SelectedIndex="{Binding MembershipIndex, Mode=TwoWay}" AutomationProperties.Name="Filter by duplicate membership" />
+            <ComboBox Width="160" ItemsSource="{Binding VisualStatuses}" SelectedIndex="{Binding VisualStatusIndex, Mode=TwoWay}" AutomationProperties.Name="Filter by visual state" />
+            <ComboBox Width="196" ItemsSource="{Binding VisualRelationships}" SelectedIndex="{Binding VisualRelationshipIndex, Mode=TwoWay}" AutomationProperties.Name="Filter by visual relationship" />
             <Button Content="Apply filters" Click="ApplyFilters" IsEnabled="{Binding Ready}" />
           </WrapPanel>
           <Grid Grid.Row="1" Margin="8,0,16,0" ColumnDefinitions="1.1*,1.65*,*,65,75,126,128">
@@ -161,7 +196,7 @@
           <ListBox Grid.Row="2" ItemsSource="{Binding Items}" SelectedItem="{Binding SelectedImage, Mode=TwoWay}" AutomationProperties.Name="Image candidates">
             <ListBox.ItemTemplate>
               <DataTemplate x:DataType="local:InventoryRow">
-                <Grid ColumnDefinitions="1.1*,1.65*,*,65,75,126,128" RowDefinitions="Auto,Auto" RowSpacing="3">
+                <Grid ColumnDefinitions="1.1*,1.65*,*,65,75,126,128" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="3">
                   <TextBlock Classes="cell" Text="{Binding Name}" ToolTip.Tip="{Binding Name}" />
                   <TextBlock Grid.Column="1" Classes="cell" Text="{Binding Path}" ToolTip.Tip="{Binding Path}" />
                   <TextBlock Grid.Column="2" Classes="cell" Text="{Binding Source}" ToolTip.Tip="{Binding Source}" />
@@ -171,6 +206,9 @@
                   <TextBlock Grid.Column="6" Classes="cell" Text="{Binding Availability}" />
                   <TextBlock Grid.Row="1" Grid.ColumnSpan="7" Classes="cell" Text="{Binding MetadataLine}"
                              ToolTip.Tip="{Binding MetadataLine}" />
+                  <TextBlock Grid.Row="2" Grid.ColumnSpan="7" Classes="cell" Text="{Binding BinaryLine}" />
+                  <TextBlock Grid.Row="3" Grid.ColumnSpan="7" Classes="cell" Text="{Binding VisualLine}" />
+                  <TextBlock Grid.Row="4" Grid.ColumnSpan="7" Classes="cell" Text="{Binding AiLine}" />
                 </Grid>
               </DataTemplate>
             </ListBox.ItemTemplate>
@@ -178,7 +216,9 @@
           <Grid Grid.Row="3" ColumnDefinitions="*,Auto">
             <TextBlock Text="{Binding InventoryStatus}" VerticalAlignment="Center" />
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-              <Button Content="Inspect metadata" Click="InspectMetadata" IsEnabled="{Binding CanInspectMetadata}" />
+              <Button Content="Find similar images" Click="SimilarFromInventory" IsEnabled="{Binding CanFindSimilar}" />
+              <Button Content="Process folder" Click="DescribeFolder" IsEnabled="{Binding Ready}" />
+<Button Content="Inspect metadata" Click="InspectMetadata" IsEnabled="{Binding CanInspectMetadata}" />
               <Button Content="Previous page" Click="PreviousPage" IsEnabled="{Binding CanPrevious}" />
               <Button Content="Next page" Click="NextPage" IsEnabled="{Binding CanNext}" />
             </StackPanel>
@@ -199,7 +239,7 @@
                       <TextBlock Text="{Binding Id}" />
                     </StackPanel>
                     <TextBlock Grid.Column="1" Text="{Binding SourceName}" TextTrimming="CharacterEllipsis" />
-                    <TextBlock Grid.Column="2" Text="{Binding State}" />
+                    <TextBlock Grid.Column="2" Text="{Binding OutcomeLabel}" />
                   </Grid>
                 </DataTemplate>
               </ListBox.ItemTemplate>
@@ -212,11 +252,148 @@
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <Button Content="Pause" Click="PauseJob" IsEnabled="{Binding CanPause}" />
                 <Button Content="Resume" Click="ResumeJob" IsEnabled="{Binding CanResume}" />
-                <Button Content="Cancel scan" Click="CancelJob" IsEnabled="{Binding CanCancel}" />
+                <Button Content="Cancel processing" Click="CancelJob" IsEnabled="{Binding CanCancel}" />
               </StackPanel>
             </StackPanel>
           </Border>
         </Grid>
+      </TabItem>
+      <TabItem Header="Duplicates">
+        <TabControl x:Name="RelationshipTabs" SelectionChanged="RelationshipChanged" Margin="0,8,0,0">
+          <TabItem Header="Exact binary duplicates">
+        <Grid Margin="0,12,0,0" RowDefinitions="Auto,Auto,*,Auto" ColumnDefinitions="1*,1.6*" RowSpacing="8" ColumnSpacing="14">
+          <WrapPanel Grid.ColumnSpan="2" ItemSpacing="8" LineSpacing="8">
+            <ComboBox Width="150" ItemsSource="{Binding SourceChoices}" SelectedItem="{Binding Explorer.Source, Mode=TwoWay}"
+                      PlaceholderText="All sources" AutomationProperties.Name="Duplicate source">
+              <ComboBox.ItemTemplate><DataTemplate x:DataType="local:SourceChoice"><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
+            </ComboBox>
+            <ComboBox Width="156" ItemsSource="{Binding AvailabilityChoices}" SelectedItem="{Binding Explorer.Availability, Mode=TwoWay}"
+                      PlaceholderText="Any availability" AutomationProperties.Name="Duplicate availability">
+              <ComboBox.ItemTemplate><DataTemplate x:DataType="local:AvailabilityChoice"><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
+            </ComboBox>
+            <ComboBox Width="235" ItemsSource="{Binding Explorer.SortOptions}" SelectedIndex="{Binding Explorer.Sort, Mode=TwoWay}"
+                      AutomationProperties.Name="Sort duplicate groups" />
+            <Button Content="Refresh groups" Click="RefreshDuplicates" IsEnabled="{Binding Explorer.Ready}" />
+          </WrapPanel>
+          <TextBlock Grid.Row="1" Text="{Binding Explorer.GroupPage}" VerticalAlignment="Center" />
+          <TextBlock Grid.Row="1" Grid.Column="1" Text="Group members retain their own metadata and source context." TextWrapping="Wrap" />
+          <ListBox Grid.Row="2" ItemsSource="{Binding Explorer.Groups}" SelectedItem="{Binding Explorer.SelectedGroup, Mode=TwoWay}"
+                   SelectionChanged="DuplicateGroupChanged" IsEnabled="{Binding Explorer.Ready}"
+                   AutomationProperties.Name="Exact duplicate groups">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="local:DuplicateGroupRow">
+                <StackPanel Spacing="3">
+                  <TextBlock Text="{Binding Label}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" />
+                </StackPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+          <Grid Grid.Row="2" Grid.Column="1" RowDefinitions="Auto,*,Auto" RowSpacing="6">
+            <SelectableTextBlock Text="{Binding Explorer.GroupDetails}" TextWrapping="Wrap"
+                                 AutomationProperties.Name="Fingerprint and group details" />
+            <ListBox Grid.Row="1" ItemsSource="{Binding Explorer.Members}" SelectedItem="{Binding Explorer.SelectedMember, Mode=TwoWay}"
+                     AutomationProperties.Name="Duplicate group members">
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="binary:DuplicateMember">
+                  <StackPanel Spacing="3" Margin="0,3">
+                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding RelativePath}" TextWrapping="Wrap" />
+                    <WrapPanel ItemSpacing="10">
+                      <TextBlock Text="{Binding Source}" />
+                      <TextBlock Text="{Binding Availability}" />
+                      <TextBlock Text="{Binding ModifiedAt, StringFormat='Modified {0:g}'}" />
+                      <TextBlock Text="{Binding VerifiedAt, StringFormat='Verified {0:g}'}" />
+                      <TextBlock Text="{Binding HardLinkCount, StringFormat='Link count {0}'}" />
+                    </WrapPanel>
+                  </StackPanel>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+            <WrapPanel Grid.Row="2" ItemSpacing="8" LineSpacing="6">
+              <TextBlock Text="{Binding Explorer.MemberPage}" VerticalAlignment="Center" />
+              <Button Content="Previous members" Click="PreviousMembers" IsEnabled="{Binding Explorer.PreviousMembers}" />
+              <Button Content="Next members" Click="NextMembers" IsEnabled="{Binding Explorer.NextMembers}" />
+              <Button Content="Inspect member metadata" Click="InspectDuplicateMember" IsEnabled="{Binding Explorer.CanInspect}" />
+            </WrapPanel>
+          </Grid>
+          <WrapPanel Grid.Row="3" Grid.ColumnSpan="2" ItemSpacing="8">
+            <Button Content="Previous groups" Click="PreviousGroups" IsEnabled="{Binding Explorer.PreviousGroups}" />
+            <Button Content="Next groups" Click="NextGroups" IsEnabled="{Binding Explorer.NextGroups}" />
+            <TextBlock Text="{Binding Explorer.Error}" VerticalAlignment="Center" />
+          </WrapPanel>
+        </Grid>
+          </TabItem>
+          <TabItem Header="Canonical visual equivalents">
+            <Grid Margin="0,12,0,0" RowDefinitions="Auto,Auto,*,Auto" ColumnDefinitions="1*,1.7*" RowSpacing="8" ColumnSpacing="12">
+              <WrapPanel Grid.ColumnSpan="2" ItemSpacing="8">
+                <ComboBox Width="150" ItemsSource="{Binding SourceChoices}" SelectedItem="{Binding Visual.GroupSource, Mode=TwoWay}"
+                          PlaceholderText="All sources" AutomationProperties.Name="Visual group source">
+                  <ComboBox.ItemTemplate><DataTemplate x:DataType="local:SourceChoice"><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
+                </ComboBox>
+                <ComboBox Width="170" ItemsSource="{Binding AvailabilityChoices}" SelectedItem="{Binding Visual.Availability, Mode=TwoWay}"
+                          PlaceholderText="Any availability" AutomationProperties.Name="Visual group availability">
+                  <ComboBox.ItemTemplate><DataTemplate x:DataType="local:AvailabilityChoice"><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
+                </ComboBox>
+                <Button Content="Refresh visual groups" Click="RefreshVisualGroups" IsEnabled="{Binding Visual.Ready}" />
+              </WrapPanel>
+              <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Text="Equivalent groups share the same canonical decoded pixels." TextWrapping="Wrap" />
+              <ListBox Grid.Row="2" ItemsSource="{Binding Visual.Groups}" SelectedItem="{Binding Visual.Group, Mode=TwoWay}"
+                       SelectionChanged="VisualGroupChanged" IsEnabled="{Binding Visual.Ready}" AutomationProperties.Name="Canonical visual groups">
+                <ListBox.ItemTemplate>
+                  <DataTemplate x:DataType="local:VisualGroupRow">
+                    <StackPanel Spacing="4">
+                      <TextBlock Text="{Binding Label}" FontWeight="SemiBold" />
+                      <TextBlock Text="{Binding Fingerprint}" TextWrapping="Wrap" />
+                    </StackPanel>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+              <ListBox Grid.Row="2" Grid.Column="1" ItemsSource="{Binding Visual.Members}"
+                       SelectedItem="{Binding Visual.SelectedMember, Mode=TwoWay}" ItemTemplate="{StaticResource VisualOccurrence}"
+                       AutomationProperties.Name="Canonical group members" />
+              <WrapPanel Grid.Row="3" ItemSpacing="8">
+                <Button Content="Previous groups" Click="PreviousVisualGroups" IsEnabled="{Binding Visual.PrevGroup}" />
+                <Button Content="Next groups" Click="NextVisualGroups" IsEnabled="{Binding Visual.NextGroup}" />
+                <TextBlock Text="{Binding Visual.GroupStatus}" VerticalAlignment="Center" />
+              </WrapPanel>
+              <WrapPanel Grid.Row="3" Grid.Column="1" ItemSpacing="8" LineSpacing="8">
+                <Button Content="Previous members" Click="PreviousVisualMembers" IsEnabled="{Binding Visual.PrevMember}" />
+                <Button Content="Next members" Click="NextVisualMembers" IsEnabled="{Binding Visual.NextMember}" />
+                <Button Content="Find similar to member" Click="SimilarFromVisualGroup" IsEnabled="{Binding Visual.SearchMember}" />
+                <Button Content="Inspect member metadata" Click="InspectVisualMember" IsEnabled="{Binding Visual.InspectMember}" />
+                <TextBlock Text="{Binding Visual.Error}" VerticalAlignment="Center" />
+              </WrapPanel>
+            </Grid>
+          </TabItem>
+          <TabItem Header="Perceptually similar candidates">
+            <Grid Margin="0,12,0,0" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="8">
+              <StackPanel Spacing="4">
+                <TextBlock Text="{Binding Visual.Anchor, StringFormat='Reference: {0}'}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <TextBlock Text="Approximate suggestions. Lower Hamming distance means closer perceptual fingerprints." TextWrapping="Wrap" />
+              </StackPanel>
+              <WrapPanel Grid.Row="1" ItemSpacing="8">
+                <TextBlock Text="Maximum distance" VerticalAlignment="Center" />
+                <ComboBox Width="70" ItemsSource="{Binding Visual.Radii}" SelectedItem="{Binding Visual.Radius, Mode=TwoWay}"
+                          AutomationProperties.Name="Maximum Hamming distance" />
+                <ComboBox Width="150" ItemsSource="{Binding SourceChoices}" SelectedItem="{Binding Visual.CandidateSource, Mode=TwoWay}"
+                          PlaceholderText="All sources" AutomationProperties.Name="Similarity source">
+                  <ComboBox.ItemTemplate><DataTemplate x:DataType="local:SourceChoice"><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
+                </ComboBox>
+                <Button Content="Refresh candidates" Click="RefreshCandidates" IsEnabled="{Binding Visual.CanSearch}" />
+              </WrapPanel>
+              <ListBox Grid.Row="2" ItemsSource="{Binding Visual.Candidates}" SelectedItem="{Binding Visual.SelectedCandidate, Mode=TwoWay}"
+                       ItemTemplate="{StaticResource VisualOccurrence}" AutomationProperties.Name="Perceptual similarity candidates" />
+              <WrapPanel Grid.Row="3" ItemSpacing="8">
+                <Button Content="Previous candidates" Click="PreviousCandidates" IsEnabled="{Binding Visual.PrevCandidate}" />
+                <Button Content="Next candidates" Click="NextCandidates" IsEnabled="{Binding Visual.NextCandidate}" />
+                <Button Content="Inspect candidate metadata" Click="InspectVisualCandidate" IsEnabled="{Binding Visual.InspectCandidate}" />
+                <TextBlock Text="{Binding Visual.CandidateStatus}" VerticalAlignment="Center" />
+                <TextBlock Text="{Binding Visual.Error}" VerticalAlignment="Center" />
+              </WrapPanel>
+            </Grid>
+          </TabItem>
+        </TabControl>
       </TabItem>
       <TabItem Header="Settings">
         <Border Classes="panel" Margin="0,18,0,0" VerticalAlignment="Top">
@@ -226,6 +403,8 @@
             <TextBlock Text="The catalogue and scan diagnostics are stored here on this computer." TextWrapping="Wrap" />
             <TextBlock Classes="heading" Text="Metadata provider" Margin="0,10,0,0" />
             <TextBlock Text="{Binding ProviderStatus}" TextWrapping="Wrap" />
+            <TextBlock Classes="heading" Text="Hashing I/O" Margin="0,10,0,0" />
+            <TextBlock Text="{Binding HashSettings}" TextWrapping="Wrap" />
           </StackPanel>
         </Border>
       </TabItem>

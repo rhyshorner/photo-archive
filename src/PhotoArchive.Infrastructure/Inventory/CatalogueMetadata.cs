@@ -49,6 +49,10 @@ public sealed partial class SqliteCatalogue : IMetadataStore
             WHERE j.id=@id AND j.state=1 AND j.kind=1 AND j.lease=@token AND j.lease_until>@now
                 AND i.binding=s.binding AND i.last_job>=s.authoritative_job
                 AND i.row_id>j.metadata_cursor AND i.row_id<=j.metadata_upper
+             AND (NOT EXISTS(SELECT 1 FROM processing_scope ps WHERE ps.job_id=j.id) OR EXISTS(
+            SELECT 1 FROM processing_scope ps WHERE ps.job_id=j.id AND
+            (CASE WHEN instr(i.relative_path,'/')=0 THEN '' ELSE substr(i.relative_path,1,length(i.relative_path)-length(i.file_name)-1) END=ps.folder
+            OR ps.recursive=1 AND (ps.folder='' OR substr(i.relative_path,1,length(ps.folder)+1)=ps.folder||'/'))))
             ORDER BY i.row_id LIMIT 1
             """, ("id", lease.JobId), ("token", lease.Token), ("now", Now()));
         using var row = command.ExecuteReader();
