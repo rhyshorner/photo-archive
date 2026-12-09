@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <Compile Include="../../tools/PhotoArchive.AiEvaluation/Fixtures.cs" Link="SemanticFixtures.cs" />
     <ProjectReference Include="../../src/PhotoArchive.Application/PhotoArchive.Application.csproj" />
     <ProjectReference Include="../../src/PhotoArchive.Infrastructure/PhotoArchive.Infrastructure.csproj" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />

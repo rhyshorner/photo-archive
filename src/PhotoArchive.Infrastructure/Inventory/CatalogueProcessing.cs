@@ -33,11 +33,13 @@ public sealed partial class SqliteCatalogue
             (reader.GetBoolean(1) ? "(including subfolders)" : "(direct images)") : null;
     }
     public long EnqueueProcessing(Guid sourceId, DescriptionScope scope, bool metadata, bool binary, bool visual, bool ai,
-        bool discover = true)
+        bool discover = true, bool embeddings = false, PhotoArchive.Application.Semantics.EmbeddingSpace? semanticSpace = null)
         => Write(transaction =>
     {
-        if (!discover && !metadata && !binary && !visual && !ai)
+        if (!discover && !metadata && !binary && !visual && !ai && !embeddings)
             throw new InventoryPolicyException("Select at least one processing operation.");
+        if (embeddings && semanticSpace is null)
+            throw new InventoryPolicyException("Configure the qualified local semantic model before processing.");
         var source = ReadSource(transaction.Connection!, transaction, sourceId);
         ArchivePaths.Resolve(source.BoundPath, scope.Folder);
         using var active = Command(transaction, "SELECT 1 FROM jobs WHERE source_id=@source AND state<4", ("source", Id(sourceId)));
@@ -46,7 +48,8 @@ public sealed partial class SqliteCatalogue
         long workflow = 0;
         foreach (var kind in (discover ? new[] { JobKind.Inventory } : [])
             .Concat(metadata ? [JobKind.Metadata] : []).Concat(binary ? [JobKind.Binary] : [])
-            .Concat(visual ? [JobKind.Visual] : []).Concat(ai ? [JobKind.Description] : []))
+            .Concat(visual ? [JobKind.Visual] : []).Concat(ai ? [JobKind.Description] : [])
+            .Concat(embeddings ? [JobKind.Semantic] : []))
         {
             using var insert = Command(transaction, """
                 INSERT INTO jobs(source_id,binding,state,created_at,kind,metadata_upper,metadata_force,
@@ -71,6 +74,12 @@ public sealed partial class SqliteCatalogue
                 using var configuration = Command(transaction, "INSERT INTO description_jobs VALUES(@id,@config,0,9223372036854775807)",
                     ("id", id), ("config", JsonSerializer.Serialize(scope)));
                 configuration.ExecuteNonQuery();
+            }
+            if (kind == JobKind.Semantic)
+            {
+                using var semantic = Command(transaction, "INSERT INTO semantic_jobs(job_id,configuration,space) VALUES(@id,@scope,@space)",
+                    ("id", id), ("scope", JsonSerializer.Serialize(scope)), ("space", semanticSpace!.Key));
+                semantic.ExecuteNonQuery();
             }
         }
         return workflow;

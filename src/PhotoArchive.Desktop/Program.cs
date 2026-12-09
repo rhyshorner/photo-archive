@@ -23,6 +23,7 @@ internal static class Program
         SqliteCatalogue? catalogue = null;
         ExifToolProvider? provider = null;
         PhotoArchive.Infrastructure.AiExperiments.OllamaDescriptionProvider? descriptionProvider = null;
+        PhotoArchive.Infrastructure.AiExperiments.ClipSemanticProvider? semanticProvider = null;
         Task? worker = null;
         try
         {
@@ -46,9 +47,16 @@ internal static class Program
                 descriptionProvider = new();
                 var descriptions = new PhotoArchive.Infrastructure.AiExperiments.DescriptionWorker(catalogue, files, observedFiles,
                     descriptionProvider);
-                var scanner = new ScanWorker(catalogue, files, TimeProvider.System, log.Write, extractor, hasher, visual, descriptions);
+                if (PhotoArchive.Infrastructure.AiExperiments.ClipSemanticProvider.ConfiguredFolder is { } modelFolder)
+                {
+                    try { semanticProvider = new(modelFolder); }
+                    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or Microsoft.ML.OnnxRuntime.OnnxRuntimeException)
+                    { diagnostics.TraceEvent(TraceEventType.Warning, 3, "Local semantic model unavailable ({0}).", exception.GetType().Name); }
+                }
+                var semantic = new PhotoArchive.Infrastructure.AiExperiments.SemanticWorker(catalogue, files, observedFiles, semanticProvider);
+                var scanner = new ScanWorker(catalogue, files, TimeProvider.System, log.Write, extractor, hasher, visual, descriptions, semantic);
                 viewModel = new MainWindowViewModel(new InventoryService(catalogue, files, TimeProvider.System),
-                    workspace, catalogue, !string.IsNullOrWhiteSpace(executable), catalogue, width, catalogue, catalogue);
+                    workspace, catalogue, !string.IsNullOrWhiteSpace(executable), catalogue, width, catalogue, catalogue, semanticProvider);
                 worker = Task.Run(() => scanner.RunAsync(shutdown.Token));
             }
             catch (Exception exception)
@@ -76,6 +84,7 @@ internal static class Program
                 {
                     provider?.Dispose();
                     descriptionProvider?.Dispose();
+                    semanticProvider?.Dispose();
                     catalogue?.Dispose();
                 }
             }

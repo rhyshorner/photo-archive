@@ -51,3 +51,5 @@ dotnet run --project src/PhotoArchive.Desktop --no-build --no-restore -- --works
 - [Repository guidance](AGENTS.md)
 
 Source code is distributed under the [MIT license](LICENSE).
+
+Local semantic image/text search is available after folder-scoped embedding generation with the approved CLIP model. See the Phase 4C section in [developer instructions](docs/development.md#phase-4c-model-measurements-and-manual-acceptance).

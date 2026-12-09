@@ -58,7 +58,17 @@ internal sealed partial class MainWindow : Window
     private async void DescribeFolder(object? sender, RoutedEventArgs args)
     {
         if (Model.Descriptions is PhotoArchive.Infrastructure.Inventory.SqliteCatalogue store)
-            await new DescriptionWindow(store, Model.SelectedSource).ShowDialog(this);
+            await new DescriptionWindow(store, Model.SelectedSource, Model.Semantic).ShowDialog(this);
+    }
+    private async void OpenSemanticSearch(object? sender, RoutedEventArgs args)
+    {
+        if (Model.Descriptions is PhotoArchive.Infrastructure.Inventory.SqliteCatalogue store)
+            await new SemanticSearchWindow(store, Model.Semantic).ShowDialog(this);
+    }
+    private async void FindSemanticMatches(object? sender, RoutedEventArgs args)
+    {
+        if (Model.Descriptions is PhotoArchive.Infrastructure.Inventory.SqliteCatalogue store && Model.SelectedImage is { } image)
+            await new SemanticSearchWindow(store, Model.Semantic, image.Id).ShowDialog(this);
     }
     private async void RefreshSource(object? sender, RoutedEventArgs args) => await Model.RefreshAsync();
     private async void StartScan(object? sender, RoutedEventArgs args) => await Model.ScanAsync();

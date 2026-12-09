@@ -3,6 +3,7 @@
     <ProjectReference Include="../PhotoArchive.Application/PhotoArchive.Application.csproj" />
     <PackageReference Include="Microsoft.Data.Sqlite" />
     <PackageReference Include="SkiaSharp" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" />
     <InternalsVisibleTo Include="PhotoArchive.InventoryTests" />
   </ItemGroup>
 </Project>

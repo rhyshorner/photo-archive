@@ -10,9 +10,11 @@ namespace PhotoArchive.Desktop;
 internal sealed class MainWindowViewModel(InventoryService? service, string workspace,
     IMetadataStore? metadata = null, bool providerConfigured = false, IBinaryStore? binary = null,
     int hashConcurrency = 1, IVisualStore? visual = null,
-    PhotoArchive.Application.AiExperiments.IDescriptionCatalogue? descriptions = null) : INotifyPropertyChanged
+    PhotoArchive.Application.AiExperiments.IDescriptionCatalogue? descriptions = null,
+    PhotoArchive.Application.Semantics.ISemanticProvider? semantic = null) : INotifyPropertyChanged
 {
     public PhotoArchive.Application.AiExperiments.IDescriptionCatalogue? Descriptions => descriptions;
+    public PhotoArchive.Application.Semantics.ISemanticProvider? Semantic => semantic;
     private readonly SemaphoreSlim updates = new(1);
     private readonly Stack<string?> previous = new();
     private InventoryFilter filter = new();
@@ -117,6 +119,7 @@ internal sealed class MainWindowViewModel(InventoryService? service, string work
             var progress = job.Kind switch
             {
                 JobKind.Description => $"{job.Candidates:N0} suggested · {job.Skipped:N0} reused",
+                JobKind.Semantic => $"{job.Candidates:N0} semantic embeddings · {job.Skipped:N0} reused",
                 JobKind.Metadata => $"{job.Candidates:N0} extracted · {job.Skipped:N0} unchanged",
                 JobKind.Binary => $"{job.Candidates:N0} files hashed · {job.BytesProcessed:N0} committed bytes · " +
                     $"{job.Skipped:N0} unchanged" + (elapsed.TotalSeconds >= 1
@@ -491,7 +494,7 @@ internal sealed class MainWindowViewModel(InventoryService? service, string work
         ? scope + " / " + item.Kind : item.Kind switch
     {
         JobKind.Metadata => "Metadata", JobKind.Binary => "Hashing", JobKind.Visual => "Visual",
-        JobKind.Description => "AI descriptions", _ => "Scan"
+        JobKind.Description => "AI descriptions", JobKind.Semantic => "Semantic embeddings", _ => "Scan"
     };
 
     private static string Coverage(BinaryOverview item) =>

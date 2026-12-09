@@ -14,6 +14,9 @@ public static class ProcessingFeedback
 
     public static string Explain(string issue) => issue switch
     {
+        "SemanticModelUnavailable" => "Configure PHOTOARCHIVE_CLIP_MODEL with the approved local model files and restart PhotoArchive.",
+        "SemanticConfigurationChanged" => "The configured semantic model differs from the saved job. Cancel the job and start a new workflow with the intended model.",
+        "SemanticTimeout" => "Local embedding inference exceeded its time limit. Retry after reducing concurrent system workloads.",
         "MalformedImage" => "Image decoding failed. Earlier decoder versions also rejected JPEG trailing data. Retry visual and AI processing with the current decoder; if it persists, inspect the image format.",
         "UnqualifiedJpegTrailer" => "JPEG has excessive trailing data or another image after its end marker. Use a qualified single-image export.",
         "ProviderWarning" => "ExifTool returned metadata warnings. Available observations were retained; review the inspector.",

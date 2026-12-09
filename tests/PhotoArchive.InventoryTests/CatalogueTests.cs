@@ -68,6 +68,11 @@ public sealed class CatalogueTests
             DROP INDEX occurrence_extension;
             DROP INDEX jobs_recent;
             DROP TABLE description_suggestions;
+            DROP TABLE semantic_current;
+            DROP TABLE semantic_jobs;
+            DROP TABLE semantic_failures;
+            DROP TABLE semantic_runs;
+            DROP TABLE semantic_inputs;
             DROP TABLE processing_scope;
             DROP TABLE description_jobs;
             DROP VIEW visual_members;
@@ -100,7 +105,7 @@ public sealed class CatalogueTests
         command.ExecuteNonQuery();
         using var reopened = new SqliteCatalogue(fixture.Catalogue, fixture.Clock);
         command.CommandText = "PRAGMA user_version";
-        Assert.Equal(7L, command.ExecuteScalar());
+        Assert.Equal(8L, command.ExecuteScalar());
         Assert.Equal("Persisted", reopened.Source(source.Id).Name);
         command.CommandText = "PRAGMA journal_mode";
         Assert.Equal("wal", command.ExecuteScalar());

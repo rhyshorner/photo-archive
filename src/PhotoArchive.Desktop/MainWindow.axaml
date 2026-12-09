@@ -64,6 +64,7 @@
             <Border Classes="panel">
               <StackPanel Spacing="6">
                 <Button Content="Process folder" Click="DescribeFolder" IsEnabled="{Binding Ready}" />
+<Button Content="Semantic search" Click="OpenSemanticSearch" IsEnabled="{Binding Ready}" />
 <TextBlock Classes="heading" Text="Metadata extraction" />
                 <WrapPanel ItemSpacing="16" LineSpacing="6">
                   <TextBlock Text="{Binding MetadataCounts.Pending, StringFormat='Awaiting {0:N0}'}" />
@@ -134,6 +135,7 @@
                   <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
                     <Button Content="Start scan" Click="StartScan" IsEnabled="{Binding HasSource}" />
                     <Button Content="Process folder" Click="DescribeFolder" IsEnabled="{Binding Ready}" />
+<Button Content="Semantic search" Click="OpenSemanticSearch" IsEnabled="{Binding Ready}" />
                     <Button Content="Refresh status" Click="RefreshSource" IsEnabled="{Binding HasSource}" />
                     <Button Content="Inspect binding…" Click="InspectBinding" IsEnabled="{Binding HasSource}" />
                   </WrapPanel>
@@ -216,8 +218,10 @@
           <Grid Grid.Row="3" ColumnDefinitions="*,Auto">
             <TextBlock Text="{Binding InventoryStatus}" VerticalAlignment="Center" />
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-              <Button Content="Find similar images" Click="SimilarFromInventory" IsEnabled="{Binding CanFindSimilar}" />
+              <Button Content="Find semantic matches" Click="FindSemanticMatches" IsEnabled="{Binding CanInspectMetadata}" />
+<Button Content="Find similar images" Click="SimilarFromInventory" IsEnabled="{Binding CanFindSimilar}" />
               <Button Content="Process folder" Click="DescribeFolder" IsEnabled="{Binding Ready}" />
+<Button Content="Semantic search" Click="OpenSemanticSearch" IsEnabled="{Binding Ready}" />
 <Button Content="Inspect metadata" Click="InspectMetadata" IsEnabled="{Binding CanInspectMetadata}" />
               <Button Content="Previous page" Click="PreviousPage" IsEnabled="{Binding CanPrevious}" />
               <Button Content="Next page" Click="NextPage" IsEnabled="{Binding CanNext}" />

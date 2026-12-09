@@ -4,7 +4,7 @@ namespace PhotoArchive.Infrastructure.Inventory;
 
 public sealed partial class SqliteCatalogue
 {
-    private const int SchemaVersion = 7;
+    private const int SchemaVersion = 8;
 
     private static void Migrate(SqliteConnection connection)
     {
@@ -83,6 +83,34 @@ public sealed partial class SqliteCatalogue
                 PRAGMA user_version=7;
                 """);
             workflow.ExecuteNonQuery();
+        }
+        if (current < 8)
+        {
+            using var semantics = Command(transaction, """
+                DROP INDEX active_source_kind;
+                ALTER TABLE jobs RENAME COLUMN kind TO previous_kind;
+                ALTER TABLE jobs ADD COLUMN kind INTEGER NOT NULL DEFAULT 0 CHECK(kind IN (0,1,2,3,4,5));
+                UPDATE jobs SET kind=previous_kind;
+                ALTER TABLE jobs DROP COLUMN previous_kind;
+                CREATE UNIQUE INDEX active_source_kind ON jobs(source_id,kind) WHERE state<4;
+                CREATE TABLE semantic_inputs(
+                    space TEXT NOT NULL,input_identity TEXT NOT NULL,dimensions INTEGER NOT NULL,
+                    vector BLOB NOT NULL,PRIMARY KEY(space,input_identity));
+                CREATE TABLE semantic_runs(
+                    id INTEGER PRIMARY KEY,job_id INTEGER NOT NULL REFERENCES jobs(id),
+                    occurrence_id TEXT NOT NULL REFERENCES occurrences(id),revision INTEGER NOT NULL,
+                    space TEXT NOT NULL,input_identity TEXT NOT NULL,created_at INTEGER NOT NULL,
+                    FOREIGN KEY(space,input_identity) REFERENCES semantic_inputs(space,input_identity));
+                CREATE TABLE semantic_current(
+                    occurrence_id TEXT NOT NULL REFERENCES occurrences(id),space TEXT NOT NULL,
+                    run_id INTEGER NOT NULL REFERENCES semantic_runs(id),PRIMARY KEY(occurrence_id,space));
+                CREATE TABLE semantic_jobs(job_id INTEGER PRIMARY KEY REFERENCES jobs(id),
+                    configuration TEXT NOT NULL,space TEXT NOT NULL,cursor INTEGER NOT NULL DEFAULT 0);
+                CREATE TABLE semantic_failures(id INTEGER PRIMARY KEY,job_id INTEGER NOT NULL REFERENCES jobs(id),
+                    occurrence_id TEXT NOT NULL REFERENCES occurrences(id),revision INTEGER NOT NULL,issue TEXT NOT NULL);
+                PRAGMA user_version=8;
+                """);
+            semantics.ExecuteNonQuery();
         }
         transaction.Commit();
     }

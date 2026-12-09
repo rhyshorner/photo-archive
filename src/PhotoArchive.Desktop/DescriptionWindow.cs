@@ -11,7 +11,7 @@ namespace PhotoArchive.Desktop;
 
 internal sealed class DescriptionWindow : Window
 {
-    public DescriptionWindow(SqliteCatalogue store, StorageSource? source)
+    public DescriptionWindow(SqliteCatalogue store, StorageSource? source, PhotoArchive.Application.Semantics.ISemanticProvider? semantic = null)
     {
         Title = "Process folder";
         Width = 700;
@@ -53,7 +53,8 @@ internal sealed class DescriptionWindow : Window
         var binary = new CheckBox { Content = "Identify exact duplicates", IsChecked = true };
         var visual = new CheckBox { Content = "Identify visual similarities", IsChecked = true };
         var ai = new CheckBox { Content = "Generate AI descriptions", IsChecked = true };
-        var operations = new[] { discover, metadata, binary, visual, ai };
+        var embeddings = new CheckBox { Content = "Generate semantic embeddings", IsChecked = false };
+        var operations = new[] { discover, metadata, binary, visual, ai, embeddings };
         var all = new Button { Content = "Select all" };
         var clear = new Button { Content = "Clear selection" };
         all.Click += (_, _) => { foreach (var operation in operations) operation.IsChecked = true; };
@@ -94,6 +95,11 @@ internal sealed class DescriptionWindow : Window
             Invalidate();
             if (folder.Tag is null) { status.Text = "Choose the processing folder explicitly."; return; }
             if (!operations.Any(o => o.IsChecked == true)) { status.Text = "Select at least one operation."; return; }
+            if (embeddings.IsChecked == true && semantic is null)
+            {
+                status.Text = "Semantic model unavailable. Set PHOTOARCHIVE_CLIP_MODEL to the approved local model folder and restart PhotoArchive.";
+                return;
+            }
             if (metadata.IsChecked == true && !File.Exists(Environment.GetEnvironmentVariable("PHOTOARCHIVE_EXIFTOOL")))
             { status.Text = "Set PHOTOARCHIVE_EXIFTOOL to the trusted exiftool.exe and restart PhotoArchive, or deselect metadata."; return; }
             LocalModel model = new("unused", "1", "ollama", "unused", "unused:unused", new string('0',64), null, 0, true);
@@ -127,7 +133,8 @@ internal sealed class DescriptionWindow : Window
                 source ??= new InventoryService(store, new WindowsArchiveFileSystem(), TimeProvider.System)
                     .Register(selectedPath!, new DirectoryInfo(selectedPath!).Name);
                 job = store.EnqueueProcessing(source.Id, prepared, metadata.IsChecked == true,
-                    binary.IsChecked == true, visual.IsChecked == true, ai.IsChecked == true, requireDiscovery);
+                    binary.IsChecked == true, visual.IsChecked == true, ai.IsChecked == true, requireDiscovery,
+                    embeddings.IsChecked == true, semantic?.Space);
                 status.Text = $"Folder workflow {job} queued. Review progress in Jobs.";
                 start.IsEnabled = false;
             }
@@ -149,7 +156,9 @@ internal sealed class DescriptionWindow : Window
         Content = new ScrollViewer { Content = new StackPanel
         {
             Margin = new Thickness(20), Spacing = 12,
-            Children = { sources, choose, folder, register, recursive, discover, metadata, binary, visual, ai, all, clear, force, models, dependencies, estimate, status, controls }
+            Children = { sources, choose, folder, register, recursive, discover, metadata, binary, visual, ai, embeddings, all, clear, force, models, dependencies,
+                new TextBlock { Text = semantic is null ? "Semantic model unavailable: configure PHOTOARCHIVE_CLIP_MODEL." : "Semantic model available: CLIP ViT-B/32, local CPU." },
+                estimate, status, controls }
         }};
         var timer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         timer.Tick += (_, _) =>

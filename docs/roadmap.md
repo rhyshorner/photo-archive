@@ -57,3 +57,11 @@ Review the [infrastructure](phase-4a-ai-infrastructure.md), [acquisition proposa
 Phase 4B implements explicit folder selection, recursion off by default, pinned local models and private revision-linked description suggestions through the existing queue. Review the Phase 4B sections in architecture and development before authorising Phase 4C. Native folder-picker and inspector review remain owner UI acceptance checks.
 
 Phase 4B.1 adds a unified Process folder entry point and persisted orchestration of scoped discovery, metadata, binary, visual and description jobs. Manual acceptance follows the Phase 4B.1 developer instructions. Phase 4C remains separately gated.
+
+## Future combined intelligence requirements
+
+People intelligence will use local face detection and candidate grouping with human-confirmed names, multiple confirmed reference examples per person, person-specific browsing and named description enrichment. Preserve the original AI descriptions. Biometric embeddings remain private and unconfirmed identities are never published automatically.
+
+Event intelligence distinguishes event types from named instances. Holiday is a type and 2025 Queensland Holiday is an instance. Birthday is a type and Hailey's 8th Birthday is an instance. Future work includes manual creation, AI-assisted suggestions, temporal/geographic grouping and evidence from descriptions, semantic embeddings, recognised people and OCR. Support nested events/sub-events, multiple event associations per photograph, bulk confirmation, splitting, merging, rejection, event-aware description enrichment, timeline/browsing and portable publication of confirmed event metadata. Membership is independent of physical file organisation. Membership never establishes that every participant appears in every associated photograph.
+
+Future combined search should combine semantic meaning with confirmed people, named events, dates, locations and other structured metadata. These requirements establish future scope and add no current people/event tables or recognition processing. Phase 4D requires separate approval after Phase 4C review.
