@@ -33,13 +33,16 @@ public sealed partial class SqliteCatalogue
             (reader.GetBoolean(1) ? "(including subfolders)" : "(direct images)") : null;
     }
     public long EnqueueProcessing(Guid sourceId, DescriptionScope scope, bool metadata, bool binary, bool visual, bool ai,
-        bool discover = true, bool embeddings = false, PhotoArchive.Application.Semantics.EmbeddingSpace? semanticSpace = null)
+        bool discover = true, bool embeddings = false, PhotoArchive.Application.Semantics.EmbeddingSpace? semanticSpace = null,
+        bool ocr = false, PhotoArchive.Application.Ocr.OcrProfile? ocrProfile = null)
         => Write(transaction =>
     {
-        if (!discover && !metadata && !binary && !visual && !ai && !embeddings)
+        if (!discover && !metadata && !binary && !visual && !ai && !embeddings && !ocr)
             throw new InventoryPolicyException("Select at least one processing operation.");
         if (embeddings && semanticSpace is null)
             throw new InventoryPolicyException("Configure the qualified local semantic model before processing.");
+        if (ocr && ocrProfile is null)
+            throw new InventoryPolicyException("Configure the qualified local OCR provider before processing.");
         var source = ReadSource(transaction.Connection!, transaction, sourceId);
         ArchivePaths.Resolve(source.BoundPath, scope.Folder);
         using var active = Command(transaction, "SELECT 1 FROM jobs WHERE source_id=@source AND state<4", ("source", Id(sourceId)));
@@ -49,7 +52,7 @@ public sealed partial class SqliteCatalogue
         foreach (var kind in (discover ? new[] { JobKind.Inventory } : [])
             .Concat(metadata ? [JobKind.Metadata] : []).Concat(binary ? [JobKind.Binary] : [])
             .Concat(visual ? [JobKind.Visual] : []).Concat(ai ? [JobKind.Description] : [])
-            .Concat(embeddings ? [JobKind.Semantic] : []))
+            .Concat(embeddings ? [JobKind.Semantic] : []).Concat(ocr ? [JobKind.Ocr] : []))
         {
             using var insert = Command(transaction, """
                 INSERT INTO jobs(source_id,binding,state,created_at,kind,metadata_upper,metadata_force,
@@ -80,6 +83,12 @@ public sealed partial class SqliteCatalogue
                 using var semantic = Command(transaction, "INSERT INTO semantic_jobs(job_id,configuration,space) VALUES(@id,@scope,@space)",
                     ("id", id), ("scope", JsonSerializer.Serialize(scope)), ("space", semanticSpace!.Key));
                 semantic.ExecuteNonQuery();
+            }
+            if (kind == JobKind.Ocr)
+            {
+                using var configuration = Command(transaction, "INSERT INTO ocr_jobs(job_id,configuration,profile) VALUES(@id,@scope,@profile)",
+                    ("id", id), ("scope", JsonSerializer.Serialize(scope)), ("profile", ocrProfile!.Key));
+                configuration.ExecuteNonQuery();
             }
         }
         return workflow;

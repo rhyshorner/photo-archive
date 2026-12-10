@@ -5,7 +5,7 @@ using SkiaSharp;
 
 namespace PhotoArchive.Infrastructure.AiExperiments;
 
-public sealed class ModelPreprocessor(IImageDecoder decoder)
+public sealed class ModelPreprocessor(IImageDecoder decoder, int maximumEdge = ModelPreprocessor.MaxEdge)
 {
     public const int MaxEdge = 1024;
     public const int MaxInputBytes = 5 * 1024 * 1024;
@@ -13,7 +13,7 @@ public sealed class ModelPreprocessor(IImageDecoder decoder)
     public ModelInput Prepare(Stream readOnlyInput, int maxEdge, CancellationToken cancellation)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(maxEdge, 1);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(maxEdge, MaxEdge);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(maxEdge, Math.Clamp(maximumEdge, 1, 2048));
         var image = decoder.Decode(readOnlyInput, cancellation);
         return Prepare(image, maxEdge, cancellation);
     }
@@ -21,7 +21,7 @@ public sealed class ModelPreprocessor(IImageDecoder decoder)
     public ModelInput Prepare(DecodedImage image, int maxEdge, CancellationToken cancellation)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(maxEdge, 1);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(maxEdge, MaxEdge);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(maxEdge, Math.Clamp(maximumEdge, 1, 2048));
         var transposed = image.Orientation >= 5;
         var sourceWidth = transposed ? image.Height : image.Width;
         var sourceHeight = transposed ? image.Width : image.Height;

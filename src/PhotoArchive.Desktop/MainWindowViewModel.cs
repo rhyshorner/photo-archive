@@ -11,10 +11,14 @@ internal sealed class MainWindowViewModel(InventoryService? service, string work
     IMetadataStore? metadata = null, bool providerConfigured = false, IBinaryStore? binary = null,
     int hashConcurrency = 1, IVisualStore? visual = null,
     PhotoArchive.Application.AiExperiments.IDescriptionCatalogue? descriptions = null,
-    PhotoArchive.Application.Semantics.ISemanticProvider? semantic = null) : INotifyPropertyChanged
+    PhotoArchive.Application.Semantics.ISemanticProvider? semantic = null,
+    PhotoArchive.Application.Ocr.IOcrProvider? ocr = null) : INotifyPropertyChanged
 {
     public PhotoArchive.Application.AiExperiments.IDescriptionCatalogue? Descriptions => descriptions;
     public PhotoArchive.Application.Semantics.ISemanticProvider? Semantic => semantic;
+    public PhotoArchive.Application.Ocr.IOcrProvider? Ocr => ocr;
+    public PhotoArchive.Application.Ocr.IOcrCatalogue? OcrCatalogue => descriptions as PhotoArchive.Application.Ocr.IOcrCatalogue;
+    public string OcrCoverageLine { get; private set; } = "OCR coverage is loading.";
     private readonly SemaphoreSlim updates = new(1);
     private readonly Stack<string?> previous = new();
     private InventoryFilter filter = new();
@@ -336,8 +340,15 @@ internal sealed class MainWindowViewModel(InventoryService? service, string work
             BinaryTotal: refreshCoverage && activeTab == 0 ? binary?.BinaryCounts() : null,
             BinarySource: refreshCoverage && activeTab == 1 && activeSource is Guid hashSource ? binary?.BinaryCounts(hashSource) : null,
             Visual: refreshCoverage && (activeTab == 0 || activeSource.HasValue)
-                ? visual?.VisualCounts(coverageSelection.Item2) : null));
+                ? visual?.VisualCounts(coverageSelection.Item2) : null,
+            Ocr: refreshCoverage ? OcrCatalogue?.OcrCounts() : null));
         Overview = snapshot.Counts;
+        if (snapshot.Ocr is { } ocrCoverage)
+        {
+            OcrCoverageLine = $"OCR · {ocrCoverage.Complete} with text · {ocrCoverage.NoText} no text · " +
+                $"{ocrCoverage.Failed} failed/unsupported · {ocrCoverage.Stale} stale · {ocrCoverage.Pending} unprocessed";
+            Changed(nameof(OcrCoverageLine));
+        }
         if (snapshot.Metadata is { } summary)
         {
             MetadataCounts = summary;
@@ -421,7 +432,7 @@ internal sealed class MainWindowViewModel(InventoryService? service, string work
             item.Format, $"{item.Size:N0}", DisplayTime(item.ModifiedAt), AvailabilityLabel(item.Availability),
             item.MetadataState, MetadataLine(item), BinaryLine(item), VisualLine(item),
             item.HasPerceptual && item.Availability == FileAvailability.Present,
-            DescriptionLine(descriptions?.ReadDescription(item.Id)))).ToArray();
+            DescriptionLine(descriptions?.ReadDescription(item.Id)), OcrLine(OcrCatalogue?.ReadOcr(item.Id)))).ToArray();
         next = page.NextCursor;
         if (!Items.SequenceEqual(rows))
         {
@@ -511,6 +522,10 @@ internal sealed class MainWindowViewModel(InventoryService? service, string work
         $"AI · {suggestion.Status} · {(suggestion.Current ? "suggested" : "stale suggestion")}" +
         (suggestion.Suspicious ? " · held for review" : "");
 
+    private static string OcrLine(PhotoArchive.Application.Ocr.OcrRecord? record) => record is null
+        ? "OCR · unprocessed" : $"OCR · {record.Result.Status} · {(record.Current ? "current" : "stale")}" +
+        (record.Result.Issue is null ? "" : " · " + ProcessingFeedback.Explain(record.Result.Issue));
+
     private static string VisualLine(InventoryItem item) =>
         $"Visual: {item.VisualState}" + (item.HasVisualEquivalent ? " · Canonical equivalent" : "") +
         (item.HasPerceptual ? " · Perceptual fingerprint available" : "");
@@ -582,4 +597,4 @@ internal sealed record SourceChoice(Guid? Id, string Label);
 internal sealed record AvailabilityChoice(FileAvailability? Status, string Label);
 internal sealed record InventoryRow(Guid Id, string Name, string Path, string Source, string Format,
     string Size, string Modified, string Availability, MetadataStatus MetadataState, string MetadataLine,
-    string BinaryLine = "", string VisualLine = "", bool Searchable = false, string AiLine = "");
+    string BinaryLine = "", string VisualLine = "", bool Searchable = false, string AiLine = "", string OcrLine = "");

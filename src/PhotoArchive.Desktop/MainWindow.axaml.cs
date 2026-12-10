@@ -58,12 +58,17 @@ internal sealed partial class MainWindow : Window
     private async void DescribeFolder(object? sender, RoutedEventArgs args)
     {
         if (Model.Descriptions is PhotoArchive.Infrastructure.Inventory.SqliteCatalogue store)
-            await new DescriptionWindow(store, Model.SelectedSource, Model.Semantic).ShowDialog(this);
+            await new DescriptionWindow(store, Model.SelectedSource, Model.Semantic, Model.Ocr).ShowDialog(this);
     }
     private async void OpenSemanticSearch(object? sender, RoutedEventArgs args)
     {
         if (Model.Descriptions is PhotoArchive.Infrastructure.Inventory.SqliteCatalogue store)
             await new SemanticSearchWindow(store, Model.Semantic).ShowDialog(this);
+    }
+    private async void OpenOcrSearch(object? sender, RoutedEventArgs args)
+    {
+        if (Model.Descriptions is PhotoArchive.Infrastructure.Inventory.SqliteCatalogue store)
+            await new OcrSearchWindow(store).ShowDialog(this);
     }
     private async void FindSemanticMatches(object? sender, RoutedEventArgs args)
     {
@@ -183,7 +188,7 @@ internal sealed partial class MainWindow : Window
         try
         {
             var record = await Model.ReadMetadataAsync(row.Id);
-            await new MetadataInspector(row, record, Model.Descriptions?.ReadDescription(row.Id)).ShowDialog(this);
+            await new MetadataInspector(row, record, Model.Descriptions?.ReadDescription(row.Id), Model.OcrCatalogue?.ReadOcr(row.Id)).ShowDialog(this);
         }
         catch (Exception)
         {

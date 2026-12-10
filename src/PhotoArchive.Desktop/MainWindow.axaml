@@ -65,6 +65,8 @@
               <StackPanel Spacing="6">
                 <Button Content="Process folder" Click="DescribeFolder" IsEnabled="{Binding Ready}" />
 <Button Content="Semantic search" Click="OpenSemanticSearch" IsEnabled="{Binding Ready}" />
+<Button Content="OCR text search" Click="OpenOcrSearch" IsEnabled="{Binding Ready}" />
+<TextBlock Text="{Binding OcrCoverageLine}" TextWrapping="Wrap" />
 <TextBlock Classes="heading" Text="Metadata extraction" />
                 <WrapPanel ItemSpacing="16" LineSpacing="6">
                   <TextBlock Text="{Binding MetadataCounts.Pending, StringFormat='Awaiting {0:N0}'}" />
@@ -136,6 +138,7 @@
                     <Button Content="Start scan" Click="StartScan" IsEnabled="{Binding HasSource}" />
                     <Button Content="Process folder" Click="DescribeFolder" IsEnabled="{Binding Ready}" />
 <Button Content="Semantic search" Click="OpenSemanticSearch" IsEnabled="{Binding Ready}" />
+<Button Content="OCR text search" Click="OpenOcrSearch" IsEnabled="{Binding Ready}" />
                     <Button Content="Refresh status" Click="RefreshSource" IsEnabled="{Binding HasSource}" />
                     <Button Content="Inspect binding…" Click="InspectBinding" IsEnabled="{Binding HasSource}" />
                   </WrapPanel>
@@ -198,7 +201,7 @@
           <ListBox Grid.Row="2" ItemsSource="{Binding Items}" SelectedItem="{Binding SelectedImage, Mode=TwoWay}" AutomationProperties.Name="Image candidates">
             <ListBox.ItemTemplate>
               <DataTemplate x:DataType="local:InventoryRow">
-                <Grid ColumnDefinitions="1.1*,1.65*,*,65,75,126,128" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="3">
+                <Grid ColumnDefinitions="1.1*,1.65*,*,65,75,126,128" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="3">
                   <TextBlock Classes="cell" Text="{Binding Name}" ToolTip.Tip="{Binding Name}" />
                   <TextBlock Grid.Column="1" Classes="cell" Text="{Binding Path}" ToolTip.Tip="{Binding Path}" />
                   <TextBlock Grid.Column="2" Classes="cell" Text="{Binding Source}" ToolTip.Tip="{Binding Source}" />
@@ -211,6 +214,7 @@
                   <TextBlock Grid.Row="2" Grid.ColumnSpan="7" Classes="cell" Text="{Binding BinaryLine}" />
                   <TextBlock Grid.Row="3" Grid.ColumnSpan="7" Classes="cell" Text="{Binding VisualLine}" />
                   <TextBlock Grid.Row="4" Grid.ColumnSpan="7" Classes="cell" Text="{Binding AiLine}" />
+<TextBlock Grid.Row="5" Grid.ColumnSpan="7" Classes="cell" Text="{Binding OcrLine}" />
                 </Grid>
               </DataTemplate>
             </ListBox.ItemTemplate>
@@ -222,6 +226,7 @@
 <Button Content="Find similar images" Click="SimilarFromInventory" IsEnabled="{Binding CanFindSimilar}" />
               <Button Content="Process folder" Click="DescribeFolder" IsEnabled="{Binding Ready}" />
 <Button Content="Semantic search" Click="OpenSemanticSearch" IsEnabled="{Binding Ready}" />
+<Button Content="OCR text search" Click="OpenOcrSearch" IsEnabled="{Binding Ready}" />
 <Button Content="Inspect metadata" Click="InspectMetadata" IsEnabled="{Binding CanInspectMetadata}" />
               <Button Content="Previous page" Click="PreviousPage" IsEnabled="{Binding CanPrevious}" />
               <Button Content="Next page" Click="NextPage" IsEnabled="{Binding CanNext}" />

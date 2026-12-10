@@ -123,7 +123,7 @@ internal sealed class SemanticSearchWindow : Window
             var record = store.ReadMetadata(hit.Match.Occurrence);
             var row = new InventoryRow(hit.Match.Occurrence, hit.Match.Name, hit.Match.Folder, hit.Match.Source,
                 "", "", "", "", record?.Status ?? MetadataStatus.Pending, "Stored metadata");
-            await new MetadataInspector(row, record, store.ReadDescription(hit.Match.Occurrence)).ShowDialog(this);
+            await new MetadataInspector(row, record, store.ReadDescription(hit.Match.Occurrence), store.ReadOcr(hit.Match.Occurrence)).ShowDialog(this);
         };
         Content = new ScrollViewer { Content = new StackPanel
         {

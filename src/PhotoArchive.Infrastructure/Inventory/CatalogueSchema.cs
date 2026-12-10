@@ -4,7 +4,7 @@ namespace PhotoArchive.Infrastructure.Inventory;
 
 public sealed partial class SqliteCatalogue
 {
-    private const int SchemaVersion = 8;
+    private const int SchemaVersion = 9;
 
     private static void Migrate(SqliteConnection connection)
     {
@@ -111,6 +111,28 @@ public sealed partial class SqliteCatalogue
                 PRAGMA user_version=8;
                 """);
             semantics.ExecuteNonQuery();
+        }
+        if (current < 9)
+        {
+            using var ocr = Command(transaction, """
+                DROP INDEX active_source_kind;
+                ALTER TABLE jobs RENAME COLUMN kind TO previous_kind;
+                ALTER TABLE jobs ADD COLUMN kind INTEGER NOT NULL DEFAULT 0 CHECK(kind IN (0,1,2,3,4,5,6));
+                UPDATE jobs SET kind=previous_kind;
+                ALTER TABLE jobs DROP COLUMN previous_kind;
+                CREATE UNIQUE INDEX active_source_kind ON jobs(source_id,kind) WHERE state<4;
+                CREATE TABLE ocr_jobs(job_id INTEGER PRIMARY KEY REFERENCES jobs(id),
+                    configuration TEXT NOT NULL,profile TEXT NOT NULL,cursor INTEGER NOT NULL DEFAULT 0);
+                CREATE TABLE ocr_runs(id INTEGER PRIMARY KEY,job_id INTEGER NOT NULL REFERENCES jobs(id),
+                    occurrence_id TEXT NOT NULL REFERENCES occurrences(id),revision INTEGER NOT NULL,
+                    profile TEXT NOT NULL,input_identity TEXT NOT NULL,result TEXT NOT NULL,status INTEGER NOT NULL);
+                CREATE INDEX ocr_reuse ON ocr_runs(profile,input_identity,status);
+                CREATE TABLE ocr_current(occurrence_id TEXT PRIMARY KEY REFERENCES occurrences(id),
+                    run_id INTEGER NOT NULL REFERENCES ocr_runs(id));
+                CREATE VIRTUAL TABLE ocr_text USING fts5(text,tokenize='unicode61');
+                PRAGMA user_version=9;
+                """);
+            ocr.ExecuteNonQuery();
         }
         transaction.Commit();
     }

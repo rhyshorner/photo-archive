@@ -7,7 +7,8 @@ namespace PhotoArchive.Desktop;
 
 internal sealed partial class MetadataInspector : Window
 {
-    public MetadataInspector(InventoryRow row, MetadataRecord? record, PhotoArchive.Application.AiExperiments.DescriptionSuggestion? suggestion = null)
+    public MetadataInspector(InventoryRow row, MetadataRecord? record, PhotoArchive.Application.AiExperiments.DescriptionSuggestion? suggestion = null,
+        PhotoArchive.Application.Ocr.OcrRecord? ocr = null)
     {
         InitializeComponent();
         var view = InspectorView.Build(row, record);
@@ -16,6 +17,15 @@ internal sealed partial class MetadataInspector : Window
                 $"{suggestion.Status} · revision {suggestion.Revision} · {(suggestion.Current ? "current" : "stale")}\n" +
                 (suggestion.Suspicious ? "Suspicious output held for review.\n" : "") +
                 suggestion.ValidatedOutput + "\nProvenance\n" + suggestion.Provenance, true)] };
+        view = view with { Sections = [.. view.Sections,
+            new("Recognised text (OCR)", ocr is null ? "This image has not been processed with OCR. Use Process folder and select Recognise text (OCR)." :
+                $"{ocr.Result.Status} · revision {ocr.Revision} · {(ocr.Current ? "current" : "stale")}\n" +
+                (ocr.Result.Status == PhotoArchive.Application.Ocr.OcrStatus.NoText ? "No text was recognised." : ocr.Result.Text) +
+                (ocr.Result.Issue is null ? "" : "\n" + PhotoArchive.Application.Inventory.ProcessingFeedback.Explain(ocr.Result.Issue)) +
+                "\nSelect text and press Ctrl+C to copy.", true),
+            new("OCR technical provenance", ocr is null ? "No OCR provenance." :
+                JsonSerializer.Serialize(new { ocr.Profile, ocr.InputIdentity, ocr.Result.Regions },
+                    new JsonSerializerOptions { WriteIndented = true }) + "\nRecognition scores are provider scores, not calibrated probabilities.")] };
         DataContext = view;
     }
 
