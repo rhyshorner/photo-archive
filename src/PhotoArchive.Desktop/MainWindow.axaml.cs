@@ -70,6 +70,11 @@ internal sealed partial class MainWindow : Window
         if (Model.Descriptions is PhotoArchive.Infrastructure.Inventory.SqliteCatalogue store)
             await new OcrSearchWindow(store).ShowDialog(this);
     }
+    private async void OpenGeographicSearch(object? sender, RoutedEventArgs args)
+    {
+        if (Model.Descriptions is PhotoArchive.Infrastructure.Inventory.SqliteCatalogue store)
+            await new GeographicSearchWindow(store).ShowDialog(this);
+    }
     private async void FindSemanticMatches(object? sender, RoutedEventArgs args)
     {
         if (Model.Descriptions is PhotoArchive.Infrastructure.Inventory.SqliteCatalogue store && Model.SelectedImage is { } image)
@@ -188,7 +193,7 @@ internal sealed partial class MainWindow : Window
         try
         {
             var record = await Model.ReadMetadataAsync(row.Id);
-            await new MetadataInspector(row, record, Model.Descriptions?.ReadDescription(row.Id), Model.OcrCatalogue?.ReadOcr(row.Id)).ShowDialog(this);
+            await new MetadataInspector(row, record, Model.Descriptions?.ReadDescription(row.Id), Model.OcrCatalogue?.ReadOcr(row.Id),Model.Geography?.ReadGeography(row.Id)).ShowDialog(this);
         }
         catch (Exception)
         {

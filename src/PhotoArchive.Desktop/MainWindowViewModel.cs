@@ -85,6 +85,12 @@ internal sealed class MainWindowViewModel(InventoryService? service, string work
     public IReadOnlyList<string> MetadataStatuses { get; } = ["Any metadata status", .. Enum.GetNames<MetadataStatus>()];
     public IReadOnlyList<string> CaptureOptions { get; } = ["Any capture date", "Capture date available", "No effective capture date"];
     public IReadOnlyList<string> GpsOptions { get; } = ["Any GPS status", "GPS available", "No effective GPS"];
+    public PhotoArchive.Application.Geography.IGeographicCatalogue? Geography => descriptions as PhotoArchive.Application.Geography.IGeographicCatalogue;
+    public string GeographicCoverageLine { get; private set; } = "Geography coverage is loading.";
+    public int GeographicStatusIndex { get; set; }
+    public int GeographicAvailableIndex { get; set; }
+    public IReadOnlyList<string> GeographicStatuses { get; } = ["Any geographic evidence", "Missing/unprojected", "Valid coordinates", "Invalid", "Conflicting", "Incomplete", "Stale"];
+    public IReadOnlyList<string> GeographicAvailability { get; } = ["Any spatial availability", "Searchable WGS84", "Not spatially searchable"];
     public InventoryRow? SelectedImage
     {
         get => selectedImage;
@@ -300,7 +306,9 @@ internal sealed class MainWindowViewModel(InventoryService? service, string work
             new BinaryFilter(BinaryStatusIndex > 0 ? (BinaryStatus)(BinaryStatusIndex - 1) : null,
                 MembershipIndex > 0 ? (DuplicateFilter)MembershipIndex : DuplicateFilter.Any),
             new VisualFilter(VisualStatusIndex > 0 ? (VisualStatus)(VisualStatusIndex - 1) : null,
-                VisualRelationshipIndex == 2 ? true : null, VisualRelationshipIndex == 1));
+                VisualRelationshipIndex == 2 ? true : null, VisualRelationshipIndex == 1),
+            new PhotoArchive.Application.Geography.GeographicFilter(GeographicStatusIndex > 0
+                ? (PhotoArchive.Application.Geography.GeographicState)(GeographicStatusIndex-1) : null, Flag(GeographicAvailableIndex)));
         previous.Clear();
         cursor = null;
         await LoadPage(inventory);
@@ -343,8 +351,15 @@ internal sealed class MainWindowViewModel(InventoryService? service, string work
             BinarySource: refreshCoverage && activeTab == 1 && activeSource is Guid hashSource ? binary?.BinaryCounts(hashSource) : null,
             Visual: refreshCoverage && (activeTab == 0 || activeSource.HasValue)
                 ? visual?.VisualCounts(coverageSelection.Item2) : null,
-            Ocr: refreshCoverage ? OcrCatalogue?.OcrCounts() : null));
+            Ocr: refreshCoverage ? OcrCatalogue?.OcrCounts() : null,
+            Geography: refreshCoverage ? Geography?.GeographicCounts(coverageSelection.Item2) : null));
         Overview = snapshot.Counts;
+        if (snapshot.Geography is { } geo)
+        {
+            GeographicCoverageLine = $"Geography · {geo.Valid} valid · {geo.Searchable} searchable WGS84 · {geo.UnknownOrUnsupportedDatum} unknown/unsupported datum · " +
+                $"{geo.Missing} missing/unprojected · {geo.Invalid} invalid · {geo.Conflicting} conflicting · {geo.Incomplete} incomplete · {geo.Stale} stale";
+            Changed(nameof(GeographicCoverageLine));
+        }
         if (snapshot.Ocr is { } ocrCoverage)
         {
             OcrCoverageLine = $"OCR · {ocrCoverage.Complete} with text · {ocrCoverage.NoText} no text · " +

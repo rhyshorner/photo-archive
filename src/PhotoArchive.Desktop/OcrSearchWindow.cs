@@ -51,7 +51,7 @@ internal sealed class OcrSearchWindow : Window
             var metadata = store.ReadMetadata(match.Occurrence);
             var row = new InventoryRow(match.Occurrence, match.Name, match.Path, match.Source, "", "", "", "",
                 metadata?.Status ?? MetadataStatus.Pending, "Stored metadata");
-            await new MetadataInspector(row, metadata, store.ReadDescription(match.Occurrence), store.ReadOcr(match.Occurrence)).ShowDialog(this);
+            await new MetadataInspector(row, metadata, store.ReadDescription(match.Occurrence), store.ReadOcr(match.Occurrence),store.ReadGeography(match.Occurrence)).ShowDialog(this);
         };
         Content = new StackPanel { Margin = new Thickness(20), Spacing = 12,
             Children = { query, source, folder, new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { search, inspect } }, status, results } };

@@ -268,4 +268,54 @@ $env:PHOTOARCHIVE_EXIFTOOL = (Get-ChildItem .artifacts/exiftool -Filter exiftool
 
 Inspect grouped Jobs and recognised text/descriptions, browse results and repeat **Process folder** on that synthetic archive's `selected` folder if desired. Enable all seven operations and Include subfolders; use the existing approved offline Ollama service for descriptions. Expected malformed/unsupported warnings are intentional. A full new manual acceptance matrix is not required by the automated evidence.
 
-Phase 4E is ready for owner acceptance. Limits remain English OCR/scene-text accuracy, unqualified real handwriting, region overlay, physical USB/SMB, broader format/native decoder isolation, exhaustive vector latency, history growth and unmeasured full-UI/large-archive inference behaviour. No throughput claim is extrapolated to 100k real inference operations. **Recommendation: GO for Phase 5 following owner acceptance and separate authorisation. Phase 5 has not begun.** Phase 12A–12G is a recorded future consumer usability/productisation programme, not a current redesign.
+The owner accepted Phase 4E based on its reported integrated processing, reuse, recovery, scalability and verification results (commit `a7ae7ac`, synchronised with origin). Limits remain English OCR/scene-text accuracy, unqualified real handwriting, region overlay, physical USB/SMB, broader format/native decoder isolation, exhaustive vector latency, history growth and unmeasured full-UI/large-archive inference behaviour. No throughput claim is extrapolated to 100k real inference operations. Phase 5A was subsequently authorised; later geographic phases require separate approval. Phase 12A–12G remains a future usability/productisation programme, not a current redesign.
+
+## Phase 5A geographic data foundation
+
+Phase 5A is implemented and ready for owner acceptance. Phase 4E owner acceptance is recorded above; Phase 5B has not begun. The roadmap now subdivides geography into 5A foundation, 5B offline reverse geocoding, 5C saved locations, 5D contextual inference and 5E geographic/map browsing. Existing people, event, portability and consumer usability requirements remain in place.
+
+The application-owned projection reuses the existing stored ExifTool/companion evidence, including decimal degrees, DMS/degree-minute forms, hemisphere references, signed altitude/sea-level reference, GPS UTC, horizontal accuracy, datum and existing textual locations. It retains origin, evidence IDs, metadata run, image revision and projection version independently of raw observations. Missing, invalid, conflicting, incomplete and stale states are explicit. Zero/zero is valid with a review note. Optional-field conflicts leave that effective field unknown. A coordinate conflict prevents authoritative results. Unspecified and unsupported datums are **not assumed to be WGS84**: their observations remain visible but excluded from spatial searches. No transform between datums is implemented.
+
+Schema **9 to 10** is additive. The bundled SQLite **3.53.3** supports R*Tree and passed `rtreecheck`. Metadata checkpoints save projections and index changes in the same transaction. Unchanged metadata reuses the compatible projection, including after restart; force extraction can replace evidence even when its existing metadata run key is reused. Revision or metadata-current changes invalidate index entries; searches also check current run/version, source binding and inventory presence. Duplicate occurrences keep independent metadata. Existing catalogues can use **Rebuild cached geography** without ExifTool or original-file reads; it commits batches of 64, skips compatible records, supports cancellation and can be repeated after interruption. Stale metadata must first be refreshed through the existing metadata workflow. This maintenance command adds no eighth processing operation or competing queue.
+
+R*Tree candidates are checked against stored double coordinates before returning results, avoiding index float-rounding false positives. Radius searches use Haversine distance on a sphere of mean radius **6,371,008.8 m**, ignoring altitude and GPS accuracy bounds; they are useful proximity estimates, not ellipsoidal/survey distances. Bounding boxes use inclusive latitude/longitude intervals; west greater than east crosses the date line. Radius bounds cover polar regions and both date-line sides. Stable pages follow catalogue occurrence order and include distance for radius results. Source/folder scope applies before pagination. [SQLite precision documentation](https://sqlite.org/rtree.html#roundoff_error) describes why exact post-filtering is necessary; [ellipsoidal geodesics](https://geographiclib.sourceforge.io/html/python/geodesics.html) remain outside this spherical approximation.
+
+The first scale attempt exposed repeated remaining-row sorting during rebuilding. Rebuild now selects a bounded row-ordered batch before loading evidence. A second measured join-order issue made a local spatial query take median 176 ms despite very few matches; making R*Tree candidates drive the lookup reduced this to 4.25 ms. No general scheduling or unrelated optimisation was added.
+
+### Spatial qualification
+
+A deterministic 100,000-occurrence catalogue was populated with synthetic GPS evidence, including equator, poles and date-line examples. The completed indexed fixture was reused for subsequent measurements; no personal archive or previous AI benchmark was run. Indexed complete result sets were compared with an independent Cartesian-vector great-circle reference, including scope, pagination and crossing cases. Worldwide measurement checks its first 200-row page. Five first-page samples per workload measured:
+
+| Query | Matching rows checked | Median | p95 (small sample) |
+| --- | ---: | ---: | ---: |
+| Local radius | 1 | 4.25 ms | 4.71 ms |
+| Regional radius | 129 | 12.55 ms | 15.41 ms |
+| Date-line radius | 2,376 | 49.36 ms | 59.49 ms |
+| North-pole radius | 643 | 23.73 ms | 27.07 ms |
+| South-pole radius | 622 | 17.89 ms | 25.92 ms |
+| Crossing bounding box | 1,431 | 32.41 ms | 43.80 ms |
+| Source and direct-folder bounds | 11 | 2.76 ms | 3.37 ms |
+| Worldwide first page | 200 | 362.15 ms | 369.55 ms |
+
+These are Release measurements on the home laptop, with 200-row pages; p95 is the maximum of five samples, not a broad latency guarantee. The private catalogue used **344,891,392 bytes** logically. Geographic projection tables and their indexes account for **80,928,768 bytes**, of which R*Tree shadow tables use **5,406,720 bytes** (about 54 bytes/point). The runtime lacks DBSTAT, so allocated-page differences were measured on a disposable database backup, leaving the qualified catalogue intact. A compatible 100k cached rebuild took **5.02 s**, reused every projection and did not grow the catalogue. Query-harness peak working set was about **108.6 MiB**. No archive-scale inference estimate is implied.
+
+Verification passed **33 focused geographic, catalogue and metadata/recovery cases**, including a real ExifTool vertical slice, sidecar updates, duplicate independence, unchanged reuse, same-run replacement, projection-version invalidation, populated migration, reopening, original/companion integrity and stale/conflicting exclusion. A forced failure after 64 committed rebuild records left those records intact; reopening resumed the remaining 66 without losing or repeating completed projections. Pre-cancelled rebuild and the existing metadata lease/revision fencing tests passed. The final indexed-reference/spatial-scale checks passed separately, as did all **three architecture tests**. Release solution build passed with zero warnings/errors. Desktop UI Automation exercised radius search, folder entry, result preview selection, geographic inspector, cached rebuilding and both geographic inventory filters, then exited cleanly. Preview and metadata processing used synthetic originals only.
+
+The retained benchmark is `.artifacts/inventory-tests/7f2695fe8fe44eaeb7bb7c0c994c70c4/geographic-qualification.json`; test results are under `.artifacts/phase5a-results/`. Opt-in scale verification uses `PHOTOARCHIVE_GEOGRAPHIC_SCALE=1` and the `GeographicScaleTests` filter. `PHOTOARCHIVE_GEOGRAPHIC_CATALOGUE` can point to that existing synthetic catalogue to avoid reseeding. Ordinary focused geographic tests need only the existing local ExifTool for their native case.
+
+### Launch and manual owner acceptance
+
+Close an older desktop before reviewing the new build. From PowerShell:
+
+```powershell
+Set-Location C:\Users\Rhysh\repos\photo-archive
+$env:PHOTOARCHIVE_EXIFTOOL = (Get-ChildItem .artifacts/exiftool -Filter exiftool.exe -Recurse | Select-Object -First 1).FullName
+& .\src\PhotoArchive.Desktop\bin\Release\net10.0\PhotoArchive.Desktop.exe --workspace (Join-Path $PWD '.artifacts/inventory-tests/bc106cbc1d4a45f0af1f2e2b68827965/catalogue')
+```
+
+1. Review geographic coverage on Overview. Open **Geographic search** and choose **Rebuild cached geography** to reuse current stored metadata; no other AI dependency is required.
+2. For a known synthetic result, enter centre latitude **-34.25**, longitude **150.5**, radius **2** km and relative folder **selected**. Search, select `one.png` for its preview, and open **Inspect selected photograph**. Review coordinates, status, altitude/unknowns, datum and evidence provenance.
+3. Select bounding-box mode with south **-1**, west **179**, north **1**, east **-179**. Search that crossing area; `two.png` is a known synthetic result. Try source/folder and Include subfolders filters, then geographic status/spatial availability filters in Inventory.
+4. Close and reopen with the same command to inspect persistent evidence. For a separate owner-selected folder, use Process folder, Clear selection, and select discovery plus metadata only. GPS without an explicit recognised datum remains visible but not spatially searchable. No automatic datum assumption or reverse geocoding occurs.
+
+Limitations remain spherical distance accuracy, unsupported/unspecified datums, unqualified unusual GPS encodings, existing storage/native decoder and preview format limits. Freshness follows known inventory/metadata revisions; cached rebuilding cannot discover an unobserved external file or sidecar change. No datasets, maps, external requests, coordinate-derived place names, people/events, photo/sidecar writes or consumer redesign were added. **Recommendation: GO for a separately authorised Phase 5B after Phase 5A owner acceptance and review of an offline dataset/acquisition proposal.** No Phase 5B work has begun.

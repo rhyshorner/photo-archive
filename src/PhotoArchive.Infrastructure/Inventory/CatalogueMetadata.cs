@@ -94,6 +94,10 @@ public sealed partial class SqliteCatalogue : IMetadataStore
                 {
                     SaveMetadata(transaction, record, inputKey!);
                 }
+                else
+                {
+                    EnsureGeography(transaction, target.Id);
+                }
             }
             else
             {
@@ -145,6 +149,7 @@ public sealed partial class SqliteCatalogue : IMetadataStore
             ("camera", record.Projection.Camera), ("width", record.Projection.Width), ("height", record.Projection.Height),
             ("gps", record.Projection.HasGps), ("issue", record.Issue));
         effective.ExecuteNonQuery();
+        SaveGeography(transaction, record, runId, force: true);
     }
 
     public MetadataSummary MetadataCounts(Guid? sourceId = null)

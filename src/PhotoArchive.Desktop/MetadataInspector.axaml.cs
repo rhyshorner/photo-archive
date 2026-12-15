@@ -8,7 +8,7 @@ namespace PhotoArchive.Desktop;
 internal sealed partial class MetadataInspector : Window
 {
     public MetadataInspector(InventoryRow row, MetadataRecord? record, PhotoArchive.Application.AiExperiments.DescriptionSuggestion? suggestion = null,
-        PhotoArchive.Application.Ocr.OcrRecord? ocr = null)
+        PhotoArchive.Application.Ocr.OcrRecord? ocr = null, PhotoArchive.Application.Geography.GeographicRecord? geography = null)
     {
         InitializeComponent();
         var view = InspectorView.Build(row, record);
@@ -26,6 +26,17 @@ internal sealed partial class MetadataInspector : Window
             new("OCR technical provenance", ocr is null ? "No OCR provenance." :
                 JsonSerializer.Serialize(new { ocr.Profile, ocr.InputIdentity, ocr.Result.Regions },
                     new JsonSerializerOptions { WriteIndented = true }) + "\nRecognition scores are provider scores, not calibrated probabilities.")] };
+        var geo = geography?.Projection;
+        view = view with { Sections = [..view.Sections,new("Observed geographic evidence", geo is null
+            ? "No geographic projection. Extract metadata or use Rebuild cached geography in Geographic search."
+            : $"{geo.State} · {(geography!.Current?"current":"stale")} · image revision {geography.Revision} · metadata run {geography.MetadataRun} · projection v{geo.Version}\n" +
+                $"Latitude: {geo.Latitude?.ToString("F7",System.Globalization.CultureInfo.InvariantCulture)??"unknown"}\nLongitude: {geo.Longitude?.ToString("F7",System.Globalization.CultureInfo.InvariantCulture)??"unknown"}\n"+
+                $"Altitude: {geo.AltitudeMetres?.ToString(System.Globalization.CultureInfo.InvariantCulture)??"unknown"} m; reference: {geo.AltitudeReference??"unknown"}\n"+
+                $"GPS time: {geo.Utc??"unknown"}; horizontal accuracy: {geo.AccuracyMetres?.ToString(System.Globalization.CultureInfo.InvariantCulture)??"unknown"} m\n"+
+                $"Datum: {geo.Datum??"unspecified"} ({geo.DatumState}); spatially searchable: {geo.Searchable}\n"+
+                $"Conflicts: {string.Join(", ",geo.Conflicts)}\nIssues: {string.Join(", ",geo.Issues)}",true),
+            new("Geographic provenance and existing place text",geo is null?"No geographic evidence.":
+                JsonSerializer.Serialize(new {geo.Kind,geo.Observations,geo.Locations},new JsonSerializerOptions {WriteIndented=true}))] };
         DataContext = view;
     }
 

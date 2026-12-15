@@ -4,7 +4,7 @@ namespace PhotoArchive.Infrastructure.Inventory;
 
 public sealed partial class SqliteCatalogue
 {
-    private const int SchemaVersion = 9;
+    private const int SchemaVersion = 10;
 
     private static void Migrate(SqliteConnection connection)
     {
@@ -133,6 +133,38 @@ public sealed partial class SqliteCatalogue
                 PRAGMA user_version=9;
                 """);
             ocr.ExecuteNonQuery();
+        }
+        if (current < 10)
+        {
+            using var geography = Command(transaction, """
+                CREATE TABLE geographic_current(
+                    occurrence_id TEXT PRIMARY KEY REFERENCES occurrences(id),
+                    occurrence_row INTEGER NOT NULL UNIQUE REFERENCES occurrences(row_id),
+                    metadata_run INTEGER NOT NULL REFERENCES metadata_runs(id),revision INTEGER NOT NULL,
+                    projection_version INTEGER NOT NULL,state INTEGER NOT NULL,searchable INTEGER NOT NULL,
+                    latitude REAL,longitude REAL,record_json TEXT NOT NULL);
+                CREATE INDEX geographic_state ON geographic_current(state,searchable);
+                CREATE VIRTUAL TABLE geographic_spatial USING rtree(id,min_lat,max_lat,min_lon,max_lon);
+                CREATE TRIGGER geographic_insert AFTER INSERT ON geographic_current BEGIN
+                    INSERT INTO geographic_spatial SELECT new.occurrence_row,new.latitude,new.latitude,new.longitude,new.longitude WHERE new.searchable=1;
+                END;
+                CREATE TRIGGER geographic_update AFTER UPDATE ON geographic_current BEGIN
+                    DELETE FROM geographic_spatial WHERE id=old.occurrence_row;
+                    INSERT INTO geographic_spatial SELECT new.occurrence_row,new.latitude,new.latitude,new.longitude,new.longitude WHERE new.searchable=1;
+                END;
+                CREATE TRIGGER geographic_delete AFTER DELETE ON geographic_current BEGIN
+                    DELETE FROM geographic_spatial WHERE id=old.occurrence_row;
+                END;
+                CREATE TRIGGER geographic_revision AFTER UPDATE OF revision ON occurrences WHEN new.revision<>old.revision BEGIN
+                    UPDATE geographic_current SET state=5,searchable=0 WHERE occurrence_id=new.id;
+                END;
+                CREATE TRIGGER geographic_metadata AFTER UPDATE ON metadata_current
+                    WHEN new.status=4 OR new.run_id IS NOT old.run_id OR new.revision<>old.revision BEGIN
+                    UPDATE geographic_current SET state=5,searchable=0 WHERE occurrence_id=new.occurrence_id;
+                END;
+                PRAGMA user_version=10;
+                """);
+            geography.ExecuteNonQuery();
         }
         transaction.Commit();
     }

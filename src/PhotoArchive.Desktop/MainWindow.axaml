@@ -67,6 +67,8 @@
 <Button Content="Semantic search" Click="OpenSemanticSearch" IsEnabled="{Binding Ready}" />
 <Button Content="OCR text search" Click="OpenOcrSearch" IsEnabled="{Binding Ready}" />
 <TextBlock Text="{Binding OcrCoverageLine}" TextWrapping="Wrap" />
+<Button Content="Geographic search" Click="OpenGeographicSearch" IsEnabled="{Binding Ready}" />
+<TextBlock Text="{Binding GeographicCoverageLine}" TextWrapping="Wrap" />
 <TextBlock Classes="heading" Text="Metadata extraction" />
                 <WrapPanel ItemSpacing="16" LineSpacing="6">
                   <TextBlock Text="{Binding MetadataCounts.Pending, StringFormat='Awaiting {0:N0}'}" />
@@ -181,6 +183,8 @@
             <ComboBox Width="162" ItemsSource="{Binding MetadataStatuses}" SelectedIndex="{Binding MetadataStatusIndex, Mode=TwoWay}" AutomationProperties.Name="Filter by metadata status" />
             <ComboBox Width="170" ItemsSource="{Binding CaptureOptions}" SelectedIndex="{Binding CaptureIndex, Mode=TwoWay}" AutomationProperties.Name="Filter by capture date availability" />
             <ComboBox Width="150" ItemsSource="{Binding GpsOptions}" SelectedIndex="{Binding GpsIndex, Mode=TwoWay}" AutomationProperties.Name="Filter by GPS availability" />
+            <ComboBox Width="190" ItemsSource="{Binding GeographicStatuses}" SelectedIndex="{Binding GeographicStatusIndex, Mode=TwoWay}" AutomationProperties.Name="Filter by geographic evidence" />
+            <ComboBox Width="190" ItemsSource="{Binding GeographicAvailability}" SelectedIndex="{Binding GeographicAvailableIndex, Mode=TwoWay}" AutomationProperties.Name="Filter by spatial availability" />
             <TextBox Width="126" PlaceholderText="Detected format" Text="{Binding DetectedFormat, Mode=TwoWay}" AutomationProperties.Name="Filter by detected format" />
             <TextBox Width="126" PlaceholderText="Camera model" Text="{Binding Camera, Mode=TwoWay}" AutomationProperties.Name="Filter by camera model" />
             <ComboBox Width="175" ItemsSource="{Binding BinaryStatuses}" SelectedIndex="{Binding BinaryStatusIndex, Mode=TwoWay}" AutomationProperties.Name="Filter by fingerprint state" />

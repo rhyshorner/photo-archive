@@ -52,6 +52,19 @@ public sealed partial class SqliteCatalogue
         var limit = Math.Clamp(size, 1, 500);
         var conditions = new List<string> { "i.row_id>@after" };
         var parameters = new List<(string, object?)> { ("after", cursor), ("limit", limit + 1) };
+        if (filter.Geography is { } geography)
+        {
+            if (geography.State is { } geographicState)
+            {
+                conditions.Add($"({GeographicStateSql})=@geographicState");
+                parameters.Add(("geographicState", (int)geographicState));
+            }
+            if (geography.Searchable is { } searchable)
+            {
+                conditions.Add($"(CASE WHEN ({GeographicCurrentSql}) AND g.searchable=1 THEN 1 ELSE 0 END)=@geographicAvailable");
+                parameters.Add(("geographicAvailable", searchable));
+            }
+        }
         if (filter.SourceId is Guid source)
         {
             conditions.Add("i.source_id=@source");
@@ -150,6 +163,7 @@ public sealed partial class SqliteCatalogue
                    ({VisualStatusSql})=1 AND v.perceptual IS NOT NULL,({HasVisualEquivalent})
             FROM occurrences i JOIN sources s ON s.id=i.source_id
             LEFT JOIN metadata_current m ON m.occurrence_id=i.id
+            LEFT JOIN geographic_current g ON g.occurrence_id=i.id
             LEFT JOIN binary_current p ON p.occurrence_id=i.id
             LEFT JOIN binary_attempts b ON b.id=p.attempt_id
             LEFT JOIN visual_current c ON c.occurrence_id=i.id

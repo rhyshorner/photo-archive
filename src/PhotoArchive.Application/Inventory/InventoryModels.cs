@@ -58,7 +58,8 @@ public sealed record InventoryItem(
 
 public sealed record InventoryFilter(
     Guid? SourceId = null, string? FileName = null, string? Extension = null, FileAvailability? Availability = null,
-    MetadataFilter? Metadata = null, BinaryFilter? Binary = null, VisualFilter? Visual = null);
+    MetadataFilter? Metadata = null, BinaryFilter? Binary = null, VisualFilter? Visual = null,
+    PhotoArchive.Application.Geography.GeographicFilter? Geography = null);
 
 public sealed record InventoryPage(IReadOnlyList<InventoryItem> Items, string? NextCursor);
 public sealed record Overview(int Sources, int AvailableSources, long Candidates, int ActiveJobs);

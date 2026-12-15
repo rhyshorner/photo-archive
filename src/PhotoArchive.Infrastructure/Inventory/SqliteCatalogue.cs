@@ -71,6 +71,8 @@ public sealed partial class SqliteCatalogue : IInventoryStore, IDisposable
             connection.CreateFunction<long, long, int>("visual_distance",
                 (first, second) => CanonicalPixels.Distance(unchecked((ulong)first), unchecked((ulong)second)),
                 isDeterministic: true);
+            connection.CreateFunction<double, double, double, double, double>("geographic_distance",
+                PhotoArchive.Application.Geography.GeographicMath.DistanceMetres, isDeterministic: true);
             return connection;
         }
         catch
