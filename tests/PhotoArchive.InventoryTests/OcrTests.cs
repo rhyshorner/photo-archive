@@ -11,6 +11,27 @@ namespace PhotoArchive.InventoryTests;
 public sealed class OcrTests
 {
     [Fact]
+    public async Task Current_ocr_reuse_avoids_preparation_but_respects_profile_and_force()
+    {
+        using var fixture = new Fixture();
+        File.WriteAllBytes(Path.Combine(fixture.Archive,"one.png"),VisualFixtures.Encode(40,30,VisualFixtures.Pattern));
+        var files = new WindowsArchiveFileSystem();
+        var source = fixture.Service(files).Register(fixture.Archive,"OCR settings");
+        var provider = new OcrDouble();
+        var worker = new ScanWorker(fixture.Store,files,fixture.Clock,
+            ocr:new OcrWorker(fixture.Store,files,new WindowsBinaryFiles(files),provider));
+        var scope = new DescriptionScope("",false,false,new("unused","1","unused","unused","unused","",null,0,false),new());
+        async Task Run(bool force,int calls)
+        {
+            fixture.Store.EnqueueProcessing(source.Id,scope with { Force=force },false,false,false,false,ocr:true,ocrProfile:provider.Profile);
+            while(await worker.RunNextAsync()) { }
+            Assert.Equal(calls,provider.Calls);Assert.Equal(calls,provider.Preparations);
+        }
+        await Run(false,1);await Run(false,1);
+        provider.Profile=provider.Profile with {Settings="changed"};
+        await Run(false,2);await Run(true,3);
+    }
+    [Fact]
     public void Tsv_preserves_line_order_regions_and_literal_instruction_text()
     {
         var tsv = """
@@ -97,9 +118,10 @@ public sealed class OcrTests
     private sealed class OcrDouble : IOcrProvider
     {
         public int Calls { get; private set; }
-        public OcrProfile Profile { get; } = new("synthetic", "1", "digest", "eng", "fullframe-v1", "fixture");
-        public OcrInput Prepare(PhotoArchive.Application.VisualIdentity.DecodedImage image, CancellationToken cancellation) =>
-            OcrPreprocessor.Prepare(image, cancellation);
+        public int Preparations { get; private set; }
+        public OcrProfile Profile { get; set; } = new("synthetic", "1", "digest", "eng", "fullframe-v1", "fixture");
+        public OcrInput Prepare(PhotoArchive.Application.VisualIdentity.DecodedImage image, CancellationToken cancellation)
+        { Preparations++; return OcrPreprocessor.Prepare(image, cancellation); }
         public Task<OcrResult> RecogniseAsync(OcrInput input, CancellationToken cancellation)
         {
             cancellation.ThrowIfCancellationRequested();

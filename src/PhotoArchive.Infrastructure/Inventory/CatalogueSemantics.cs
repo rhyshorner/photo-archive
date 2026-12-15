@@ -6,6 +6,19 @@ namespace PhotoArchive.Infrastructure.Inventory;
 
 public sealed partial class SqliteCatalogue
 {
+    public (string Identity, float[] Vector)? CurrentSemanticInput(Guid occurrence, EmbeddingSpace space)
+    {
+        using var connection = Open();
+        using var command = Command(connection, """
+            SELECT r.input_identity,v.vector FROM semantic_current c
+            JOIN semantic_runs r ON r.id=c.run_id JOIN semantic_inputs v ON v.space=r.space AND v.input_identity=r.input_identity
+            JOIN occurrences i ON i.id=c.occurrence_id JOIN sources s ON s.id=i.source_id
+            WHERE i.id=@id AND c.space=@space AND r.revision=i.revision AND i.binding=s.binding AND i.last_job>=s.authoritative_job
+            """, ("id", Id(occurrence)), ("space", space.Key));
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? (reader.GetString(0), SemanticVectors.Decode((byte[])reader[1], space.Dimensions)) : null;
+    }
+
     public float[]? ReusableSemantic(EmbeddingSpace space, string inputIdentity)
     {
         using var connection = Open();
@@ -66,7 +79,7 @@ public sealed partial class SqliteCatalogue
         using var reader = command.ExecuteReader();
         if (!reader.Read()) throw new ArchiveReadException("SemanticConfigurationMissing");
         var scope = System.Text.Json.JsonSerializer.Deserialize<PhotoArchive.Application.AiExperiments.DescriptionScope>(reader.GetString(0))!;
-        return (scope, DescriptionTargets(lease.Source.Id, scope, reader.GetInt64(1)).FirstOrDefault(), reader.GetString(2));
+        return (scope, DescriptionTargets(lease.Source.Id, scope, reader.GetInt64(1), firstOnly: true).FirstOrDefault(), reader.GetString(2));
     }
 
     public bool FailSemanticInput(ScanLease lease, BinaryTarget target, string issue) => WithLease(lease, (transaction, _) =>

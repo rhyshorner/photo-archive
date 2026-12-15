@@ -16,7 +16,8 @@ public sealed partial class SqliteCatalogue : IDescriptionCatalogue
 
     public long DescriptionCount(Guid sourceId, DescriptionScope scope) => DescriptionTargets(sourceId, scope).Count;
 
-    private List<BinaryTarget> DescriptionTargets(Guid sourceId, DescriptionScope scope, long cursor = 0, long upper = long.MaxValue)
+    private List<BinaryTarget> DescriptionTargets(Guid sourceId, DescriptionScope scope, long cursor = 0, long upper = long.MaxValue,
+        bool firstOnly = false)
     {
         using var connection = Open();
         using var command = Command(connection, """
@@ -32,9 +33,12 @@ public sealed partial class SqliteCatalogue : IDescriptionCatalogue
             var path = reader.GetString(3);
             if (WithinDescriptionScope(path, scope) &&
                 new[] { ".jpg", ".jpeg", ".png", ".bmp" }.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase))
+            {
                 targets.Add(new(reader.GetInt64(0), Guid.Parse(reader.GetString(1)), reader.GetInt64(2), path,
                     reader.GetInt64(4), reader.GetInt64(5), NullableInt64(reader, 6),
                     (FileAttributes)reader.GetInt32(7), scope.Force, null));
+                if (firstOnly) break;
+            }
         }
         return targets;
     }
@@ -74,7 +78,7 @@ public sealed partial class SqliteCatalogue : IDescriptionCatalogue
         if (!reader.Read())
             throw new InventoryPolicyException("Description job configuration is missing.");
         var scope = JsonSerializer.Deserialize<DescriptionScope>(reader.GetString(0))!;
-        return (scope, DescriptionTargets(lease.Source.Id, scope, reader.GetInt64(1), reader.GetInt64(2)).FirstOrDefault());
+        return (scope, DescriptionTargets(lease.Source.Id, scope, reader.GetInt64(1), reader.GetInt64(2), firstOnly: true).FirstOrDefault());
     }
 
     public DescriptionResult? ReusableDescription(string key)

@@ -52,6 +52,8 @@ public sealed class SemanticTests
         Assert.True(fixture.Store.SaveSemantic(lease, first, Space, new string('a', 64), [1, 0, 0]));
         Assert.True(fixture.Store.SaveSemantic(lease, second, Space, new string('b', 64), [0, 1, 0]));
         Assert.NotNull(fixture.Store.ReusableSemantic(Space, new string('a', 64)));
+        Assert.Equal(new string('a',64),fixture.Store.CurrentSemanticInput(first.OccurrenceId,Space)!.Value.Identity);
+        Assert.Null(fixture.Store.CurrentSemanticInput(first.OccurrenceId,Space with {Preprocessing="changed"}));
         Assert.Null(fixture.Store.ReusableSemantic(Space with { Digest = "other" }, new string('a', 64)));
         Assert.Equal(first.OccurrenceId, fixture.Store.SearchSemantic(Space, [1, 0, 0])[0].Occurrence);
         Assert.Equal(second.OccurrenceId, Assert.Single(fixture.Store.SearchSemantic(Space, [1, 0, 0], folder: "outside")).Occurrence);
@@ -66,6 +68,7 @@ public sealed class SemanticTests
         change.CommandText = "UPDATE occurrences SET revision=revision+1 WHERE relative_path='inside/first.jpg'";
         change.ExecuteNonQuery();
         Assert.Null(fixture.Store.SemanticForOccurrence(first.OccurrenceId, Space));
+        Assert.Null(fixture.Store.CurrentSemanticInput(first.OccurrenceId,Space));
         Assert.Equal(second.OccurrenceId, Assert.Single(fixture.Store.SearchSemantic(Space, [1, 0, 0])).Occurrence);
     }
 }

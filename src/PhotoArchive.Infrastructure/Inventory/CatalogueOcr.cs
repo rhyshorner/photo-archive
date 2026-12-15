@@ -16,7 +16,7 @@ public sealed partial class SqliteCatalogue : IOcrCatalogue
         if (!reader.Read()) throw new ArchiveReadException("OcrConfigurationMissing");
         var scope = JsonSerializer.Deserialize<DescriptionScope>(reader.GetString(0))!;
         var profile = JsonSerializer.Deserialize<OcrProfile>(reader.GetString(1))!;
-        return (scope, profile, DescriptionTargets(lease.Source.Id, scope, reader.GetInt64(2)).FirstOrDefault());
+        return (scope, profile, DescriptionTargets(lease.Source.Id, scope, reader.GetInt64(2), firstOnly: true).FirstOrDefault());
     }
 
     public OcrResult? ReusableOcr(OcrProfile profile, string inputIdentity)

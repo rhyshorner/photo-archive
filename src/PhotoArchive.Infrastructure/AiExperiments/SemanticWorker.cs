@@ -35,8 +35,10 @@ public sealed class SemanticWorker(SqliteCatalogue store, WindowsArchiveFileSyst
                 if (stamp.Size != target.Size || stamp.ModifiedTicks != target.ModifiedTicks ||
                     stamp.CreatedTicks != target.CreatedTicks || stamp.Attributes != target.Attributes)
                     throw new ArchiveReadException("SemanticInputChanged", true);
-                var input = provider.Prepare(handle.Decode(decoder, cancellation), cancellation);
-                var cached = scope.Force ? null : store.ReusableSemantic(provider.Space, input.Identity);
+                var current = scope.Force ? null : store.CurrentSemanticInput(target.OccurrenceId, provider.Space);
+                var input = current.HasValue ? new EmbeddingInput([], current.Value.Identity) :
+                    provider.Prepare(handle.Decode(decoder, cancellation), cancellation);
+                var cached = current?.Vector ?? (scope.Force ? null : store.ReusableSemantic(provider.Space, input.Identity));
                 using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
                 deadline.CancelAfter(TimeSpan.FromSeconds(30));
                 var vector = cached ?? await provider.ImageAsync(input, deadline.Token).ConfigureAwait(false);

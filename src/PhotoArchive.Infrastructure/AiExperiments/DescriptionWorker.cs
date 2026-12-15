@@ -44,13 +44,28 @@ public sealed class DescriptionWorker(SqliteCatalogue store, WindowsArchiveFileS
                 if (stamp.Size != target.Size || stamp.ModifiedTicks != target.ModifiedTicks ||
                     stamp.CreatedTicks != target.CreatedTicks || stamp.Attributes != target.Attributes)
                     throw new ArchiveReadException("DescriptionInputChanged", true);
-                var input = prepare.Prepare(handle.Decode(decoder, cancellation), scope.Edge, cancellation);
-                var request = new DescriptionRequest(scope.Model, input, scope.Settings);
-                provenance = JsonSerializer.Serialize(request.ReuseKey);
-                key = DescriptionContract.HashInput(System.Text.Encoding.UTF8.GetBytes(provenance));
-                var cached = scope.Force ? null : store.ReusableDescription(key);
-                reused = cached is not null;
-                result = cached ?? await provider.DescribeAsync(request, cancellation).ConfigureAwait(false);
+                var previous = scope.Force ? null : store.ReadDescription(target.OccurrenceId);
+                var priorKey = previous is { Current: true, Suspicious: false, ValidatedOutput: not null }
+                    ? JsonSerializer.Deserialize<DescriptionReuseKey>(previous.Provenance) : null;
+                var compatible = priorKey is not null && priorKey == new DescriptionRequest(scope.Model,
+                    new ModelInput(ReadOnlyMemory<byte>.Empty, prepare.Representation(scope.Edge), priorKey.InputSha256, 0, 0), scope.Settings).ReuseKey;
+                if (compatible)
+                {
+                    provenance = previous!.Provenance;
+                    key = DescriptionContract.HashInput(System.Text.Encoding.UTF8.GetBytes(provenance));
+                    result = DescriptionContract.Validate(previous.ValidatedOutput!);
+                    reused = true;
+                }
+                else
+                {
+                    var input = prepare.Prepare(handle.Decode(decoder, cancellation), scope.Edge, cancellation);
+                    var request = new DescriptionRequest(scope.Model, input, scope.Settings);
+                    provenance = JsonSerializer.Serialize(request.ReuseKey);
+                    key = DescriptionContract.HashInput(System.Text.Encoding.UTF8.GetBytes(provenance));
+                    var cached = scope.Force ? null : store.ReusableDescription(key);
+                    reused = cached is not null;
+                    result = cached ?? await provider.DescribeAsync(request, cancellation).ConfigureAwait(false);
+                }
                 if (result.Status == InferenceStatus.Cancelled)
                     cancellation.ThrowIfCancellationRequested();
                 if (result.Status is InferenceStatus.ProviderUnavailable or InferenceStatus.ModelUnavailable or

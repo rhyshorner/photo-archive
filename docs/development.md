@@ -197,3 +197,75 @@ $env:PHOTOARCHIVE_OCR_DATA = Join-Path $PWD '.artifacts/ocr/tessdata'
 5. Repeat the same folder and operations with **Force reprocessing** off. Confirm reused/skipped counts. Close the application, run the launch command again, and confirm the text and search results persist.
 
 No personal archive was accessed during development. The owner subsequently reported successful manual OCR recognition and search and accepted Phase 4D within this scope. Manual reuse and restart-persistence checks were not reported; the automated evidence above remains applicable. English-only recognition, photographic scene-text limits, unqualified real handwriting, deferred region overlay, broader storage and native decoder qualification remain open. The owner authorised local commits, normal GitHub pushes and Phase 4E integrated qualification; Phase 5 is not authorised.
+
+## Phase 4E integrated processing qualification
+
+Phase 4D was closed in commit `3369f16` (`Complete local OCR processing and searchable text extraction`) and normally pushed to `origin/main`. Staging included only source, tests, central/package locks and documentation, excluding photographs, catalogues, models, binaries, secrets and generated artifacts. The owner accepted manual OCR recognition/search only; no additional manual acceptance is inferred.
+
+Qualification used the existing approved ExifTool, Qwen3-VL 4B digest `84f7ed8042fa7cdbd902f7dcb7d0370e032095047cc3244179f263b77b5bc318`, pinned CLIP and English OCR. The portable Ollama service was started with cloud disabled, loopback binding, one parallel request and the existing model store. Existing effective non-loopback outbound blocks for server/runners and enabled firewall profiles were read; no firewall rules were changed. No model acquisition, external inference or personal-archive access occurred.
+
+### Executed workload and measurements
+
+The initial selected folder contained 120 image candidates: 116 valid occurrences of 12 distinct inputs, two malformed JPEG/PNG files, a valid GIF outside the qualified visual subset and a synthetic invalid HEIC. PNG, JPEG and BMP inputs included landscape/portrait resolutions, exact duplicates, closely related patterns, text/no-text examples, nested folders and an occurrence-specific XMP caption. Existing procedural and manually generated synthetic fixtures inside the repository were reused. An outside image remained outside discovery. All seven stages completed; expected unsupported/malformed outcomes remained visible without blocking later stages.
+
+Measurements below use the Debug production adapters in the qualification harness on the home Windows x64 laptop with an RTX 4050 Laptop GPU (6141 MiB). They are measured processing results, not whole-archive predictions. Initial elapsed time was **147.36 seconds**. The complete experiment, including subsequent rounds, took about six minutes. Counts separate new expensive results from reuse; visual job candidate counters also include reused eligible occurrences.
+
+| Operation | Initial elapsed | Actual initial outcomes | Successful throughput including stage overhead |
+| --- | ---: | --- | ---: |
+| Discovery | 0.105 s | 120 candidates; one companion skipped as an image | 1,139 candidates/s |
+| Metadata | 4.570 s | 117 successful records, 3 rejected inputs | 25.6 successful records/s |
+| Binary identity | 0.382 s | 120 identities | 314 identities/s |
+| Visual identity | 1.246 s | 12 distinct computations, 104 reused eligible inputs, 4 unsupported | 93.1 eligible occurrences/s |
+| AI descriptions | 101.407 s | 12 accepted new suggestions, 104 reused, 2 decode rejections; GIF/HEIC ineligible | 0.118 new results/s |
+| Semantic embeddings | 17.227 s | 12 new vectors, 104 reused, 2 decode rejections; GIF/HEIC ineligible | 0.697 new vectors/s |
+| OCR | 22.265 s | 12 new results, 104 reused, 2 decode rejections; GIF/HEIC ineligible | 0.539 new results/s |
+
+Across the bounded experiment there were **15 actual calls** each to Qwen, CLIP image inference and OCR: 12 initially, one for a new similar image, one for its changed revision and one explicit forced image. All Qwen responses were accepted Success/Partial suggestions; no unexpected provider failure occurred. Provider-call median/p95 were Qwen **7.146/12.663 s**, CLIP **41.5/71.7 ms**, OCR **468/601 ms**. Metadata read calls had median/p95 **3.14/6.82 ms**. These exclude preparation and catalogue work; binary/discovery/visual per-image latency was not separately instrumented. Cold CLIP construction took **1.387 s**. Qwen's first request took **12.661 s**, including **5.800 s** runtime load; the next request took **6.628 s**, with **6.5 ms** load. The previous approximate 9 s/image UI estimate remains a rough warm inference guide and does not model duplicate reuse, cold loading or all seven stages.
+
+The integrated harness peaked at **481.8 MiB** working set, Ollama at **55.1 MiB**, and its native runner at **4.02 GiB**. One-second process samples observed about **229.5 CPU seconds** for the harness and **146.8 CPU seconds** for the runner across the wider experiment; these are sampled process-time deltas, not machine-wide CPU utilisation. Two-second GPU samples during the active measurement window reached **100% utilisation**, **4431 MiB device memory** and **48.1 W**; device memory includes non-model allocations. The provider reported GPU residency of **3,571,890,257 bytes**. Existing Phase 4D OCR child memory evidence remains applicable; short-lived children are not reliably captured by one-second process sampling. A separate real OCR desktop recovery run peaked at **95.5 MiB**; that is not a full seven-stage desktop memory measurement.
+
+The catalogue workspace grew from **290,896** to **6,233,784 bytes** during the initial workflow. Unchanged and sidecar-only rounds added about **0.56–0.58 MB** each because revision-scoped run history is retained; this is not a zero-growth cache. By the changed/forced rounds it occupied about **8.54 MB**. Figures include then-present SQLite/WAL files and operation state; they exclude the existing immutable model stores and fixture image files. No new image cache was introduced.
+
+### Reuse, incremental work and focused improvements
+
+The unchanged 120-image repeat took **45.99 s** and performed **zero** new description, embedding or OCR calls. A sidecar-only caption change took **46.60 s**, also with zero expensive provider calls; the updated caption remained specific to its occurrence, independent of its exact duplicate. A new similar image and a changed version each caused exactly one new call to each expensive provider. Perceptual similarity therefore did not authorise reuse. One forced image caused one fresh call to each provider. Source bytes, relative paths, creation/last-write timestamps and attributes were checked before/after each unmodified round, including companions. Last-access time was not used as an integrity assertion because read access can affect it.
+
+Measured repeat cost was mostly unnecessary preparation: description, embedding and OCR stages took **9.76, 16.40 and 16.94 s** despite cache hits. Current compatible successful evidence now bypasses decoding/preparation after the existing source and file-stamp checks. Profile/model/settings/preprocessing compatibility, revision and binding checks, post-operation stamp/path checks and transactional lease fencing remain in force. As with incremental binary identity, edits that preserve every observed file stamp require Force to establish fresh content evidence. Force bypasses this path. Exact-input reuse still handles new duplicates after preparing their actual input; perceptual matches never supply cache keys. Focused tests reject reuse across changed OCR profiles, description preprocessing/settings and semantic spaces/revisions.
+
+After this change, reopening the same catalogue and repeating its now **122-image** folder took **12.39 s** across stages (including slightly more files): discovery 0.147, metadata 3.135, binary 0.358, visual 0.530, descriptions 2.753, embeddings 2.749 and OCR 2.716 seconds. There were zero expensive provider calls, 118 compatible successful content results reused per AI stage, and the expected two decode rejections. Existing malformed inputs may still undergo bounded validation and retain visible failed/unsupported history; they never reached expensive inference. Metadata retries the three rejected inputs. No scheduling parallelism or provider-pooling architecture was introduced.
+
+At 100k rows, selecting one next AI target previously materialised the entire remaining target list, taking median **233.5 ms**. Description, semantic and OCR selection now stops when the first eligible target is read. The same Debug scale check measured median **4.55 ms**, eliminating that repeated allocation; scoped predicates and durable cursors are preserved. Residual per-occurrence catalogue transactions and run-history growth remain known costs, without speculative batching changes.
+
+### Catalogue scale and query responsiveness
+
+Existing synthetic vectors from `.artifacts/inventory-tests/e310d1ce64bf4fc78c0274a892e57cc2/catalogue/catalogue.sqlite` were reused. Fresh repository-local copies/subsets supplied approximately 10k and 100k occurrences, deterministic literal OCR records and the existing 512-dimensional vectors; no scale inference or large physical archive was generated. Three query samples per size measured the following warm medians after the focused selection change:
+
+| Synthetic catalogue | First inventory page | Overview | Literal OCR search (100 results) | Exhaustive semantic top-30 | Logical SQLite size |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 10k occurrences | 3.54 ms | 3.77 ms | 39.8 ms | 444 ms | 58,765,312 bytes |
+| 100k occurrences | 4.00 ms | 10.36 ms | 850 ms | 4.95 s | 587,595,776 bytes |
+
+These sizes include synthetic OCR runs/FTS and vector state; vectors alone were already measured in Phase 4C. All-record matching makes this a broad OCR search case, not typical selectivity. Semantic retrieval remains exhaustive, cancellable and linear; larger-collection constant latency is not claimed. During real integrated processing, 356 combined inventory/overview samples had median **7.77 ms**, p95 **16.75 ms**. Search latency during processing was not separately instrumented, and this is not a comprehensive UI responsiveness qualification.
+
+### Interruption, verification and acceptance
+
+A separate Release desktop processed a synthetic 16-image OCR job. It was forcibly terminated, including its child tree, after **two durable results**. Only that test catalogue's dead lease timestamp was then expired to avoid an idle 30-second wait. A fresh desktop reopened the catalogue, recovered the lease and completed with **exactly 16 OCR runs**, preserving source/companion integrity. Pause/resume/cancel, direct/recursive folder boundaries, replacement-junction rejection, partial completion and stale/expired lease fencing reuse the existing focused workflow/recovery tests. Previous local-provider unavailable/timeout/failure qualification and Phase 4D child termination/output-limit evidence remain applicable; no historical model qualification was repeated.
+
+The Release solution build passed with **zero warnings/errors**. Focused description/OCR/semantic/workflow/recovery tests passed **35**, with **four** older opt-in native tests intentionally skipped; three preprocessing/compatibility tests and all **three architecture tests** passed separately. The real seven-operation experiment, optimized unchanged repeat, 10k/100k scale check and actual desktop interruption test passed separately. An attempted Debug solution build encountered a running desktop's locked assemblies; Release was used without stopping that instance. No successful check was repeated after documentation-only edits.
+
+Qualification code is in `IntegratedQualificationTests`, `CatalogueScaleQualificationTests` and `IntegratedRecoveryQualificationTests`, gated by `PHOTOARCHIVE_INTEGRATED_QUALIFICATION=1`. They require the existing approved dependencies and repository-local synthetic assets; no test downloads them. Configure `PHOTOARCHIVE_CLIP_MODEL`, `PHOTOARCHIVE_OCR_DATA`, `PHOTOARCHIVE_OCR_HOST` (use the Release executable), and `PHOTOARCHIVE_EXIFTOOL`. Set `PHOTOARCHIVE_SCALE_CATALOGUE` to the retained synthetic vector catalogue; `PHOTOARCHIVE_INTEGRATED_WORKSPACE` selects the completed synthetic catalogue for repeat-only verification. Run only the relevant test by name when a change invalidates its evidence.
+
+Retained ignored evidence includes `821a745ad77a4ba69d7679c040c31276/integrated-qualification.json` and `unchanged-after.json`, `e331dec5b30341b39cc081f2ab340140/catalogue-scale-qualification.json` (10k), `baf20c52820d459eb526abbf91513f90/catalogue-scale-qualification.json` (100k), and `41edda1a2a8a484081db5e3697fef60d/desktop-recovery.json` under `.artifacts/inventory-tests/`; GPU samples and test results are under `.artifacts/phase4e-results/`.
+
+For optional owner review, close an older desktop and open the existing synthetic qualification catalogue with the verified Release build:
+
+```powershell
+$env:PHOTOARCHIVE_CLIP_MODEL = Join-Path $PWD '.artifacts/semantic-model/clip-vit-base-patch32'
+$env:PHOTOARCHIVE_OCR_DATA = Join-Path $PWD '.artifacts/ocr/tessdata'
+$env:PHOTOARCHIVE_EXIFTOOL = (Get-ChildItem .artifacts/exiftool -Filter exiftool.exe -Recurse | Select-Object -First 1).FullName
+& .\src\PhotoArchive.Desktop\bin\Release\net10.0\PhotoArchive.Desktop.exe --workspace (Join-Path $PWD '.artifacts/inventory-tests/821a745ad77a4ba69d7679c040c31276/catalogue')
+```
+
+Inspect grouped Jobs and recognised text/descriptions, browse results and repeat **Process folder** on that synthetic archive's `selected` folder if desired. Enable all seven operations and Include subfolders; use the existing approved offline Ollama service for descriptions. Expected malformed/unsupported warnings are intentional. A full new manual acceptance matrix is not required by the automated evidence.
+
+Phase 4E is ready for owner acceptance. Limits remain English OCR/scene-text accuracy, unqualified real handwriting, region overlay, physical USB/SMB, broader format/native decoder isolation, exhaustive vector latency, history growth and unmeasured full-UI/large-archive inference behaviour. No throughput claim is extrapolated to 100k real inference operations. **Recommendation: GO for Phase 5 following owner acceptance and separate authorisation. Phase 5 has not begun.** Phase 12A–12G is a recorded future consumer usability/productisation programme, not a current redesign.

@@ -35,8 +35,12 @@ public sealed class OcrWorker(SqliteCatalogue store, WindowsArchiveFileSystem ar
                 if (stamp.Size != target.Size || stamp.ModifiedTicks != target.ModifiedTicks ||
                     stamp.CreatedTicks != target.CreatedTicks || stamp.Attributes != target.Attributes)
                     throw new ArchiveReadException("OcrInputChanged", true);
-                var input = provider.Prepare(handle.Decode(decoder, cancellation), cancellation);
-                var cached = scope.Force ? null : store.ReusableOcr(profile, input.Identity);
+                var current = scope.Force ? null : store.ReadOcr(target.OccurrenceId);
+                var compatible = current is { Current: true } && current.Profile == profile &&
+                    current.Result.Status is OcrStatus.Complete or OcrStatus.NoText;
+                var input = compatible ? new OcrInput([], current!.InputIdentity, 0, 0) :
+                    provider.Prepare(handle.Decode(decoder, cancellation), cancellation);
+                var cached = compatible ? current!.Result : scope.Force ? null : store.ReusableOcr(profile, input.Identity);
                 var result = cached ?? await provider.RecogniseAsync(input, cancellation).ConfigureAwait(false);
                 if (handle.Observe() != stamp || !handle.StillBound() ||
                     InventoryService.Assess(lease.Source, archives.Probe(lease.Source.BoundPath)).Availability != SourceAvailability.Available)

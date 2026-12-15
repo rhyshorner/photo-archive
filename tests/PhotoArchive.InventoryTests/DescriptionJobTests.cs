@@ -10,6 +10,26 @@ namespace PhotoArchive.InventoryTests;
 
 public sealed class DescriptionJobTests
 {
+    [Fact]
+    public async Task Current_description_reuse_respects_preprocessing_settings_and_force()
+    {
+        using var fixture = new Fixture();
+        File.WriteAllBytes(Path.Combine(fixture.Archive,"one.png"),VisualFixtures.Encode(40,30,(_,_)=>SKColors.Blue));
+        var files = new WindowsArchiveFileSystem();
+        var source = fixture.Service(files).Register(fixture.Archive,"Reuse settings");
+        fixture.Store.Enqueue(source.Id);await fixture.Worker(files).RunNextAsync();
+        var provider = new LocalDouble();
+        var worker = new ScanWorker(fixture.Store,files,fixture.Clock,
+            description:new DescriptionWorker(fixture.Store,files,new WindowsBinaryFiles(files),provider));
+        var scope = Scope() with { Folder="" };
+        async Task Run(DescriptionScope selected,int calls)
+        {fixture.Store.EnqueueDescription(source.Id,selected);await worker.RunNextAsync();Assert.Equal(calls,provider.Calls);}
+        await Run(scope,1);await Run(scope,1);
+        await Run(scope with { Edge=512 },2);
+        await Run(scope with { Settings=scope.Settings with { Context=8192 } },3);
+        await Run(scope with { Force=true },4);
+    }
+
     [ApprovedLocalRuntimeFact]
     public async Task Actual_local_model_runs_through_durable_worker()
     {
