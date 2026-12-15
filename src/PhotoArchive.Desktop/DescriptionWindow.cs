@@ -12,7 +12,8 @@ namespace PhotoArchive.Desktop;
 internal sealed class DescriptionWindow : Window
 {
     public DescriptionWindow(SqliteCatalogue store, StorageSource? source, PhotoArchive.Application.Semantics.ISemanticProvider? semantic = null,
-        PhotoArchive.Application.Ocr.IOcrProvider? ocrProvider = null)
+        PhotoArchive.Application.Ocr.IOcrProvider? ocrProvider = null,
+        string ocrAvailability = "OCR unavailable: configure PHOTOARCHIVE_OCR_DATA and restart.")
     {
         Title = "Process folder";
         Width = 700;
@@ -104,7 +105,7 @@ internal sealed class DescriptionWindow : Window
             }
             if (ocr.IsChecked == true && ocrProvider is null)
             {
-                status.Text = "OCR unavailable. Configure PHOTOARCHIVE_OCR_DATA with the qualified English language data and restart PhotoArchive.";
+                status.Text = ocrAvailability;
                 return;
             }
             if (metadata.IsChecked == true && !File.Exists(Environment.GetEnvironmentVariable("PHOTOARCHIVE_EXIFTOOL")))
@@ -165,7 +166,7 @@ internal sealed class DescriptionWindow : Window
             Margin = new Thickness(20), Spacing = 12,
             Children = { sources, choose, folder, register, recursive, discover, metadata, binary, visual, ai, embeddings, ocr, all, clear, force, models, dependencies,
                 new TextBlock { Text = semantic is null ? "Semantic model unavailable: configure PHOTOARCHIVE_CLIP_MODEL." : "Semantic model available: CLIP ViT-B/32, local CPU." },
-                new TextBlock { Text = ocrProvider is null ? "OCR unavailable: configure PHOTOARCHIVE_OCR_DATA." : "OCR available: local Tesseract, English, CPU." },
+                new TextBlock { Text = ocrAvailability, TextWrapping = Avalonia.Media.TextWrapping.Wrap },
                 estimate, status, controls }
         }};
         var timer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };

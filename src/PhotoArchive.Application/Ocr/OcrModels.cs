@@ -42,7 +42,7 @@ public static class OcrValidation
 {
     public static void Validate(OcrResult result)
     {
-        if (result.Text.Length > 65536 || result.Regions.Count > 2000 || result.Regions.Sum(r => (long)r.Text.Length) > 131072 ||
+        if (!Enum.IsDefined(result.Status) || result.Text.Length > 65536 || result.Regions.Count > 2000 || result.Regions.Sum(r => (long)r.Text.Length) > 131072 ||
             result.Status == OcrStatus.NoText && (!string.IsNullOrWhiteSpace(result.Text) || result.Regions.Count != 0))
             throw new ArgumentException("OCR output exceeds its limits or has inconsistent status.");
         foreach (var region in result.Regions)

@@ -9,6 +9,7 @@
     <!-- Keep Avalonia's build telemetry task out of the build. -->
     <PackageReference Include="Avalonia.BuildServices" ExcludeAssets="all" PrivateAssets="all" />
     <PackageReference Include="Avalonia.Desktop" />
+    <PackageReference Include="TesseractOCR" />
     <PackageReference Include="Avalonia.Themes.Fluent" />
   </ItemGroup>
 </Project>

@@ -14,6 +14,11 @@ public static class ProcessingFeedback
 
     public static string Explain(string issue) => issue switch
     {
+        "OcrProviderUnavailable" or "OcrHostUnavailable" or "OcrNativeRuntimeUnavailable" => "Check the bundled local OCR runtime, configure PHOTOARCHIVE_OCR_DATA with the approved English data and restart PhotoArchive.",
+        "OcrHostRejectedInputOrModel" => "The OCR host rejected the prepared input or English data. Check the approved data checksum and image decoding limits.",
+        "OcrConfigurationChanged" or "OcrEngineVersionChanged" => "The OCR engine or profile differs from the saved job. Cancel it and start a new workflow with the qualified runtime.",
+        "OcrTimeout" => "OCR exceeded its 30-second deadline and the child process was stopped. Retry with fewer concurrent workloads or a smaller supported image.",
+        "OcrProviderFailure" or "OcrInvalidResponse" => "The isolated OCR process failed or returned invalid output. Retry the image and check the bundled native runtime if this persists.",
         "SemanticModelUnavailable" => "Configure PHOTOARCHIVE_CLIP_MODEL with the approved local model files and restart PhotoArchive.",
         "SemanticConfigurationChanged" => "The configured semantic model differs from the saved job. Cancel the job and start a new workflow with the intended model.",
         "SemanticTimeout" => "Local embedding inference exceeded its time limit. Retry after reducing concurrent system workloads.",

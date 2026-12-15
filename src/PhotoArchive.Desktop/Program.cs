@@ -16,6 +16,7 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if (args is ["--ocr-host"]) return OcrHost.RunAsync().GetAwaiter().GetResult();
         var diagnostics = new TraceSource("PhotoArchive.Desktop", SourceLevels.Information);
         var workspace = args is ["--workspace", var selected] ? selected :
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PhotoArchive");
@@ -54,9 +55,13 @@ internal static class Program
                     { diagnostics.TraceEvent(TraceEventType.Warning, 3, "Local semantic model unavailable ({0}).", exception.GetType().Name); }
                 }
                 var semantic = new PhotoArchive.Infrastructure.AiExperiments.SemanticWorker(catalogue, files, observedFiles, semanticProvider);
-                var scanner = new ScanWorker(catalogue, files, TimeProvider.System, log.Write, extractor, hasher, visual, descriptions, semantic);
+                var ocrProvider = PhotoArchive.Infrastructure.AiExperiments.TesseractOcrProvider.OpenConfigured(
+                    Path.Combine(AppContext.BaseDirectory, "PhotoArchive.Desktop.exe"), out var ocrAvailability);
+                var ocr = new PhotoArchive.Infrastructure.AiExperiments.OcrWorker(catalogue, files, observedFiles, ocrProvider);
+                var scanner = new ScanWorker(catalogue, files, TimeProvider.System, log.Write, extractor, hasher, visual, descriptions, semantic, ocr);
                 viewModel = new MainWindowViewModel(new InventoryService(catalogue, files, TimeProvider.System),
-                    workspace, catalogue, !string.IsNullOrWhiteSpace(executable), catalogue, width, catalogue, catalogue, semanticProvider);
+                    workspace, catalogue, !string.IsNullOrWhiteSpace(executable), catalogue, width, catalogue, catalogue, semanticProvider, ocrProvider,
+                    ocrAvailability);
                 worker = Task.Run(() => scanner.RunAsync(shutdown.Token));
             }
             catch (Exception exception)

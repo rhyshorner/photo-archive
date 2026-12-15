@@ -12,11 +12,13 @@ internal sealed class MainWindowViewModel(InventoryService? service, string work
     int hashConcurrency = 1, IVisualStore? visual = null,
     PhotoArchive.Application.AiExperiments.IDescriptionCatalogue? descriptions = null,
     PhotoArchive.Application.Semantics.ISemanticProvider? semantic = null,
-    PhotoArchive.Application.Ocr.IOcrProvider? ocr = null) : INotifyPropertyChanged
+    PhotoArchive.Application.Ocr.IOcrProvider? ocr = null,
+    string ocrAvailability = "OCR unavailable: configure PHOTOARCHIVE_OCR_DATA and restart.") : INotifyPropertyChanged
 {
     public PhotoArchive.Application.AiExperiments.IDescriptionCatalogue? Descriptions => descriptions;
     public PhotoArchive.Application.Semantics.ISemanticProvider? Semantic => semantic;
     public PhotoArchive.Application.Ocr.IOcrProvider? Ocr => ocr;
+    public string OcrAvailability => ocrAvailability;
     public PhotoArchive.Application.Ocr.IOcrCatalogue? OcrCatalogue => descriptions as PhotoArchive.Application.Ocr.IOcrCatalogue;
     public string OcrCoverageLine { get; private set; } = "OCR coverage is loading.";
     private readonly SemaphoreSlim updates = new(1);

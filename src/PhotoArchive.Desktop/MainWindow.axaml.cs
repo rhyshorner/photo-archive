@@ -58,7 +58,7 @@ internal sealed partial class MainWindow : Window
     private async void DescribeFolder(object? sender, RoutedEventArgs args)
     {
         if (Model.Descriptions is PhotoArchive.Infrastructure.Inventory.SqliteCatalogue store)
-            await new DescriptionWindow(store, Model.SelectedSource, Model.Semantic, Model.Ocr).ShowDialog(this);
+            await new DescriptionWindow(store, Model.SelectedSource, Model.Semantic, Model.Ocr, Model.OcrAvailability).ShowDialog(this);
     }
     private async void OpenSemanticSearch(object? sender, RoutedEventArgs args)
     {
