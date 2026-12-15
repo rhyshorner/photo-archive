@@ -58,27 +58,27 @@ internal sealed partial class MainWindow : Window
     private async void DescribeFolder(object? sender, RoutedEventArgs args)
     {
         if (Model.Descriptions is PhotoArchive.Infrastructure.Inventory.SqliteCatalogue store)
-            await new DescriptionWindow(store, Model.SelectedSource, Model.Semantic, Model.Ocr, Model.OcrAvailability).ShowDialog(this);
+            await new DescriptionWindow(store, Model.SelectedSource, Model.Semantic, Model.Ocr, Model.OcrAvailability, Model.Geocoder).ShowDialog(this);
     }
     private async void OpenSemanticSearch(object? sender, RoutedEventArgs args)
     {
         if (Model.Descriptions is PhotoArchive.Infrastructure.Inventory.SqliteCatalogue store)
-            await new SemanticSearchWindow(store, Model.Semantic).ShowDialog(this);
+            await new SemanticSearchWindow(store, Model.Semantic, geocoder: Model.Geocoder).ShowDialog(this);
     }
     private async void OpenOcrSearch(object? sender, RoutedEventArgs args)
     {
         if (Model.Descriptions is PhotoArchive.Infrastructure.Inventory.SqliteCatalogue store)
-            await new OcrSearchWindow(store).ShowDialog(this);
+            await new OcrSearchWindow(store, Model.Geocoder).ShowDialog(this);
     }
     private async void OpenGeographicSearch(object? sender, RoutedEventArgs args)
     {
         if (Model.Descriptions is PhotoArchive.Infrastructure.Inventory.SqliteCatalogue store)
-            await new GeographicSearchWindow(store).ShowDialog(this);
+            await new GeographicSearchWindow(store, Model.Geocoder).ShowDialog(this);
     }
     private async void FindSemanticMatches(object? sender, RoutedEventArgs args)
     {
         if (Model.Descriptions is PhotoArchive.Infrastructure.Inventory.SqliteCatalogue store && Model.SelectedImage is { } image)
-            await new SemanticSearchWindow(store, Model.Semantic, image.Id).ShowDialog(this);
+            await new SemanticSearchWindow(store, Model.Semantic, image.Id, Model.Geocoder).ShowDialog(this);
     }
     private async void RefreshSource(object? sender, RoutedEventArgs args) => await Model.RefreshAsync();
     private async void StartScan(object? sender, RoutedEventArgs args) => await Model.ScanAsync();
@@ -193,7 +193,8 @@ internal sealed partial class MainWindow : Window
         try
         {
             var record = await Model.ReadMetadataAsync(row.Id);
-            await new MetadataInspector(row, record, Model.Descriptions?.ReadDescription(row.Id), Model.OcrCatalogue?.ReadOcr(row.Id),Model.Geography?.ReadGeography(row.Id)).ShowDialog(this);
+            await new MetadataInspector(row, record, Model.Descriptions?.ReadDescription(row.Id), Model.OcrCatalogue?.ReadOcr(row.Id), Model.Geography?.ReadGeography(row.Id),
+                await Task.Run(() => (Model.Descriptions as PhotoArchive.Infrastructure.Inventory.SqliteCatalogue)?.ReadEnrichment(row.Id, Model.Geocoder?.Availability.Identity))).ShowDialog(this);
         }
         catch (Exception)
         {

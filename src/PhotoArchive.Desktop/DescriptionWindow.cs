@@ -13,7 +13,8 @@ internal sealed class DescriptionWindow : Window
 {
     public DescriptionWindow(SqliteCatalogue store, StorageSource? source, PhotoArchive.Application.Semantics.ISemanticProvider? semantic = null,
         PhotoArchive.Application.Ocr.IOcrProvider? ocrProvider = null,
-        string ocrAvailability = "OCR unavailable: configure PHOTOARCHIVE_OCR_DATA and restart.")
+        string ocrAvailability = "OCR unavailable: configure PHOTOARCHIVE_OCR_DATA and restart.",
+        PhotoArchive.Application.Geography.IOfflineReverseGeocoder? geocoder = null)
     {
         Title = "Process folder";
         Width = 700;
@@ -57,7 +58,8 @@ internal sealed class DescriptionWindow : Window
         var ai = new CheckBox { Content = "Generate AI descriptions", IsChecked = true };
         var embeddings = new CheckBox { Content = "Generate semantic embeddings", IsChecked = false };
         var ocr = new CheckBox { Content = "Recognise text (OCR)", IsChecked = false };
-        var operations = new[] { discover, metadata, binary, visual, ai, embeddings, ocr };
+        var geography = new CheckBox { Content = "Enrich geography (offline pack)", IsChecked = false };
+        var operations = new[] { discover, metadata, binary, visual, ai, embeddings, ocr, geography };
         var all = new Button { Content = "Select all" };
         var clear = new Button { Content = "Clear selection" };
         all.Click += (_, _) => { foreach (var operation in operations) operation.IsChecked = true; };
@@ -98,6 +100,8 @@ internal sealed class DescriptionWindow : Window
             Invalidate();
             if (folder.Tag is null) { status.Text = "Choose the processing folder explicitly."; return; }
             if (!operations.Any(o => o.IsChecked == true)) { status.Text = "Select at least one operation."; return; }
+            if (geography.IsChecked == true && (await Task.Run(() => geocoder?.Availability.Available)) != true)
+            { status.Text = "Geographic pack unavailable. Install and configure PHOTOARCHIVE_GEO_PACK, or deselect enrichment."; return; }
             if (embeddings.IsChecked == true && semantic is null)
             {
                 status.Text = "Semantic model unavailable. Set PHOTOARCHIVE_CLIP_MODEL to the approved local model folder and restart PhotoArchive.";
@@ -110,7 +114,7 @@ internal sealed class DescriptionWindow : Window
             }
             if (metadata.IsChecked == true && !File.Exists(Environment.GetEnvironmentVariable("PHOTOARCHIVE_EXIFTOOL")))
             { status.Text = "Set PHOTOARCHIVE_EXIFTOOL to the trusted exiftool.exe and restart PhotoArchive, or deselect metadata."; return; }
-            LocalModel model = new("unused", "1", "ollama", "unused", "unused:unused", new string('0',64), null, 0, true);
+            LocalModel model = new("unused", "1", "ollama", "unused", "unused:unused", new string('0', 64), null, 0, true);
             if (ai.IsChecked == true)
             {
                 using var provider = new OllamaDescriptionProvider();
@@ -126,7 +130,8 @@ internal sealed class DescriptionWindow : Window
             prepared = new(relative, recursive.IsChecked == true, force.IsChecked == true, model, new());
             var count = await Task.Run(() => source is null ? 0 : store.DescriptionCount(source.Id, prepared));
             eligible = count;
-            requireDiscovery = discover.IsChecked == true || count == 0;
+            var readsOriginals = metadata.IsChecked == true || binary.IsChecked == true || visual.IsChecked == true || ai.IsChecked == true || embeddings.IsChecked == true || ocr.IsChecked == true;
+            requireDiscovery = discover.IsChecked == true || count == 0 && readsOriginals;
             status.Text = count == 0 ? "Eligible count is unknown until discovery." :
                 $"{count} known eligible images. Estimated AI duration {TimeSpan.FromSeconds(ai.IsChecked == true ? count * (models.SelectedIndex == 0 ? 9 : 6) : 0):g}. Compatible results can be reused.";
             status.Text += "\nDiscovery runs first when selected or when no eligible images are known. Originals and companions remain unchanged.\n" + string.Join(", ", operations.Where(o => o.IsChecked == true).Select(o => o.Content)); start.IsEnabled = true;
@@ -142,7 +147,8 @@ internal sealed class DescriptionWindow : Window
                     .Register(selectedPath!, new DirectoryInfo(selectedPath!).Name);
                 job = store.EnqueueProcessing(source.Id, prepared, metadata.IsChecked == true,
                     binary.IsChecked == true, visual.IsChecked == true, ai.IsChecked == true, requireDiscovery,
-                    embeddings.IsChecked == true, semantic?.Space, ocr.IsChecked == true, ocrProvider?.Profile);
+                    embeddings.IsChecked == true, semantic?.Space, ocr.IsChecked == true, ocrProvider?.Profile,
+                    geography.IsChecked == true, geography.IsChecked == true ? await Task.Run(() => geocoder?.Availability.Identity) : null);
                 status.Text = $"Folder workflow {job} queued. Review progress in Jobs.";
                 start.IsEnabled = false;
             }
@@ -161,14 +167,18 @@ internal sealed class DescriptionWindow : Window
             button.Click += (_, _) => { if (job.HasValue) { store.Control(job.Value, action); status.Text = store.Job(job.Value).State.ToString(); } };
             controls.Children.Add(button);
         }
-        Content = new ScrollViewer { Content = new StackPanel
+        Content = new ScrollViewer
         {
-            Margin = new Thickness(20), Spacing = 12,
-            Children = { sources, choose, folder, register, recursive, discover, metadata, binary, visual, ai, embeddings, ocr, all, clear, force, models, dependencies,
+            Content = new StackPanel
+            {
+                Margin = new Thickness(20),
+                Spacing = 12,
+                Children = { sources, choose, folder, register, recursive, discover, metadata, binary, visual, ai, embeddings, ocr, geography, all, clear, force, models, dependencies,
                 new TextBlock { Text = semantic is null ? "Semantic model unavailable: configure PHOTOARCHIVE_CLIP_MODEL." : "Semantic model available: CLIP ViT-B/32, local CPU." },
                 new TextBlock { Text = ocrAvailability, TextWrapping = Avalonia.Media.TextWrapping.Wrap },
                 estimate, status, controls }
-        }};
+            }
+        };
         var timer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         timer.Tick += (_, _) =>
         {

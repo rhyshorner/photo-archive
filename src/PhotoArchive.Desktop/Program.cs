@@ -26,6 +26,7 @@ internal static class Program
         PhotoArchive.Infrastructure.AiExperiments.OllamaDescriptionProvider? descriptionProvider = null;
         PhotoArchive.Infrastructure.AiExperiments.ClipSemanticProvider? semanticProvider = null;
         Task? worker = null;
+        using var geocoder = new PhotoArchive.Infrastructure.Geography.LocalReverseGeocoder(Environment.GetEnvironmentVariable("PHOTOARCHIVE_GEO_PACK"));
         try
         {
             MainWindowViewModel viewModel;
@@ -58,10 +59,11 @@ internal static class Program
                 var ocrProvider = PhotoArchive.Infrastructure.AiExperiments.TesseractOcrProvider.OpenConfigured(
                     Path.Combine(AppContext.BaseDirectory, "PhotoArchive.Desktop.exe"), out var ocrAvailability);
                 var ocr = new PhotoArchive.Infrastructure.AiExperiments.OcrWorker(catalogue, files, observedFiles, ocrProvider);
-                var scanner = new ScanWorker(catalogue, files, TimeProvider.System, log.Write, extractor, hasher, visual, descriptions, semantic, ocr);
+                var geographicWorker = new PhotoArchive.Infrastructure.Geography.GeographicEnrichmentWorker(catalogue, geocoder);
+                var scanner = new ScanWorker(catalogue, files, TimeProvider.System, log.Write, extractor, hasher, visual, descriptions, semantic, ocr, geographicWorker);
                 viewModel = new MainWindowViewModel(new InventoryService(catalogue, files, TimeProvider.System),
                     workspace, catalogue, !string.IsNullOrWhiteSpace(executable), catalogue, width, catalogue, catalogue, semanticProvider, ocrProvider,
-                    ocrAvailability);
+                    ocrAvailability, geocoder);
                 worker = Task.Run(() => scanner.RunAsync(shutdown.Token));
             }
             catch (Exception exception)

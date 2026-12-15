@@ -4,7 +4,7 @@ namespace PhotoArchive.Infrastructure.Inventory;
 
 public sealed partial class SqliteCatalogue
 {
-    private const int SchemaVersion = 10;
+    private const int SchemaVersion = 11;
 
     private static void Migrate(SqliteConnection connection)
     {
@@ -165,6 +165,28 @@ public sealed partial class SqliteCatalogue
                 PRAGMA user_version=10;
                 """);
             geography.ExecuteNonQuery();
+        }
+        if (current < 11)
+        {
+            using var enrichment = Command(transaction, """
+                DROP INDEX active_source_kind;
+                ALTER TABLE jobs RENAME COLUMN kind TO previous_kind;
+                ALTER TABLE jobs ADD COLUMN kind INTEGER NOT NULL DEFAULT 0 CHECK(kind BETWEEN 0 AND 7);
+                UPDATE jobs SET kind=previous_kind;
+                ALTER TABLE jobs DROP COLUMN previous_kind;
+                CREATE UNIQUE INDEX active_source_kind ON jobs(source_id,kind) WHERE state<4;
+                CREATE TABLE enrichment_jobs(job_id INTEGER PRIMARY KEY REFERENCES jobs(id),configuration TEXT NOT NULL,cursor INTEGER NOT NULL DEFAULT 0);
+                CREATE TABLE enrichment_runs(id INTEGER PRIMARY KEY,job_id INTEGER NOT NULL REFERENCES jobs(id),
+                    occurrence_id TEXT NOT NULL REFERENCES occurrences(id),revision INTEGER NOT NULL,metadata_run INTEGER REFERENCES metadata_runs(id),
+                    projection_version INTEGER NOT NULL,observed TEXT NOT NULL,pack TEXT NOT NULL,implementation TEXT NOT NULL,lookup_key TEXT NOT NULL,
+                    status INTEGER NOT NULL CHECK(status IN(0,1)),result TEXT,created_at INTEGER NOT NULL,country TEXT,region TEXT);
+                CREATE INDEX enrichment_reuse ON enrichment_runs(lookup_key,id DESC);
+                CREATE INDEX enrichment_country ON enrichment_runs(country);
+                CREATE INDEX enrichment_region ON enrichment_runs(region);
+                CREATE TABLE enrichment_current(occurrence_id TEXT PRIMARY KEY REFERENCES occurrences(id),run_id INTEGER NOT NULL REFERENCES enrichment_runs(id));
+                PRAGMA user_version=11;
+                """);
+            enrichment.ExecuteNonQuery();
         }
         transaction.Commit();
     }

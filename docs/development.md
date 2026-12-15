@@ -272,7 +272,7 @@ The owner accepted Phase 4E based on its reported integrated processing, reuse, 
 
 ## Phase 5A geographic data foundation
 
-Phase 5A is implemented and ready for owner acceptance. Phase 4E owner acceptance is recorded above; Phase 5B has not begun. The roadmap now subdivides geography into 5A foundation, 5B offline reverse geocoding, 5C saved locations, 5D contextual inference and 5E geographic/map browsing. Existing people, event, portability and consumer usability requirements remain in place.
+Phase 5A (commit `e3f58e6`) is owner-accepted. The owner reported manually inspecting the functionality and being satisfied; no individual manual test outcomes beyond that report are claimed. The automated checks and measurements below remain separate evidence and were not rerun for closure. Documented limitations remain in effect. The owner subsequently authorised Phase 5B worldwide implementation and its bounded Natural Earth/GeoNames acquisition; see the Phase 5B section below. The roadmap subdivides geography into 5A foundation, 5B offline reverse geocoding, 5C saved locations, 5D contextual inference and 5E geographic/map browsing. Existing people, event, portability and consumer usability requirements remain in place.
 
 The application-owned projection reuses the existing stored ExifTool/companion evidence, including decimal degrees, DMS/degree-minute forms, hemisphere references, signed altitude/sea-level reference, GPS UTC, horizontal accuracy, datum and existing textual locations. It retains origin, evidence IDs, metadata run, image revision and projection version independently of raw observations. Missing, invalid, conflicting, incomplete and stale states are explicit. Zero/zero is valid with a review note. Optional-field conflicts leave that effective field unknown. A coordinate conflict prevents authoritative results. Unspecified and unsupported datums are **not assumed to be WGS84**: their observations remain visible but excluded from spatial searches. No transform between datums is implemented.
 
@@ -318,4 +318,79 @@ $env:PHOTOARCHIVE_EXIFTOOL = (Get-ChildItem .artifacts/exiftool -Filter exiftool
 3. Select bounding-box mode with south **-1**, west **179**, north **1**, east **-179**. Search that crossing area; `two.png` is a known synthetic result. Try source/folder and Include subfolders filters, then geographic status/spatial availability filters in Inventory.
 4. Close and reopen with the same command to inspect persistent evidence. For a separate owner-selected folder, use Process folder, Clear selection, and select discovery plus metadata only. GPS without an explicit recognised datum remains visible but not spatially searchable. No automatic datum assumption or reverse geocoding occurs.
 
-Limitations remain spherical distance accuracy, unsupported/unspecified datums, unqualified unusual GPS encodings, existing storage/native decoder and preview format limits. Freshness follows known inventory/metadata revisions; cached rebuilding cannot discover an unobserved external file or sidecar change. No datasets, maps, external requests, coordinate-derived place names, people/events, photo/sidecar writes or consumer redesign were added. **Recommendation: GO for a separately authorised Phase 5B after Phase 5A owner acceptance and review of an offline dataset/acquisition proposal.** No Phase 5B work has begun.
+Limitations remain spherical distance accuracy, unsupported/unspecified datums, unqualified unusual GPS encodings, existing storage/native decoder and preview format limits. Freshness follows known inventory/metadata revisions; cached rebuilding cannot discover an unobserved external file or sidecar change. No datasets, maps, external requests, coordinate-derived place names, people/events, photo/sidecar writes or consumer redesign were added. The Phase 5A acceptance and automated evidence above remain unchanged by the subsequently authorised Phase 5B work below.
+
+## Phase 5B worldwide offline reverse geocoding
+
+Worldwide implementation is ready for owner acceptance, **pending the owner's manual inspection**. Phase 5A's reported owner acceptance remains distinct from automated evidence. No Australian detail data, datum transformations, maps, saved places, contextual inference or subsequent phases were implemented.
+
+### Acquired data and pack
+
+Approved public downloads total **36,352,335 bytes** (36.35 MB decimal). Natural Earth admin-0/admin-1 are **layer 5.1.1** (the approved layers retained in source release v5.1.2), verified from archive version files; their HTTP Last-Modified values are 2022-05-13 05:36:40Z and 05:36:15Z. GeoNames is a rolling snapshot: acquired **2026-12-15 04:01:14Z**, with actual server Last-Modified values below; this does not establish immutable releases.
+
+| Source | Download bytes | GeoNames Last-Modified (UTC) |
+| --- | ---: | --- |
+| Natural Earth admin-0 countries ZIP | 4,930,492 | — |
+| Natural Earth admin-1 states/provinces ZIP | 14,909,524 | — |
+| GeoNames cities500.zip | 13,957,093 | 2026-12-15 02:47:27 |
+| GeoNames admin1CodesASCII.txt | 151,571 | 2026-12-15 02:47:27 |
+| GeoNames admin2Codes.txt | 2,371,543 | 2026-12-15 02:47:27 |
+| GeoNames countryInfo.txt | 32,112 | 2026-12-15 02:52:57 |
+
+Exact acquisition URLs, source SHA-256 values, byte counts, CRS, versions and licences are retained in ignored `.artifacts/geography/sources/acquisition.json`, alongside source archives and `NOTICES.txt`, and embedded in the pack's SQLite manifest. The acquisition utility contains the six approved URLs: Natural Earth S3 `10m_cultural/ne_10m_admin_0_countries.zip` and `ne_10m_admin_1_states_provinces.zip`; GeoNames `https://download.geonames.org/export/dump/` plus the four filenames above. Import verifies source hashes, sizes, WGS84 CRS and Natural Earth versions. Source acquisition has a 42 MB hard cap to allow approved minor variation; it never accepts photograph inputs.
+
+Natural Earth is public domain ([notice](https://www.naturalearthdata.com/about/terms-of-use/)). GeoNames uses [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): retain GeoNames attribution, licence link and the modification notice (filtered/indexed nearby-place data), including for commercial redistribution. The source readme and notices are retained in the pack. Managed NTS 2.6.0, Esri.Shapefile 1.2.0 and Features 2.2.0 restored and compiled under .NET 10; all three package manifests declare BSD-3-Clause. Retain their notices when distributing binaries. No GIS server/native GIS framework was added.
+
+Pack schema **1**, importer **world-pack-import-v1**, lookup **world-reverse-v1**. Installed SQLite: **69,218,304 bytes**, 258 country features, 4,596 admin-1 features, 237,748 eligible populated places. Pack SHA-256: `7AB80B9BD1646FD32B438A3D923E516EEF9591C2D9598E0788B76FCF1C6DD5C0`; source/import identity: `96170F44D2B9A73844A42E26393315BE961D85D7FAE0C8D74E0845EE573310B0`. Active pointer: `.artifacts/geography/world-pack/active.json`. Source CRS is EPSG:4326; no datum conversion occurs.
+
+The read-only reference database is independent of catalogue schema **11** and uses polygon-part and settlement R*Trees. Import stages bounded, path-checked extraction and streaming records, validates hashes/schema/SQLite/R*Trees, then atomically replaces the active descriptor. Previous immutable files remain available to existing readers; failures retain the old pointer. Retained installed SQLite files are capped at 250 MB; older packs require deliberate management when this budget is reached. There is no automatic download or pack deletion. Independent pack/schema/source identities leave room for separately qualified regional packs without implementing them.
+
+Optional **Enrich geography (offline pack)** runs last in the existing folder workflow; **Offline place names and enrichment** also queues cached-only enrichment directly. Both use explicit source/folder/recursion, reuse or force, the existing lease/cursor queue, pause/resume/cancel and restart recovery. Cached-only work does not discover or reopen photographs. Results preserve input revision, metadata run, exact projection snapshot, pack/implementation, feature IDs, methods, coverage, timestamp and distances separately from raw GPS, textual metadata and future human confirmation. Coordinate replacement (even within the same metadata run), revision, datum, source binding, projection or installed pack changes invalidate current results. A pack change during a job stops that request; queue it again against the new pack. Missing/corrupt packs disable enrichment without blocking startup or unrelated workflows.
+
+### Qualification and limitations
+
+R*Tree candidates undergo qualified polygon `Covers`/interior tests; holes, multipolygons, overlaps and shared edges are tested. Shared edges, disputes and incompatible matches remain ambiguous, without choosing one label. Rings crossing the date line are unwrapped; winding rings or invalid topology remain unsupported. Exact pole/clip-boundary points can remain uncertain. The strict shapefile reader rejected source topology; non-repairing reads retain invalid parts and the importer marks them unsupported. **Four real-data polygon parts are unqualified: Egypt admin-0, Antarctica admin-0/admin-1 and Goiás admin-1.** Their conservative candidate bounds return unsupported coverage rather than repaired or invented containment. This is a known coverage limit. Ocean/coastal gaps remain missing. Nearest suggestions can cross an international border and carry the settlement's own hierarchy, not the photograph's asserted location.
+
+At most **three** populated-place points within **50 km** are returned after spherical distance checks, using the existing Phase 5A mean-Earth-radius calculation. cities500 omits many small/remote settlements and is not suburb containment. Names such as The Rocks or Westminster reflect dataset feature granularity. Natural Earth's generalisation/de facto boundaries, source age and GPS uncertainty limit all labels; no legal/survey accuracy is claimed.
+
+Actual-pack qualification passed these public, synthetic test locations:
+
+| Location | Containing country / admin-1 | Closest point suggestion (approximate distance) |
+| --- | --- | --- |
+| Sydney | Australia / New South Wales | The Rocks, 195 m |
+| London | United Kingdom / Westminster | London, 190 m |
+| Paris | France / Paris | Paris 04 Hôtel-de-Ville, 404 m |
+| New York | United States of America / New York | New York City, 163 m |
+| Tokyo | Japan / Tokyo | Eifuku, 941 m |
+| Nairobi | Kenya / Nairobi | Nairobi, 346 m |
+| São Paulo | Brazil / São Paulo | Se, 317 m |
+
+A remote Pacific coordinate returned missing country/region and no settlement; the North Pole returned no country, while Antarctic interior coverage remains explicitly unsupported. These are representative checks, not exhaustive worldwide qualification.
+
+Measured on this laptop (decimal bytes; small workloads): import including validation **16.70 s**, import process working set **81.33 MB**; first pack validation/open **11.07 s**; warm lookup median **4.46 ms**, p95 **8.50 ms** over seven examples plus 200 slightly varied coordinates; 200 direct lookups **0.911 s / 219.4 per second**, process working set **119.64 MB**. A separate 200-occurrence globally distributed synthetic cached-enrichment workload took **3.842 s / 52.1 records per second**, added **319,488 allocated catalogue bytes / 1,597 bytes per occurrence**, and observed **155.09 MB** process working set. Working sets are observations, not isolated peaks; catalogue overhead is allocated-page growth on a fresh sample, including job/index storage, not a long-history forecast. Measurements exclude original-file reads and do not extrapolate to full archives. Reports remain ignored under `.artifacts/geography/` and `world-pack/`.
+
+Release solution build: zero warnings/errors. Five new reverse-geography tests passed across targeted runs, covering real packs, licence/manifest retention, safe activation/replacement, missing/corrupt packs, path/entry bounds, topology/date-line/poles, distances, scope/recursion, force/reuse, same-run coordinate/datum changes, revision/pack invalidation, pause/cancel, expired leases, persistence, classified name search and unchanged synthetic original/companion hashes. Seven affected catalogue/workflow/feedback tests and three architecture tests passed; two real-inference workflow tests were intentionally skipped. No AI qualification, Phase 5A 100k benchmark or historical audit was repeated. Desktop UI Automation on a copy of the existing synthetic native-image catalogue passed installed-pack display, cached enrichment, country-name search, preview selection and both derived inspector sections; missing-pack startup and disabled enrichment also passed. General runtime lookup contains no HTTP client; real-pack tests read installed local SQLite only. No personal archive was accessed, no original/companion was modified, and no portable publication was performed.
+
+### Developer commands and owner acceptance
+
+From the repository root, after the normal locked restore/Release build:
+
+```powershell
+# Explicit acquisition only; use a NEW empty source directory if reacquiring a rolling snapshot.
+dotnet run --project tools/PhotoArchive.GeoData -c Release --no-build -- acquire .artifacts/geography/sources
+# Repeatable local import; existing active data survives an import failure.
+dotnet run --project tools/PhotoArchive.GeoData -c Release --no-build -- import .artifacts/geography/sources .artifacts/geography/world-pack
+$env:PHOTOARCHIVE_GEO_PACK = Join-Path $PWD '.artifacts/geography/world-pack'
+# Existing copied SYNTHETIC catalogue, not the owner's archive:
+& .\src\PhotoArchive.Desktop\bin\Release\net10.0\PhotoArchive.Desktop.exe --workspace (Join-Path $PWD '.artifacts/geography/desktop-catalogue')
+```
+
+The source directory already exists on this laptop: **skip acquisition**, which deliberately refuses to overwrite existing files. No ExifTool, Ollama, OCR or semantic model is needed for cached enrichment. To repeat focused qualification, set the pack environment variable and run `dotnet test tests/PhotoArchive.InventoryTests -c Release --no-build --no-restore --filter FullyQualifiedName~ReverseGeographyTests`; real-pack tests explicitly report when the environment variable is absent.
+
+1. Overview → **Geographic search** → **Offline place names and enrichment**. Wait for background pack validation and inspect version, installed bytes and attribution.
+2. Choose the synthetic source and relative folder **selected**; leave Include subfolders off. **Enrich cached coordinates** completes three direct occurrences: `one.png` has Australia / New South Wales with nearby suggestions Buxton (~3.23 km), Thirlmere (~8.02 km), Bargo (~8.62 km); `two.png` has missing ocean coverage; `embedded.jpg` has ineligible unspecified datum. Review counts and inspector distinctions.
+3. Search **Australia** as Country, **New South Wales** as State/province, and **Buxton** as Nearby settlement. Select `one.png` for preview and inspect derived evidence, methods, feature IDs, pack, observed metadata reference and uncertainty. Search classification must remain explicit. Try source/folder filters and Include subfolders.
+4. Repeat enrichment for reuse, then force for fresh lookups. Close/reopen the same workspace to inspect persistence. Pause/resume/cancel are available in this window and the existing folder workflow/Jobs controls. For combined processing use **Process folder**, Clear selection, explicitly select enrichment and any other desired operations; discovery/metadata are required only if the desired observations are not already cached/current.
+5. In a fresh process unset `PHOTOARCHIVE_GEO_PACK` (or point it to a missing directory): startup and other functions remain available, while enrichment is unavailable. Restore the environment variable for subsequent launches. Broader owner usability/accuracy inspection remains pending; automated evidence does not assert manual acceptance.
+
+**Australian detail follow-up: NO-GO for acquisition/implementation in this turn.** A separately approved/qualified Phase 5B milestone must establish the exact Geoscape release, redistribution/attribution, size, GDA2020-to-WGS84 handling, boundary semantics and targeted Australian accuracy checks. No technical dependency blocks worldwide owner acceptance; the documented geometry and data-granularity limits remain. Phase 5C has not begun.

@@ -20,7 +20,8 @@ internal sealed class SemanticSearchWindow : Window
         public override string ToString() => $"{Match.Score:F3} · {Match.Name}\n{Match.Source} / {Match.Folder}\n{Match.Description}";
     }
 
-    public SemanticSearchWindow(SqliteCatalogue store, ISemanticProvider? provider, Guid? anchor = null)
+    public SemanticSearchWindow(SqliteCatalogue store, ISemanticProvider? provider, Guid? anchor = null,
+        PhotoArchive.Application.Geography.IOfflineReverseGeocoder? geocoder = null)
     {
         Title = "Semantic search";
         Width = 950;
@@ -123,15 +124,20 @@ internal sealed class SemanticSearchWindow : Window
             var record = store.ReadMetadata(hit.Match.Occurrence);
             var row = new InventoryRow(hit.Match.Occurrence, hit.Match.Name, hit.Match.Folder, hit.Match.Source,
                 "", "", "", "", record?.Status ?? MetadataStatus.Pending, "Stored metadata");
-            await new MetadataInspector(row, record, store.ReadDescription(hit.Match.Occurrence), store.ReadOcr(hit.Match.Occurrence),store.ReadGeography(hit.Match.Occurrence)).ShowDialog(this);
+            await new MetadataInspector(row, record, store.ReadDescription(hit.Match.Occurrence), store.ReadOcr(hit.Match.Occurrence), store.ReadGeography(hit.Match.Occurrence),
+                await Task.Run(() => store.ReadEnrichment(hit.Match.Occurrence, geocoder?.Availability.Identity))).ShowDialog(this);
         };
-        Content = new ScrollViewer { Content = new StackPanel
+        Content = new ScrollViewer
         {
-            Margin = new Thickness(20), Spacing = 12,
-            Children = { query, source, folder,
+            Content = new StackPanel
+            {
+                Margin = new Thickness(20),
+                Spacing = 12,
+                Children = { query, source, folder,
                 new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { search, cancel, inspect } },
                 status, results, preview }
-        }};
+            }
+        };
         Closed += (_, _) => { previewSequence++; pending?.Cancel(); bitmap?.Dispose(); };
         if (anchor.HasValue) Opened += async (_, _) => await SearchAsync();
     }

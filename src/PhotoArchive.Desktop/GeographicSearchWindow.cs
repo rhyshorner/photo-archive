@@ -16,9 +16,11 @@ namespace PhotoArchive.Desktop;
 
 internal sealed class GeographicSearchWindow : Window
 {
-    public GeographicSearchWindow(SqliteCatalogue store)
+    public GeographicSearchWindow(SqliteCatalogue store, IOfflineReverseGeocoder? geocoder = null)
     {
         Title = "Geographic search"; Width = 980; Height = 850;
+        var places = new Button { Content = "Offline place names and enrichment" };
+        places.Click += async (_, _) => await new GeographicEnrichmentWindow(store, geocoder).ShowDialog(this);
         TextBox Field(string name, string initial)
         {
             var field = new TextBox { PlaceholderText = name, Text = initial, Width = 140 };
@@ -125,7 +127,8 @@ internal sealed class GeographicSearchWindow : Window
             if (results.SelectedItem is not GeographicMatch hit) return;
             var metadata = store.ReadMetadata(hit.Occurrence);
             var row = new InventoryRow(hit.Occurrence, hit.Name, hit.Path, hit.Source, "", "", "", "", metadata?.Status ?? MetadataStatus.Pending, "Stored metadata");
-            await new MetadataInspector(row, metadata, store.ReadDescription(hit.Occurrence), store.ReadOcr(hit.Occurrence), store.ReadGeography(hit.Occurrence)).ShowDialog(this);
+            await new MetadataInspector(row, metadata, store.ReadDescription(hit.Occurrence), store.ReadOcr(hit.Occurrence), store.ReadGeography(hit.Occurrence),
+                await Task.Run(() => store.ReadEnrichment(hit.Occurrence, geocoder?.Availability.Identity))).ShowDialog(this);
         };
         Content = new ScrollViewer
         {
@@ -133,7 +136,7 @@ internal sealed class GeographicSearchWindow : Window
             {
                 Margin = new Thickness(20),
                 Spacing = 10,
-                Children ={mode,
+                Children ={places,mode,
             new TextBlock {Text="Radius: centre latitude, longitude, kilometres. Box: south, west, north, east (decimal degrees).",TextWrapping=TextWrapping.Wrap},centres,bounds,source,folder,recursive,
             new StackPanel {Orientation=Orientation.Horizontal,Spacing=8,Children={search,next,rebuild,cancel}},coverage,status,results,inspect,preview}
             }

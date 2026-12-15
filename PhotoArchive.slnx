@@ -10,5 +10,6 @@
   </Folder>
   <Folder Name="/tools/">
     <Project Path="tools/PhotoArchive.AiEvaluation/PhotoArchive.AiEvaluation.csproj" />
+    <Project Path="tools/PhotoArchive.GeoData/PhotoArchive.GeoData.csproj" />
   </Folder>
 </Solution>

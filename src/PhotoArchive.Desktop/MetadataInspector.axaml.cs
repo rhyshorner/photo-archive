@@ -8,16 +8,22 @@ namespace PhotoArchive.Desktop;
 internal sealed partial class MetadataInspector : Window
 {
     public MetadataInspector(InventoryRow row, MetadataRecord? record, PhotoArchive.Application.AiExperiments.DescriptionSuggestion? suggestion = null,
-        PhotoArchive.Application.Ocr.OcrRecord? ocr = null, PhotoArchive.Application.Geography.GeographicRecord? geography = null)
+        PhotoArchive.Application.Ocr.OcrRecord? ocr = null, PhotoArchive.Application.Geography.GeographicRecord? geography = null,
+        PhotoArchive.Application.Geography.GeographicEnrichmentRecord? enrichment = null)
     {
         InitializeComponent();
         var view = InspectorView.Build(row, record);
         if (suggestion is not null)
-            view = view with { Sections = [.. view.Sections, new("AI suggested assertions",
+            view = view with
+            {
+                Sections = [.. view.Sections, new("AI suggested assertions",
                 $"{suggestion.Status} · revision {suggestion.Revision} · {(suggestion.Current ? "current" : "stale")}\n" +
                 (suggestion.Suspicious ? "Suspicious output held for review.\n" : "") +
-                suggestion.ValidatedOutput + "\nProvenance\n" + suggestion.Provenance, true)] };
-        view = view with { Sections = [.. view.Sections,
+                suggestion.ValidatedOutput + "\nProvenance\n" + suggestion.Provenance, true)]
+            };
+        view = view with
+        {
+            Sections = [.. view.Sections,
             new("Recognised text (OCR)", ocr is null ? "This image has not been processed with OCR. Use Process folder and select Recognise text (OCR)." :
                 $"{ocr.Result.Status} · revision {ocr.Revision} · {(ocr.Current ? "current" : "stale")}\n" +
                 (ocr.Result.Status == PhotoArchive.Application.Ocr.OcrStatus.NoText ? "No text was recognised." : ocr.Result.Text) +
@@ -25,9 +31,12 @@ internal sealed partial class MetadataInspector : Window
                 "\nSelect text and press Ctrl+C to copy.", true),
             new("OCR technical provenance", ocr is null ? "No OCR provenance." :
                 JsonSerializer.Serialize(new { ocr.Profile, ocr.InputIdentity, ocr.Result.Regions },
-                    new JsonSerializerOptions { WriteIndented = true }) + "\nRecognition scores are provider scores, not calibrated probabilities.")] };
+                    new JsonSerializerOptions { WriteIndented = true }) + "\nRecognition scores are provider scores, not calibrated probabilities.")]
+        };
         var geo = geography?.Projection;
-        view = view with { Sections = [..view.Sections,new("Observed geographic evidence", geo is null
+        view = view with
+        {
+            Sections = [..view.Sections,new("Observed geographic evidence", geo is null
             ? "No geographic projection. Extract metadata or use Rebuild cached geography in Geographic search."
             : $"{geo.State} · {(geography!.Current?"current":"stale")} · image revision {geography.Revision} · metadata run {geography.MetadataRun} · projection v{geo.Version}\n" +
                 $"Latitude: {geo.Latitude?.ToString("F7",System.Globalization.CultureInfo.InvariantCulture)??"unknown"}\nLongitude: {geo.Longitude?.ToString("F7",System.Globalization.CultureInfo.InvariantCulture)??"unknown"}\n"+
@@ -36,7 +45,19 @@ internal sealed partial class MetadataInspector : Window
                 $"Datum: {geo.Datum??"unspecified"} ({geo.DatumState}); spatially searchable: {geo.Searchable}\n"+
                 $"Conflicts: {string.Join(", ",geo.Conflicts)}\nIssues: {string.Join(", ",geo.Issues)}",true),
             new("Geographic provenance and existing place text",geo is null?"No geographic evidence.":
-                JsonSerializer.Serialize(new {geo.Kind,geo.Observations,geo.Locations},new JsonSerializerOptions {WriteIndented=true}))] };
+                JsonSerializer.Serialize(new {geo.Kind,geo.Observations,geo.Locations},new JsonSerializerOptions {WriteIndented=true}))]
+        };
+        view = view with
+        {
+            Sections = [..view.Sections, new("Derived geography and nearby suggestions", enrichment is null ?
+            "No enrichment. Use Process folder or Offline place names and enrichment with an installed pack." :
+            $"{enrichment.Status} · {(enrichment.Current ? "current" : "stale / installed pack unavailable")} · revision {enrichment.Revision} · metadata run {enrichment.MetadataRun}\n" +
+            (enrichment.Result is not { } result ? "No eligible resolved WGS84 coordinates." :
+            $"Country: {result.Country ?? "unknown"} ({result.CountryCoverage})\nState/province: {result.AdministrativeRegion ?? "unknown"} ({result.RegionCoverage})\n" +
+            "Nearby suggestions (not containing city/suburb):\n" + string.Join("\n", result.Settlements.Select(p => $"{p.Name}: {p.DistanceMetres:F0} m; {p.AdministrativeRegion}, {p.CountryName}"))) +
+            "\nMachine-derived evidence; no human confirmation. Generalised de facto boundaries; GPS uncertainty can cross borders.", true),
+            new("Reverse geocoding technical provenance", enrichment is null ? "No derived provenance." : JsonSerializer.Serialize(enrichment, new JsonSerializerOptions { WriteIndented = true }))]
+        };
         DataContext = view;
     }
 

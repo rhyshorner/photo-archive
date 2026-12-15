@@ -10,7 +10,7 @@ namespace PhotoArchive.Desktop;
 
 internal sealed class OcrSearchWindow : Window
 {
-    public OcrSearchWindow(SqliteCatalogue store)
+    public OcrSearchWindow(SqliteCatalogue store, PhotoArchive.Application.Geography.IOfflineReverseGeocoder? geocoder = null)
     {
         Title = "OCR text search";
         Width = 850;
@@ -23,8 +23,12 @@ internal sealed class OcrSearchWindow : Window
         var inspect = new Button { Content = "Inspect selected result", IsEnabled = false };
         var results = new ListBox { MinHeight = 200, MaxHeight = 350 };
         results.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<OcrMatch>((match, _) =>
-            new TextBlock { Text = match is null ? "" : $"{match.Name} · {match.Source} / {match.Path}\n{match.Text}",
-                TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4) });
+            new TextBlock
+            {
+                Text = match is null ? "" : $"{match.Name} · {match.Source} / {match.Path}\n{match.Text}",
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(4)
+            });
         var status = new TextBlock { Text = "Literal OCR text matches. Recognised text is unverified evidence.", TextWrapping = TextWrapping.Wrap };
         Avalonia.Automation.AutomationProperties.SetName(query, "OCR query");
         Avalonia.Automation.AutomationProperties.SetName(results, "OCR results");
@@ -51,9 +55,14 @@ internal sealed class OcrSearchWindow : Window
             var metadata = store.ReadMetadata(match.Occurrence);
             var row = new InventoryRow(match.Occurrence, match.Name, match.Path, match.Source, "", "", "", "",
                 metadata?.Status ?? MetadataStatus.Pending, "Stored metadata");
-            await new MetadataInspector(row, metadata, store.ReadDescription(match.Occurrence), store.ReadOcr(match.Occurrence),store.ReadGeography(match.Occurrence)).ShowDialog(this);
+            await new MetadataInspector(row, metadata, store.ReadDescription(match.Occurrence), store.ReadOcr(match.Occurrence), store.ReadGeography(match.Occurrence),
+                await Task.Run(() => store.ReadEnrichment(match.Occurrence, geocoder?.Availability.Identity))).ShowDialog(this);
         };
-        Content = new StackPanel { Margin = new Thickness(20), Spacing = 12,
-            Children = { query, source, folder, new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { search, inspect } }, status, results } };
+        Content = new StackPanel
+        {
+            Margin = new Thickness(20),
+            Spacing = 12,
+            Children = { query, source, folder, new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { search, inspect } }, status, results }
+        };
     }
 }

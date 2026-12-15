@@ -64,6 +64,9 @@ public sealed class CatalogueTests
         using var connection = fixture.Connect();
         using var command = connection.CreateCommand();
         command.CommandText = """
+            DROP TABLE enrichment_current;
+            DROP TABLE enrichment_runs;
+            DROP TABLE enrichment_jobs;
             DROP TRIGGER geographic_revision;
             DROP TRIGGER geographic_metadata;
             DROP TABLE geographic_current;
@@ -113,7 +116,7 @@ public sealed class CatalogueTests
         command.ExecuteNonQuery();
         using var reopened = new SqliteCatalogue(fixture.Catalogue, fixture.Clock);
         command.CommandText = "PRAGMA user_version";
-        Assert.Equal(10L, command.ExecuteScalar());
+        Assert.Equal(11L, command.ExecuteScalar());
         Assert.Equal("Persisted", reopened.Source(source.Id).Name);
         command.CommandText = "PRAGMA journal_mode";
         Assert.Equal("wal", command.ExecuteScalar());

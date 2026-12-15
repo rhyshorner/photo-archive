@@ -10,7 +10,8 @@ public sealed class ScanWorker(
     Action<OperationEvent>? diagnostics = null, MetadataWorker? metadata = null, BinaryWorker? binary = null,
     VisualWorker? visual = null, PhotoArchive.Application.AiExperiments.IDescriptionWorker? description = null,
     PhotoArchive.Application.Semantics.ISemanticWorker? semantic = null,
-    PhotoArchive.Application.Ocr.IOcrWorker? ocr = null)
+    PhotoArchive.Application.Ocr.IOcrWorker? ocr = null,
+    PhotoArchive.Application.Geography.IGeographicEnrichmentWorker? geography = null)
 {
     public const int BatchSize = 128;
     public static readonly TimeSpan LeaseDuration = TimeSpan.FromSeconds(30);
@@ -78,6 +79,11 @@ public sealed class ScanWorker(
                 {
                     var hasher = binary ?? throw new ArchiveReadException("BinaryWorkerUnavailable");
                     await hasher.ProcessAsync(lease, stopped.Token).ConfigureAwait(false);
+                }
+                else if (lease.Kind == JobKind.GeographicEnrichment)
+                {
+                    var processor = geography ?? throw new ArchiveReadException("GeographicPackUnavailable");
+                    await processor.ProcessAsync(lease, stopped.Token).ConfigureAwait(false);
                 }
                 else if (lease.Kind == JobKind.Ocr)
                 {

@@ -13,8 +13,10 @@ internal sealed class MainWindowViewModel(InventoryService? service, string work
     PhotoArchive.Application.AiExperiments.IDescriptionCatalogue? descriptions = null,
     PhotoArchive.Application.Semantics.ISemanticProvider? semantic = null,
     PhotoArchive.Application.Ocr.IOcrProvider? ocr = null,
-    string ocrAvailability = "OCR unavailable: configure PHOTOARCHIVE_OCR_DATA and restart.") : INotifyPropertyChanged
+    string ocrAvailability = "OCR unavailable: configure PHOTOARCHIVE_OCR_DATA and restart.",
+    PhotoArchive.Application.Geography.IOfflineReverseGeocoder? geocoder = null) : INotifyPropertyChanged
 {
+    public PhotoArchive.Application.Geography.IOfflineReverseGeocoder? Geocoder => geocoder;
     public PhotoArchive.Application.AiExperiments.IDescriptionCatalogue? Descriptions => descriptions;
     public PhotoArchive.Application.Semantics.ISemanticProvider? Semantic => semantic;
     public PhotoArchive.Application.Ocr.IOcrProvider? Ocr => ocr;
@@ -308,7 +310,7 @@ internal sealed class MainWindowViewModel(InventoryService? service, string work
             new VisualFilter(VisualStatusIndex > 0 ? (VisualStatus)(VisualStatusIndex - 1) : null,
                 VisualRelationshipIndex == 2 ? true : null, VisualRelationshipIndex == 1),
             new PhotoArchive.Application.Geography.GeographicFilter(GeographicStatusIndex > 0
-                ? (PhotoArchive.Application.Geography.GeographicState)(GeographicStatusIndex-1) : null, Flag(GeographicAvailableIndex)));
+                ? (PhotoArchive.Application.Geography.GeographicState)(GeographicStatusIndex - 1) : null, Flag(GeographicAvailableIndex)));
         previous.Clear();
         cursor = null;
         await LoadPage(inventory);
@@ -417,11 +419,16 @@ internal sealed class MainWindowViewModel(InventoryService? service, string work
                 var stages = descriptions?.ProcessingJobs(group.Key) ?? [];
                 if (stages.Count == 0) return group.First();
                 var current = stages.FirstOrDefault(stage => stage.State != JobState.Completed) ?? stages.Last();
-                return stages[0] with { State = current.State, Candidates = stages.Sum(stage => stage.Candidates),
+                return stages[0] with
+                {
+                    State = current.State,
+                    Candidates = stages.Sum(stage => stage.Candidates),
                     Partial = stages.Any(stage => stage.Partial),
-                    Skipped = stages.Sum(stage => stage.Skipped), Errors = stages.Sum(stage => stage.Errors),
+                    Skipped = stages.Sum(stage => stage.Skipped),
+                    Errors = stages.Sum(stage => stage.Errors),
                     EndedAt = stages.All(stage => stage.State == JobState.Completed) ? stages.Last().EndedAt : null,
-                    LastError = current.LastError };
+                    LastError = current.LastError
+                };
             }).ToArray();
         if (!Jobs.SequenceEqual(displayedJobs))
         {
@@ -520,10 +527,14 @@ internal sealed class MainWindowViewModel(InventoryService? service, string work
 
     private string JobLabel(ScanJob item) => descriptions?.ProcessingLabel(item.Id) is { } scope
         ? scope + " / " + item.Kind : item.Kind switch
-    {
-        JobKind.Metadata => "Metadata", JobKind.Binary => "Hashing", JobKind.Visual => "Visual",
-        JobKind.Description => "AI descriptions", JobKind.Semantic => "Semantic embeddings", _ => "Scan"
-    };
+        {
+            JobKind.Metadata => "Metadata",
+            JobKind.Binary => "Hashing",
+            JobKind.Visual => "Visual",
+            JobKind.Description => "AI descriptions",
+            JobKind.Semantic => "Semantic embeddings",
+            _ => "Scan"
+        };
 
     private static string Coverage(BinaryOverview item) =>
         $"{item.Verified:N0} of {item.Eligible:N0} eligible hashed · {item.Unhashed:N0} unhashed · " +
