@@ -478,7 +478,7 @@ To repeat focused Australian tests when changes justify it, set both pack variab
 
 ## Phase 5C named and saved places
 
-The owner authorised implementation and normal commit/push on 17 December 2026. Phase 5C owner acceptance is pending. No manual acceptance of Phase 5B.1/5B.2 is newly asserted. Existing worldwide/Australian data, provenance, qualification and limitations remain unchanged.
+The owner authorised implementation and normal commit/push on 17 December 2026 and accepted Phase 5C closure on 18 December 2026, including the manual acceptance corrections. Phase 5C is accepted and complete within its approved circular-place scope; polygon support remains explicitly deferred. No manual acceptance of Phase 5B.1/5B.2 is newly asserted. Existing worldwide/Australian data, provenance, qualification and limitations remain unchanged.
 
 ### Implemented behaviour
 
@@ -514,4 +514,36 @@ dotnet run --project src/PhotoArchive.Desktop -c Release --no-build -- --workspa
 2. Select the fictional source, relative folder selected and desired recursion. Calculate suggestions for the selected place or all active places; browse the results, inspect spatial and temporal evidence and use pause/resume/cancel in the shared controls. Re-run for reuse, then force recalculation.
 3. Select explicit result rows, confirm or reject, and verify the displayed affected count. Change a definition/validity interval and inspect stale/review behaviour; recalculate and confirm that human decisions remain.
 4. In Inventory select fictional-0.jpg, return to Overview → Saved places and create a place from its eligible GPS; check editable centre/radius. Repeat with fictional-2.jpg (no GPS): GPS-based creation is unavailable but manual association to an existing place works. Inspect the photograph preview and cached metadata.
-5. Close/reopen the same workspace and confirm definitions and decisions persist. Review source/folder/status/category/alias and explicit descendant-place filters. Report manual results separately; **Phase 5C owner acceptance is pending**. **Phase 5D remains NO-GO until separately authorised.**
+5. Close/reopen the same workspace and confirm definitions and decisions persist. Review source/folder/status/category/alias and explicit descendant-place filters. Record any additional manual results separately; **Phase 5C is owner-accepted with the verification limits recorded below**. **Phase 5D remains NO-GO until separately authorised.**
+
+### Phase 5C manual acceptance corrections — 18 December 2026
+
+Owner-reported Inventory inspection failure was reproduced against a backup of the prepared synthetic catalogue. It is an application thread-access defect, not incomplete fixture evidence, failed persistence or metadata deserialisation: the geographic-enrichment background lambda accessed `MainWindow.Model`, whose `DataContext` belongs to the UI thread. Capture catalogue/geocoder services on the UI thread before scheduling the read. All catalogue readers succeeded independently; Inventory inspection now opens for all three fixtures. Failures report the failing stage and exception category, with JSON field or SQLite code when applicable and recovery guidance; raw exception messages/personal payloads are not added to diagnostics.
+
+`fictional-0.jpg` and `fictional-1.jpg` intentionally have cached WGS84 observations **(0, 0)**. Their prefills were correct, not substituted defaults. GPS-based creation continues to re-read current eligible observations; the editor additionally rejects missing/ineligible/non-finite supplied coordinates. Manual creation leaves coordinates blank. Latitude, longitude and radius now have persistent visible labels and units. Desktop verification on a separate catalogue copy changed only `fictional-1.jpg`'s cached synthetic observation to (-33.8731, 151.2062), verified exact prefill and persisted the same nonzero centre with a 100 m radius. The owner's original fixture coordinates were preserved.
+
+`fictional-2.jpg` intentionally has no GPS evidence, but the fixture factory incorrectly retained `Projection.HasGps=true` and inserted `metadata_current.gps=1`. Correct the factory/helper summaries and the owner's existing synthetic record. Before that narrowly scoped repair, SQLite backup captured the current catalogue under `.artifacts/phase5c/manual-acceptance-backup/`; every saved-place table and association/decision row was compared unchanged within the repair transaction. No fixture regeneration, workspace-pointer replacement, place removal or decision reset occurred. Inventory now distinguishes **GPS metadata recorded** from **eligible current WGS84** spatial evidence; recorded coordinates with unknown/unsupported datum can remain spatially unavailable. Missing evidence displays **No GPS observations**.
+
+Verification: Release desktop build in an isolated output directory passed with zero warnings/errors; the owner's existing desktop was left running. Seven focused catalogue/saved-place regressions passed, with the three affected GPS/matching tests repeated after the fixture-helper correction. Native desktop smoke on the catalogue copy opened all three Inventory inspectors, checked genuine zero/nonzero GPS prefills, persisted the nonzero definition, verified no-GPS creation disabled, manual coordinate fields blank, persistent labels visible with populated inputs, and clean shutdown. No historical benchmark, model qualification or Phase 5D work was performed. These are development checks, separate from the subsequent owner acceptance recorded below.
+
+Resume against the **same owner test workspace**, preserving saved places and decisions. Close the previous PhotoArchive instance when ready, then run from the repository root:
+
+```powershell
+$placeWorkspace = (Get-Content -LiteralPath '.artifacts/inventory-tests/phase5c-desktop-workspace.txt' -Raw).Trim()
+& .\.artifacts\phase5c\corrections-bin\PhotoArchive.Desktop.exe --workspace $placeWorkspace
+```
+
+In Inventory, select `fictional-0.jpg` → Inspect metadata; review its actual zero-coordinate observation. Return to Overview → Saved places and create from selected photograph GPS: latitude/longitude are intentionally zero, with visible labels. Inspect `fictional-2.jpg`: Inventory reports no GPS observations and GPS-based creation is disabled, while manual association remains available. Existing matching suggestions for this no-GPS photograph correctly report spatial evidence unavailable. Continue the existing save/edit/association/restart checks using cached observations; do not regenerate the fixture or extract original-file metadata to recreate its intentionally cached GPS. The separate nonzero regression copy is not the owner's acceptance workspace.
+
+
+### Phase 5C owner acceptance and final closure - 18 December 2026
+
+The owner accepts Phase 5C as complete within its approved circular-place scope, including the completed inspector/GPS/label corrections. Reported manual passes cover saved-place creation and editing; scoped matching and existing-result reuse; associated photograph browsing; manual confirmation and rejection; metadata inspector opening following correction; intentional synthetic zero-coordinate evidence; creation from photograph GPS; manual association without GPS; and disabled GPS-based creation for the photograph without GPS.
+
+**Archive/restore, forced recalculation and restart persistence were not independently confirmed during owner manual testing.** The owner accepts closure with these manual limitations. Existing automated coverage of those workflows and earlier Phase 5C qualification remains separate evidence; no manual pass is inferred from it. Closure reused the successful Release build, seven focused regression tests, desktop verification and earlier qualification without rerunning them. Review of the outstanding diff and Git whitespace checks found no unintended changes; no further implementation change required new tests.
+
+The owner's existing synthetic catalogue, saved places and manual decisions remain preserved. Closure did not regenerate the fixture or access photographs. The previous repair backup and corrected Release launch instructions above remain applicable. Polygon definitions/editor, the established spherical-distance/GPS/date uncertainty limits, private catalogue backup/recovery requirements and the consumer usability work remain outstanding scope limitations.
+
+Owner usability findings are carried into Phase 12: excessive simultaneous controls; confusing navigation/workflow; insufficient visual hierarchy; technical terminology exposed to ordinary users; excessive scrolling; fragmented geographic metadata presentation; and poor discoverability of photograph-specific actions. Retain the planned consumer interface redesign, guided onboarding and beginner usability testing. No redesign was implemented for closure.
+
+**Phase 5D readiness:** Phase 5C's prerequisite is complete. Contextual location inference requires separate owner authorisation and has not begun.

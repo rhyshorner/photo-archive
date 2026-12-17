@@ -195,15 +195,34 @@ internal sealed partial class MainWindow : Window
     }
     private async Task ShowInspector(InventoryRow row)
     {
+        var stage = "reading stored metadata";
         try
         {
             var record = await Model.ReadMetadataAsync(row.Id);
-            await new MetadataInspector(row, record, Model.Descriptions?.ReadDescription(row.Id), Model.OcrCatalogue?.ReadOcr(row.Id), Model.Geography?.ReadGeography(row.Id),
-                await Task.Run(() => (Model.Descriptions as PhotoArchive.Infrastructure.Inventory.SqliteCatalogue)?.ReadEnrichment(row.Id, Model.Geocoder?.Availability.Identity))).ShowDialog(this);
+            stage = "reading description evidence";
+            var description = Model.Descriptions?.ReadDescription(row.Id);
+            stage = "reading OCR evidence";
+            var ocr = Model.OcrCatalogue?.ReadOcr(row.Id);
+            stage = "reading geographic evidence";
+            var geography = Model.Geography?.ReadGeography(row.Id);
+            stage = "reading geographic enrichment";
+            // DataContext belongs to the UI thread; capture services before entering the background task.
+            var catalogue = Model.Descriptions as PhotoArchive.Infrastructure.Inventory.SqliteCatalogue;
+            var geocoder = Model.Geocoder;
+            var enrichment = await Task.Run(() => catalogue?.ReadEnrichment(row.Id, geocoder?.Availability.Identity));
+            stage = "building the metadata inspector";
+            var inspector = new MetadataInspector(row, record, description, ocr, geography, enrichment);
+            stage = "opening the metadata inspector";
+            await inspector.ShowDialog(this);
         }
-        catch (Exception)
+        catch (Exception error)
         {
-            Model.SetStatus("Metadata details could not be read from the catalogue.");
+            var detail = error is System.Text.Json.JsonException json ? $"; JSON field {json.Path ?? "unknown"}" :
+                error is Microsoft.Data.Sqlite.SqliteException sqlite ? $"; SQLite code {sqlite.SqliteErrorCode}" : "";
+            var action = error is System.Text.Json.JsonException ? "Stored evidence could not be decoded. Preserve the catalogue and re-extract the affected photograph's metadata, or report this error before changing it." :
+                error is Microsoft.Data.Sqlite.SqliteException ? "Check catalogue access and other running instances, then retry. Report the stage and SQLite code if it persists." :
+                "Report this stage and error category; existing catalogue records have been retained.";
+            Model.SetStatus($"Metadata inspection failed while {stage} ({error.GetType().Name}{detail}). {action}");
         }
     }
     private async void PreviousPage(object? sender, RoutedEventArgs args) => await Model.PageAsync(false);

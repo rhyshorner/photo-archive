@@ -160,7 +160,8 @@ public sealed partial class SqliteCatalogue
                    i.revision, ({AvailabilitySql}), i.last_job, ({MetadataStatusSql}),
                    m.detected_format,m.capture_date,m.width,m.height,m.camera,m.gps,
                    ({BinaryStatusSql}),({KnownBinaryMembers}),({VisualStatusSql}),
-                   ({VisualStatusSql})=1 AND v.perceptual IS NOT NULL,({HasVisualEquivalent})
+                   ({VisualStatusSql})=1 AND v.perceptual IS NOT NULL,({HasVisualEquivalent}),
+                   CASE WHEN ({GeographicCurrentSql}) AND g.searchable=1 THEN 1 ELSE 0 END
             FROM occurrences i JOIN sources s ON s.id=i.source_id
             LEFT JOIN metadata_current m ON m.occurrence_id=i.id
             LEFT JOIN geographic_current g ON g.occurrence_id=i.id
@@ -191,7 +192,7 @@ public sealed partial class SqliteCatalogue
                 Utc(reader.GetInt64(10)), (FileAttributes)reader.GetInt32(11), Time(reader.GetInt64(12)),
                 Time(reader.GetInt64(13)), reader.GetInt64(14), (FileAvailability)reader.GetInt32(15),
                 reader.GetInt64(16), metadataState, projection, (BinaryStatus)reader.GetInt32(24), reader.GetInt64(25),
-                (VisualStatus)reader.GetInt32(26), reader.GetBoolean(27), reader.GetBoolean(28)));
+                (VisualStatus)reader.GetInt32(26), reader.GetBoolean(27), reader.GetBoolean(28), reader.GetBoolean(29)));
         }
 
         return new InventoryPage(items, null);

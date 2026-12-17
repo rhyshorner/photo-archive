@@ -36,8 +36,8 @@ public sealed class SavedPlaceTests(ITestOutputHelper output)
         record = record with { Evidence = latitude.HasValue ? record.Evidence : [], Assertions = dates, Projection = record.Projection with { HasGps = latitude.HasValue } };
         using var c = f.Connect(); using var q = c.CreateCommand(); q.CommandText = """
             INSERT INTO metadata_runs(occurrence_id,revision,provider_key,input_key,record_json) VALUES(@id,1,'synthetic','updated',@json);
-            UPDATE metadata_current SET run_id=last_insert_rowid(),status=1,revision=1 WHERE occurrence_id=@id;
-            """; q.Parameters.AddWithValue("@id", id.ToString("N")); q.Parameters.AddWithValue("@json", JsonSerializer.Serialize(record)); q.ExecuteNonQuery();
+            UPDATE metadata_current SET run_id=last_insert_rowid(),status=1,revision=1,gps=@gps WHERE occurrence_id=@id;
+            """; q.Parameters.AddWithValue("@id", id.ToString("N")); q.Parameters.AddWithValue("@json", JsonSerializer.Serialize(record)); q.Parameters.AddWithValue("@gps", record.Projection.HasGps); q.ExecuteNonQuery();
     }
     private static MetadataAssertion Date(string local, string precision = "day", string? offset = null) => new("date", "capture", null,
         JsonSerializer.SerializeToElement(new { local, precision, offset }), []);
@@ -229,6 +229,36 @@ public sealed class SavedPlaceTests(ITestOutputHelper output)
         Assert.Equal(PlaceSpatialState.Unavailable, Assert.Single(f.Store.SearchPlaces(new(p.Id, Recursive: true)).Items).Evidence!.Spatial);
     }
     [Fact]
+    public async Task Inventory_and_persisted_metadata_distinguish_zero_missing_and_ineligible_GPS()
+    {
+        using var f = new Fixture(); Seed(f, 3);
+        Metadata(f, Occurrence(1), 0, 0);
+        Metadata(f, Occurrence(2), -33.8731, 151.2062);
+        Metadata(f, Occurrence(3), null);
+        await f.Store.RebuildGeographyAsync();
+        var items = f.Store.GetInventory(new InventoryFilter()).Items;
+        Assert.True(items.Single(i => i.Id == Occurrence(1)).SpatiallySearchable);
+        var zero = f.Store.ReadGeography(Occurrence(1))!;
+        Assert.True(zero.Current); Assert.Equal(0, zero.Projection.Latitude); Assert.Equal(0, zero.Projection.Longitude);
+        var nonzero = f.Store.ReadGeography(Occurrence(2))!;
+        Assert.Equal(-33.8731, nonzero.Projection.Latitude); Assert.Equal(151.2062, nonzero.Projection.Longitude);
+        Assert.False(f.Store.ReadMetadata(Occurrence(3))!.Projection.HasGps);
+        Assert.False(items.Single(i => i.Id == Occurrence(3)).Metadata!.HasGps);
+        Assert.False(items.Single(i => i.Id == Occurrence(3)).SpatiallySearchable);
+        var unsupported = f.Store.ReadMetadata(Occurrence(2))!;
+        unsupported = unsupported with { Evidence = unsupported.Evidence.Where(e => e.Tag.Tag != "GPSMapDatum").ToArray() };
+        using (var c = f.Connect()) using (var q = c.CreateCommand())
+        {
+            q.CommandText = "UPDATE metadata_runs SET record_json=@json WHERE id=(SELECT run_id FROM metadata_current WHERE occurrence_id=@id); UPDATE geographic_current SET projection_version=0 WHERE occurrence_id=@id";
+            q.Parameters.AddWithValue("@json", JsonSerializer.Serialize(unsupported)); q.Parameters.AddWithValue("@id", Occurrence(2).ToString("N")); q.ExecuteNonQuery();
+        }
+        await f.Store.RebuildGeographyAsync();
+        var ineligible = f.Store.GetInventory(new InventoryFilter()).Items.Single(i => i.Id == Occurrence(2));
+        Assert.True(ineligible.Metadata!.HasGps); Assert.False(ineligible.SpatiallySearchable);
+        Assert.Equal(GeographicDatum.Unknown, f.Store.ReadGeography(Occurrence(2))!.Projection.DatumState);
+        Assert.Null(f.Store.ReadEnrichment(Occurrence(1), null));
+    }
+    [Fact]
     public async Task Synthetic_desktop_fixture_retains_real_preview_files_and_cached_coordinates()
     {
         using var f = new Fixture(preserve: true);
@@ -242,11 +272,11 @@ public sealed class SavedPlaceTests(ITestOutputHelper output)
         foreach (var item in items)
         {
             var record = GeographicTests.Record(item.Id, 0, 0);
-            if (item.FileName.Contains("2")) record = record with { Evidence = [] };
+            if (item.FileName.Contains("2")) record = record with { Evidence = [], Projection = record.Projection with { HasGps = false } };
             using var c = f.Connect(); using var q = c.CreateCommand(); q.CommandText = """
                 INSERT INTO metadata_runs(occurrence_id,revision,provider_key,input_key,record_json) VALUES(@id,1,'synthetic','synthetic',@json);
-                INSERT INTO metadata_current(occurrence_id,revision,run_id,status,gps) VALUES(@id,1,last_insert_rowid(),1,1);
-                """; q.Parameters.AddWithValue("@id", item.Id.ToString("N")); q.Parameters.AddWithValue("@json", JsonSerializer.Serialize(record)); q.ExecuteNonQuery();
+                INSERT INTO metadata_current(occurrence_id,revision,run_id,status,gps) VALUES(@id,1,last_insert_rowid(),1,@gps);
+                """; q.Parameters.AddWithValue("@id", item.Id.ToString("N")); q.Parameters.AddWithValue("@json", JsonSerializer.Serialize(record)); q.Parameters.AddWithValue("@gps", record.Projection.HasGps); q.ExecuteNonQuery();
         }
         await f.Store.RebuildGeographyAsync(); var p = f.Store.SavePlace(New("Fictional desktop park"));
         await Run(f, source.Id);

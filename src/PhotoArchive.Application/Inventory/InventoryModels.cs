@@ -54,7 +54,8 @@ public sealed record InventoryItem(
     DateTimeOffset FirstSeen, DateTimeOffset LastSeen, long Revision, FileAvailability Availability, long SessionId,
     MetadataStatus MetadataState = MetadataStatus.Pending, MetadataProjection? Metadata = null,
     BinaryStatus FingerprintStatus = BinaryStatus.Unhashed, long KnownBinaryMembers = 0,
-    VisualStatus VisualState = VisualStatus.Pending, bool HasPerceptual = false, bool HasVisualEquivalent = false);
+    VisualStatus VisualState = VisualStatus.Pending, bool HasPerceptual = false, bool HasVisualEquivalent = false,
+    bool SpatiallySearchable = false);
 
 public sealed record InventoryFilter(
     Guid? SourceId = null, string? FileName = null, string? Extension = null, FileAvailability? Availability = null,

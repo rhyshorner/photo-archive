@@ -95,6 +95,7 @@ internal sealed class SavedPlacesWindow : Window
         fromPhoto.Click += async (_, _) =>
         {
             if (photograph is not null && store.ReadGeography(photograph.Id) is { Current: true, Projection.Searchable: true } g) await Edit(null, g.Projection);
+            else { fromPhoto.IsEnabled = false; status.Text = "GPS-based creation requires a current, resolved WGS84 observation. Refresh metadata or enter coordinates explicitly."; }
         };
         archive.Click += async (_, _) =>
         {
@@ -194,6 +195,12 @@ internal sealed class SavedPlaceEditor : Window
 {
     public SavedPlaceEditor(SqliteCatalogue store, SavedPlace? existing, GeographicProjection? gps)
     {
+        if (gps is not null)
+        {
+            if (!gps.Searchable || gps.Latitude is null || gps.Longitude is null)
+                throw new ArgumentException("GPS-based creation requires an eligible coordinate observation.", nameof(gps));
+            GeographicMath.ValidateCoordinate(gps.Latitude.Value, gps.Longitude.Value);
+        }
         Title = existing is null ? "Create saved place" : "Edit saved place"; Width = 640; Height = 850;
         var name = new TextBox { Text = existing?.Name ?? "", PlaceholderText = "Display name" };
         var description = new TextBox { Text = existing?.Description ?? "", PlaceholderText = "Optional description", AcceptsReturn = true, MinHeight = 70 };
@@ -229,7 +236,9 @@ internal sealed class SavedPlaceEditor : Window
         };
         Content = new ScrollViewer { Content = new StackPanel { Margin = new Thickness(20), Spacing = 10, Children = {
             name, description, category, new TextBlock { Text = "Category suggestions: " + string.Join(", ", PlaceMatcher.CategorySuggestions), TextWrapping = TextWrapping.Wrap },
-            aliases, latitude, longitude, radius, start, end, new TextBlock { Text = "Optional organisational parent (not geographic containment)" }, parent,
+            aliases, new TextBlock { Text = "Centre latitude (decimal degrees, -90 to 90)" }, latitude,
+            new TextBlock { Text = "Centre longitude (decimal degrees, -180 to 180)" }, longitude,
+            new TextBlock { Text = "Radius (metres, 1 to 1,000,000)" }, radius, start, end, new TextBlock { Text = "Optional organisational parent (not geographic containment)" }, parent,
             new TextBlock { Text = "Circular places only in Phase 5C. Polygon editing is deferred. Missing GPS accuracy uses a versioned 25 m uncertainty policy; this is not survey-grade positioning.", TextWrapping = TextWrapping.Wrap }, save, status
         } } };
     }

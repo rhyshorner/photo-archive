@@ -86,7 +86,7 @@ internal sealed class MainWindowViewModel(InventoryService? service, string work
     public int GpsIndex { get; set; }
     public IReadOnlyList<string> MetadataStatuses { get; } = ["Any metadata status", .. Enum.GetNames<MetadataStatus>()];
     public IReadOnlyList<string> CaptureOptions { get; } = ["Any capture date", "Capture date available", "No effective capture date"];
-    public IReadOnlyList<string> GpsOptions { get; } = ["Any GPS status", "GPS available", "No effective GPS"];
+    public IReadOnlyList<string> GpsOptions { get; } = ["Any GPS status", "GPS metadata recorded", "No effective GPS"];
     public PhotoArchive.Application.Geography.IGeographicCatalogue? Geography => descriptions as PhotoArchive.Application.Geography.IGeographicCatalogue;
     public string GeographicCoverageLine { get; private set; } = "Geography coverage is loading.";
     public int GeographicStatusIndex { get; set; }
@@ -575,7 +575,8 @@ internal sealed class MainWindowViewModel(InventoryService? service, string work
         var projection = item.Metadata;
         var segments = new[] { $"Metadata: {item.MetadataState}", projection?.Format, projection?.CaptureDate,
             projection?.Width is int width && projection.Height is int height ? $"{width} × {height}" : null,
-            projection?.Camera, projection?.HasGps == true ? "GPS available" : null };
+            projection?.Camera, item.SpatiallySearchable ? "GPS: eligible WGS84 observation" :
+                projection?.HasGps == true ? "GPS recorded; spatial evidence unavailable" : projection is null ? null : "No GPS observations" };
         return string.Join(" · ", segments.Where(value => !string.IsNullOrWhiteSpace(value)));
     }
 
