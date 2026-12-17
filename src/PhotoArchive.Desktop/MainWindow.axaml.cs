@@ -70,6 +70,11 @@ internal sealed partial class MainWindow : Window
         if (Model.Descriptions is PhotoArchive.Infrastructure.Inventory.SqliteCatalogue store)
             await new OcrSearchWindow(store, Model.Geocoder).ShowDialog(this);
     }
+    private async void OpenSavedPlaces(object? sender, RoutedEventArgs args)
+    {
+        if (Model.Descriptions is PhotoArchive.Infrastructure.Inventory.SqliteCatalogue store)
+            await new SavedPlacesWindow(store, Model.SelectedImage).ShowDialog(this);
+    }
     private async void OpenGeographicSearch(object? sender, RoutedEventArgs args)
     {
         if (Model.Descriptions is PhotoArchive.Infrastructure.Inventory.SqliteCatalogue store)

@@ -35,12 +35,12 @@ public sealed partial class SqliteCatalogue
     public long EnqueueProcessing(Guid sourceId, DescriptionScope scope, bool metadata, bool binary, bool visual, bool ai,
         bool discover = true, bool embeddings = false, PhotoArchive.Application.Semantics.EmbeddingSpace? semanticSpace = null,
         bool ocr = false, PhotoArchive.Application.Ocr.OcrProfile? ocrProfile = null,
-        bool geography = false, string? geographicPackIdentity = null)
+        bool geography = false, string? geographicPackIdentity = null, bool savedPlaces = false)
         => Write(transaction =>
     {
         if (geography && string.IsNullOrWhiteSpace(geographicPackIdentity))
             throw new InventoryPolicyException("Install a valid geographic pack before enrichment.");
-        if (!discover && !metadata && !binary && !visual && !ai && !embeddings && !ocr && !geography)
+        if (!discover && !metadata && !binary && !visual && !ai && !embeddings && !ocr && !geography && !savedPlaces)
             throw new InventoryPolicyException("Select at least one processing operation.");
         if (embeddings && semanticSpace is null)
             throw new InventoryPolicyException("Configure the qualified local semantic model before processing.");
@@ -56,7 +56,7 @@ public sealed partial class SqliteCatalogue
             .Concat(metadata ? [JobKind.Metadata] : []).Concat(binary ? [JobKind.Binary] : [])
             .Concat(visual ? [JobKind.Visual] : []).Concat(ai ? [JobKind.Description] : [])
             .Concat(embeddings ? [JobKind.Semantic] : []).Concat(ocr ? [JobKind.Ocr] : [])
-            .Concat(geography ? [JobKind.GeographicEnrichment] : []))
+            .Concat(geography ? [JobKind.GeographicEnrichment] : []).Concat(savedPlaces ? [JobKind.SavedPlaces] : []))
         {
             using var insert = Command(transaction, """
                 INSERT INTO jobs(source_id,binding,state,created_at,kind,metadata_upper,metadata_force,
@@ -88,6 +88,8 @@ public sealed partial class SqliteCatalogue
                     ("id", id), ("scope", JsonSerializer.Serialize(scope)), ("space", semanticSpace!.Key));
                 semantic.ExecuteNonQuery();
             }
+            if (kind == JobKind.SavedPlaces)
+                AddPlaceJob(transaction, sourceId, scope.Folder, scope.Recursive, scope.Force, null, id);
             if (kind == JobKind.GeographicEnrichment)
             {
                 using var configuration = Command(transaction, "INSERT INTO enrichment_jobs(job_id,configuration) VALUES(@id,@scope)",

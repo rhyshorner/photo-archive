@@ -14,6 +14,7 @@ public static class ProcessingFeedback
 
     public static string Explain(string issue) => issue switch
     {
+        "SavedPlaceInputChanged" => "Cached evidence or place definitions changed during matching. The durable job will retry; review and recalculate stale associations.",
         "OcrProviderUnavailable" or "OcrHostUnavailable" or "OcrNativeRuntimeUnavailable" => "Check the bundled local OCR runtime, configure PHOTOARCHIVE_OCR_DATA with the approved English data and restart PhotoArchive.",
         "OcrHostRejectedInputOrModel" => "The OCR host rejected the prepared input or English data. Check the approved data checksum and image decoding limits.",
         "OcrConfigurationChanged" or "OcrEngineVersionChanged" => "The OCR engine or profile differs from the saved job. Cancel it and start a new workflow with the qualified runtime.",

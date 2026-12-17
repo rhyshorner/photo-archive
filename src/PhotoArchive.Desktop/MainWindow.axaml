@@ -67,6 +67,7 @@
 <Button Content="Semantic search" Click="OpenSemanticSearch" IsEnabled="{Binding Ready}" />
 <Button Content="OCR text search" Click="OpenOcrSearch" IsEnabled="{Binding Ready}" />
 <TextBlock Text="{Binding OcrCoverageLine}" TextWrapping="Wrap" />
+<Button Content="Saved places / selected photograph association" Click="OpenSavedPlaces" IsEnabled="{Binding Ready}" />
 <Button Content="Geographic search" Click="OpenGeographicSearch" IsEnabled="{Binding Ready}" />
 <TextBlock Text="{Binding GeographicCoverageLine}" TextWrapping="Wrap" />
 <TextBlock Classes="heading" Text="Metadata extraction" />

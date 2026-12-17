@@ -73,6 +73,9 @@ public sealed partial class SqliteCatalogue : IInventoryStore, IDisposable
                 isDeterministic: true);
             connection.CreateFunction<double, double, double, double, double>("geographic_distance",
                 PhotoArchive.Application.Geography.GeographicMath.DistanceMetres, isDeterministic: true);
+            connection.CreateFunction<string?, string>("saved_place_snapshot",
+                value => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(value ?? ""))),
+                isDeterministic: true);
             return connection;
         }
         catch

@@ -59,7 +59,8 @@ internal sealed class DescriptionWindow : Window
         var embeddings = new CheckBox { Content = "Generate semantic embeddings", IsChecked = false };
         var ocr = new CheckBox { Content = "Recognise text (OCR)", IsChecked = false };
         var geography = new CheckBox { Content = "Enrich geography (offline pack)", IsChecked = false };
-        var operations = new[] { discover, metadata, binary, visual, ai, embeddings, ocr, geography };
+        var savedPlaces = new CheckBox { Content = "Match saved places (cached GPS; no reference packs)", IsChecked = false };
+        var operations = new[] { discover, metadata, binary, visual, ai, embeddings, ocr, geography, savedPlaces };
         var all = new Button { Content = "Select all" };
         var clear = new Button { Content = "Clear selection" };
         all.Click += (_, _) => { foreach (var operation in operations) operation.IsChecked = true; };
@@ -148,7 +149,7 @@ internal sealed class DescriptionWindow : Window
                 job = store.EnqueueProcessing(source.Id, prepared, metadata.IsChecked == true,
                     binary.IsChecked == true, visual.IsChecked == true, ai.IsChecked == true, requireDiscovery,
                     embeddings.IsChecked == true, semantic?.Space, ocr.IsChecked == true, ocrProvider?.Profile,
-                    geography.IsChecked == true, geography.IsChecked == true ? await Task.Run(() => geocoder?.Availability.Identity) : null);
+                    geography.IsChecked == true, geography.IsChecked == true ? await Task.Run(() => geocoder?.Availability.Identity) : null, savedPlaces.IsChecked == true);
                 status.Text = $"Folder workflow {job} queued. Review progress in Jobs.";
                 start.IsEnabled = false;
             }
@@ -173,7 +174,7 @@ internal sealed class DescriptionWindow : Window
             {
                 Margin = new Thickness(20),
                 Spacing = 12,
-                Children = { sources, choose, folder, register, recursive, discover, metadata, binary, visual, ai, embeddings, ocr, geography, all, clear, force, models, dependencies,
+                Children = { sources, choose, folder, register, recursive, discover, metadata, binary, visual, ai, embeddings, ocr, geography, savedPlaces, all, clear, force, models, dependencies,
                 new TextBlock { Text = semantic is null ? "Semantic model unavailable: configure PHOTOARCHIVE_CLIP_MODEL." : "Semantic model available: CLIP ViT-B/32, local CPU." },
                 new TextBlock { Text = ocrAvailability, TextWrapping = Avalonia.Media.TextWrapping.Wrap },
                 estimate, status, controls }

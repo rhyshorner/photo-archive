@@ -4,7 +4,7 @@ namespace PhotoArchive.Infrastructure.Inventory;
 
 public sealed partial class SqliteCatalogue
 {
-    private const int SchemaVersion = 11;
+    private const int SchemaVersion = 12;
 
     private static void Migrate(SqliteConnection connection)
     {
@@ -187,6 +187,18 @@ public sealed partial class SqliteCatalogue
                 PRAGMA user_version=11;
                 """);
             enrichment.ExecuteNonQuery();
+        }
+        if (current < 12)
+        {
+            using var places = Command(transaction, """
+                DROP INDEX active_source_kind;
+                ALTER TABLE jobs RENAME COLUMN kind TO previous_kind;
+                ALTER TABLE jobs ADD COLUMN kind INTEGER NOT NULL DEFAULT 0 CHECK(kind BETWEEN 0 AND 8);
+                UPDATE jobs SET kind=previous_kind;
+                ALTER TABLE jobs DROP COLUMN previous_kind;
+                CREATE UNIQUE INDEX active_source_kind ON jobs(source_id,kind) WHERE state<4;
+                """ + PlaceTables + "PRAGMA user_version=12;");
+            places.ExecuteNonQuery();
         }
         transaction.Commit();
     }
