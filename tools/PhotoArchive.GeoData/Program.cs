@@ -10,7 +10,7 @@ catch (Exception error) { Console.Error.WriteLine($"Geographic data operation fa
 static async Task<int> RunAsync(string[] args)
 {
     if (args.Length != 2 && args.Length != 3)
-    { Console.WriteLine("From the repository root: acquire <source-directory> | import <source-directory> <pack-directory>"); return 2; }
+    { Console.WriteLine("From the repository root: acquire|acquire-au <source-directory> | import|import-au <source-directory> <pack-directory>"); return 2; }
     var root = Path.GetFullPath(Environment.CurrentDirectory);
     if (!File.Exists(Path.Combine(root, "PhotoArchive.slnx"))) throw new InvalidOperationException("Run from the repository root.");
     string Local(string path)
@@ -21,6 +21,14 @@ static async Task<int> RunAsync(string[] args)
     }
     using var cancellation = new CancellationTokenSource();
     Console.CancelKeyPress += (_, e) => { e.Cancel = true; cancellation.Cancel(); };
+    if (args[0] == "acquire-au" && args.Length == 2)
+    { await AustralianAcquisition.RunAsync(Local(args[1]), cancellation.Token); return 0; }
+    if (args[0] == "import-au" && args.Length == 3)
+    {
+        var started = System.Diagnostics.Stopwatch.StartNew();
+        var imported = AustralianPackBuilder.Build(Local(args[1]), Local(args[2]), cancellation.Token);
+        Console.WriteLine(JsonSerializer.Serialize(new { imported.Pack.Identity, imported.Pack.Bytes, imported.TemporaryBytes, Seconds = started.Elapsed.TotalSeconds, WorkingSetBytes = Environment.WorkingSet, imported.Pack.Metadata.Australia, imported.Pack.Metadata.UnsupportedParts }, new JsonSerializerOptions { WriteIndented = true })); return 0;
+    }
     if (args[0] == "import" && args.Length == 3)
     {
         var started = System.Diagnostics.Stopwatch.StartNew();

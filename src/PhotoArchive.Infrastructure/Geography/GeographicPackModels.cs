@@ -6,9 +6,11 @@ namespace PhotoArchive.Infrastructure.Geography;
 public sealed record GeographicSource(string File, string Dataset, string Layer, string Version, string Url,
     string? LastModified, string Sha256, long Bytes, string Crs, string Licence, string Attribution);
 public sealed record GeographicAcquisition(DateTimeOffset AcquiredAt, IReadOnlyList<GeographicSource> Sources,
-    string NaturalEarthNotice, string GeoNamesNotice);
+    string NaturalEarthNotice, string GeoNamesNotice, string? RegionalNotice = null);
+public sealed record RegionalLayer(string Path, string Release, string Crs, string Sha256, long Bytes);
+public sealed record AustralianPackMetadata(string Release, IReadOnlyList<RegionalLayer> Layers, int Localities, int LocalGovernmentAreas);
 public sealed record GeographicPackMetadata(string Id, int Schema, string Importer, GeographicAcquisition Acquisition,
-    int Countries, int Regions, int Places, int UnsupportedParts);
+    int Countries, int Regions, int Places, int UnsupportedParts, AustralianPackMetadata? Australia = null);
 public sealed record GeographicPackDescriptor(string File, string Sha256, long Bytes, GeographicPackMetadata Metadata)
 {
     public string Identity => Metadata.Id + ":" + Sha256;

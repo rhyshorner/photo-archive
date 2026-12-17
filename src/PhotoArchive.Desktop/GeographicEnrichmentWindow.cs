@@ -28,7 +28,10 @@ internal sealed class GeographicEnrichmentWindow : Window
         var recursive = new CheckBox { Content = "Include subfolders", IsChecked = false };
         var force = new CheckBox { Content = "Force geographic reprocessing", IsChecked = false };
         var start = new Button { Content = "Enrich cached coordinates", IsEnabled = false };
-        var kinds = new ComboBox { ItemsSource = new[] { "Country (polygon containment)", "State/province (polygon containment)", "Nearby settlement suggestion (within 50 km)" }, SelectedIndex = 0 };
+        var kinds = new ComboBox { ItemsSource = new[] { "Country (polygon containment)", "State/province (polygon containment)", "Nearby settlement suggestion (within 50 km)", "Australian suburb/locality (qualified approximate containment)", "Australian local government area (qualified approximate containment)" }, SelectedIndex = 0 };
+        var stateFilter = new TextBox { PlaceholderText = "Optional state/territory name filter (distinguishes identical locality names)" };
+        Avalonia.Automation.AutomationProperties.SetName(stateFilter, "Place state filter");
+        Avalonia.Automation.AutomationProperties.SetName(kinds, "Place classification");
         var text = new TextBox { PlaceholderText = "Geographic name" };
         var search = new Button { Content = "Search place names" }; var next = new Button { Content = "Next page", IsEnabled = false };
         var inspect = new Button { Content = "Inspect selected photograph", IsEnabled = false };
@@ -55,6 +58,7 @@ internal sealed class GeographicEnrichmentWindow : Window
             {
                 var p = await Task.Run(() => geocoder?.Availability);
                 pack.Text = p?.Available == true ? $"Installed: {p.Version}\n{p.Bytes:N0} bytes · pack {p.Identity}\n{p.Attribution}" : "Pack unavailable. Configure PHOTOARCHIVE_GEO_PACK to an installed pack directory. Other operations remain available.";
+                if (p?.Components is { } components) pack.Text = string.Join("\n", components.Select((item, index) => $"{(index == 0 ? "Worldwide" : "Australian")}: {(item.Available ? item.Version : "unavailable / fallback")} ? {item.Bytes:N0} bytes\n{item.Attribution}"));
                 start.IsEnabled = p?.Available == true && source.SelectedIndex > 0;
                 var c = await Task.Run(() => store.EnrichmentCounts(p?.Identity)); coverage.Text = $"Catalogue: {c.Current} current · {c.Ineligible} ineligible · {c.Stale} stale · {c.Pending} pending";
                 if (job.HasValue)
@@ -85,7 +89,7 @@ internal sealed class GeographicEnrichmentWindow : Window
             try
             {
                 if (!following) query = new((GeographicNameKind)kinds.SelectedIndex, text.Text ?? "", source.SelectedIndex > 0 ? registered[source.SelectedIndex - 1].Id : null,
-                    folder.Text?.Trim() ?? "", recursive.IsChecked == true);
+                    folder.Text?.Trim() ?? "", recursive.IsChecked == true, Region: string.IsNullOrWhiteSpace(stateFilter.Text) ? null : stateFilter.Text.Trim());
                 var page = await Task.Run(() => store.SearchGeographicNames(query! with { After = following ? after ?? 0 : 0 }, Identity()));
                 results.ItemsSource = page.Items; after = page.Next;
                 status.Text = $"{page.Items.Count} current matches · {query!.Kind}. Nearby matches indicate suggestions, never city/suburb containment.";
@@ -97,7 +101,7 @@ internal sealed class GeographicEnrichmentWindow : Window
         search.Click += async (_, _) => await Search(false); next.Click += async (_, _) => await Search(true);
         results.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<GeographicNameMatch>((hit, _) => new TextBlock
         {
-            Text = hit is null ? "" : $"{hit.Name} · {hit.Source}/{hit.Path}\nBoundary: {hit.Country ?? "unknown"} / {hit.AdministrativeRegion ?? "unknown"}\nNearby suggestions: {hit.NearbySettlements}",
+            Text = hit is null ? "" : $"{hit.Name} · {hit.Source}/{hit.Path}\nBoundary: {hit.Country ?? "unknown"} / {hit.AdministrativeRegion ?? "unknown"}\nAustralian locality: {hit.Locality ?? "unknown/uncertain"} ? LGA: {hit.LocalGovernmentArea ?? "unknown/uncertain"} ? feature {hit.RegionalFeature ?? "unknown"}\nNearby suggestions: {hit.NearbySettlements}",
             TextWrapping = TextWrapping.Wrap
         });
         results.SelectionChanged += async (_, _) =>
@@ -134,7 +138,7 @@ internal sealed class GeographicEnrichmentWindow : Window
             {
                 Margin = new Thickness(20),
                 Spacing = 10,
-                Children = { pack, coverage, source, folder, recursive, force, controls, kinds, text,
+                Children = { pack, coverage, source, folder, recursive, force, controls, kinds, text, stateFilter,
                 new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { search, next } }, status, results, inspect, preview }
             }
         };

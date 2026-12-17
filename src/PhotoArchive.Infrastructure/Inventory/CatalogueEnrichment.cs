@@ -108,21 +108,25 @@ public sealed partial class SqliteCatalogue
         {
             GeographicNameKind.Country => "filename_contains(r.country,@text)",
             GeographicNameKind.AdministrativeRegion => "filename_contains(r.region,@text)",
-            _ => "EXISTS(SELECT 1 FROM json_each(r.result,'$.Settlements') p WHERE filename_contains(json_extract(p.value,'$.Name'),@text) OR filename_contains(json_extract(p.value,'$.AsciiName'),@text))"
+            GeographicNameKind.Locality => "filename_contains(json_extract(r.result,'$.Locality'),@text)",
+            GeographicNameKind.LocalGovernmentArea => "filename_contains(json_extract(r.result,'$.LocalGovernmentArea'),@text)",
+            _ => "EXISTS(SELECT 1 FROM json_each(r.result,CASE WHEN json_array_length(r.result,'$.Australia.Towns')>0 THEN '$.Australia.Towns' ELSE '$.Settlements' END) p WHERE filename_contains(json_extract(p.value,'$.Name'),@text) OR filename_contains(json_extract(p.value,'$.AsciiName'),@text))"
         };
         using var c = Open(); using var q = Command(c, $"""
             SELECT i.row_id,i.id,i.file_name,i.relative_path,s.name,i.source_id,r.country,r.region,r.result
             {EnrichmentJoins} WHERE ({EnrichmentCurrent}) AND r.status=0 AND {GeographicScopeSql}
+            AND (@region IS NULL OR filename_contains(r.region,@region))
             AND i.row_id>@after AND ({namePredicate}) ORDER BY i.row_id LIMIT @limit
             """, ("pack", pack), ("implementation", ReverseGeographicResult.Implementation), ("text", query.Text.Trim()),
-            ("source", query.Source.HasValue ? Id(query.Source.Value) : null), ("folder", query.Folder), ("recursive", query.Recursive), ("after", query.After), ("limit", query.Size + 1));
+            ("source", query.Source.HasValue ? Id(query.Source.Value) : null), ("folder", query.Folder), ("recursive", query.Recursive), ("after", query.After), ("limit", query.Size + 1), ("region", query.Region));
         var items = new List<GeographicNameMatch>(); using var reader = q.ExecuteReader();
         while (reader.Read())
         {
             var result = JsonSerializer.Deserialize<ReverseGeographicResult>(reader.GetString(8))!;
             items.Add(new(reader.GetInt64(0), Guid.Parse(reader.GetString(1)), reader.GetString(2), reader.GetString(3), reader.GetString(4), Guid.Parse(reader.GetString(5)),
                 reader.IsDBNull(6) ? null : reader.GetString(6), reader.IsDBNull(7) ? null : reader.GetString(7),
-                string.Join("; ", result.Settlements.Select(p => $"{p.Name} ({p.DistanceMetres:F0} m, nearby suggestion)")), query.Kind));
+                string.Join("; ", result.EffectiveSettlements.Select(p => $"{p.Name} ({p.DistanceMetres:F0} m, nearby suggestion)")), query.Kind,
+                result.Locality, result.LocalGovernmentArea, result.Australia?.Locality.Matches.Count == 1 ? result.Australia.Locality.Matches[0].FeatureId : null));
         }
         var more = items.Count > query.Size; if (more) items.RemoveAt(items.Count - 1);
         return new(items, more ? items[^1].Row : null);

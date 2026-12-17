@@ -26,7 +26,9 @@ internal static class Program
         PhotoArchive.Infrastructure.AiExperiments.OllamaDescriptionProvider? descriptionProvider = null;
         PhotoArchive.Infrastructure.AiExperiments.ClipSemanticProvider? semanticProvider = null;
         Task? worker = null;
-        using var geocoder = new PhotoArchive.Infrastructure.Geography.LocalReverseGeocoder(Environment.GetEnvironmentVariable("PHOTOARCHIVE_GEO_PACK"));
+        using var worldwideGeocoder = new PhotoArchive.Infrastructure.Geography.LocalReverseGeocoder(Environment.GetEnvironmentVariable("PHOTOARCHIVE_GEO_PACK"));
+        using var australianGeocoder = new PhotoArchive.Infrastructure.Geography.LocalReverseGeocoder(Environment.GetEnvironmentVariable("PHOTOARCHIVE_AU_GEO_PACK"), australian: true);
+        var geocoder = new PhotoArchive.Infrastructure.Geography.RegionalReverseGeocoder(worldwideGeocoder, australianGeocoder);
         try
         {
             MainWindowViewModel viewModel;

@@ -53,10 +53,21 @@ internal sealed partial class MetadataInspector : Window
             "No enrichment. Use Process folder or Offline place names and enrichment with an installed pack." :
             $"{enrichment.Status} · {(enrichment.Current ? "current" : "stale / installed pack unavailable")} · revision {enrichment.Revision} · metadata run {enrichment.MetadataRun}\n" +
             (enrichment.Result is not { } result ? "No eligible resolved WGS84 coordinates." :
-            $"Country: {result.Country ?? "unknown"} ({result.CountryCoverage})\nState/province: {result.AdministrativeRegion ?? "unknown"} ({result.RegionCoverage})\n" +
-            "Nearby suggestions (not containing city/suburb):\n" + string.Join("\n", result.Settlements.Select(p => $"{p.Name}: {p.DistanceMetres:F0} m; {p.AdministrativeRegion}, {p.CountryName}"))) +
+            $"Worldwide country: {result.Country ?? "unknown"} ({result.CountryCoverage})\nWorldwide state/province: {(result.RegionCoverage == PhotoArchive.Application.Geography.BoundaryCoverage.Covered ? result.Regions.Single().Name : "unknown")} ({result.RegionCoverage})\nEffective state/province: {result.AdministrativeRegion ?? "unknown"}\n" +
+            "Worldwide nearby suggestions (not containing city/suburb):\n" + string.Join("\n", result.Settlements.Select(p => $"{p.Name}: {p.DistanceMetres:F0} m; {p.AdministrativeRegion}, {p.CountryName}"))) +
             "\nMachine-derived evidence; no human confirmation. Generalised de facto boundaries; GPS uncertainty can cross borders.", true),
             new("Reverse geocoding technical provenance", enrichment is null ? "No derived provenance." : JsonSerializer.Serialize(enrichment, new JsonSerializerOptions { WriteIndented = true }))]
+        };
+        var australian = enrichment?.Result?.Australia;
+        view = view with
+        {
+            Sections = [.. view.Sections, new("Australian detailed geographic evidence", australian is null ?
+            "No Australian regional result. Worldwide evidence remains separate; install PHOTOARCHIVE_AU_GEO_PACK and enrich cached coordinates for detail." :
+            $"Geoscape {australian.Release} · pack {australian.PackIdentity}\nState/territory: {australian.State.Name ?? "unknown/uncertain"} ({australian.State.Coverage})\n" +
+            $"Dataset locality: {australian.Locality.Name ?? "unknown/uncertain"} ({australian.Locality.Coverage})\nDistrict: {australian.District?.Name ?? "unknown/uncertain"}\nLGA layer: {australian.LocalGovernmentArea.Name ?? "unknown/uncertain"} ({australian.LocalGovernmentArea.Coverage}); {string.Join(", ", australian.LocalGovernmentArea.Matches.Select(m => m.Classification))}\n" +
+            "Nearby town points (not containing localities):\n" + string.Join("\n", australian.Towns.Select(t => $"{t.Name}, {t.AdministrativeRegion}: {t.DistanceMetres:F0} m; {t.Classification}")) +
+            $"\nApproximate transformation: {australian.Transformation.Method}; {australian.Transformation.SourceCrs} → {australian.Transformation.TargetCrs}\n" +
+            $"Boundary uncertainty guard: {australian.Transformation.BoundaryGuardMetres:F0} m. {australian.Transformation.Assumptions}\n" + string.Join("; ", australian.Issues), true)]
         };
         DataContext = view;
     }
