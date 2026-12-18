@@ -16,14 +16,15 @@ internal sealed partial class MetadataInspector
     {
         if (inference is null) return;
         TemporalReview.IsVisible = true;
-        TemporalSummary.Text = $"Temporal location: {inference.Result.Outcome} / {inference.Result.Strength} · {(inference.Current ? "current" : "stale; recalculate")}\n" +
+        TemporalSummary.Text = $"Location suggestion: {inference.Result.Outcome} / {inference.Result.Strength} · {(inference.Current ? "current" : "stale; recalculate")}\n" +
             $"{inference.Result.ProposedLocation ?? "No location proposed"}\nManual decision: {inference.Decision}{(inference.Decision != PlaceDecision.None && !inference.DecisionCurrent ? " (previous evidence; review required)" : "")}\n" +
             "Observed GPS remains separate. No target coordinates were assigned.\n" + string.Join("; ", inference.Result.Reasons);
         var evidence = JsonSerializer.Serialize(inference, new JsonSerializerOptions { WriteIndented = true });
-        if (DataContext is InspectorView view) DataContext = view with { Sections = [.. view.Sections, new("Temporal location provenance", evidence)] };
+        if (DataContext is InspectorView view) DataContext = view with { Sections = [.. view.Sections, new("Location inference provenance", evidence)] };
         TemporalReferences.ItemsSource = inference.Result.References;
         TemporalReferences.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<TemporalLocationReference>((reference, _) => new TextBlock
-        { Text = reference is null ? "" : $"{reference.Name} · {reference.Path} · {reference.SecondsFromTarget:+0;-0;0} seconds · revision {reference.Revision} · GPS accuracy {reference.AccuracyMetres:F0} m", TextWrapping = Avalonia.Media.TextWrapping.Wrap });
+        { Text = reference is null ? "" : $"{reference.Name} · {reference.Path} · {(reference.SecondsFromTarget is double seconds ? $"{seconds:+0;-0;0} seconds" : "Capture clocks not comparable")} · revision {reference.Revision} · GPS accuracy {reference.AccuracyMetres:F0} m" +
+            (reference.Correspondence is { } match ? $"\nExact pixels: {match.ExactPixels}; perceptual distance: {match.PerceptualDistance?.ToString() ?? "unavailable"}; compatible semantic cosine: {match.SemanticCosine?.ToString("F3") ?? "unavailable"}; untrusted place-name mentions: {string.Join(", ", match.TextAnchors)}" : ""), TextWrapping = Avalonia.Media.TextWrapping.Wrap });
         Avalonia.Media.Imaging.Bitmap? bitmap = null; var sequence = 0;
         TemporalReferences.SelectionChanged += async (_, _) =>
         {

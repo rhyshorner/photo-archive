@@ -17,13 +17,13 @@ public sealed partial class SqliteCatalogue
     private const string TemporalCurrentSql = """
         r.generation=s.temporal_generation AND r.policy=ts.policy AND i.revision=json_extract(r.record_json,'$.Revision')
         AND i.binding=s.binding AND i.last_job>=s.authoritative_job AND (r.used_pack=0 OR r.pack IS @pack)
-        AND json_extract(r.record_json,'$.Algorithm')='temporal-observed-location-v1'
+        AND json_extract(r.record_json,'$.Algorithm')='contextual-observed-location-v2'
         """;
     private static string TemporalHash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
     private long TemporalGeneration(Guid source)
     { using var c = Open(); using var q = Command(c, "SELECT temporal_generation FROM sources WHERE id=@source", ("source", Id(source))); return (long)q.ExecuteScalar()!; }
 
-    private sealed record TemporalJob(TemporalLocationPolicy Policy, string? Pack, long Generation, long IndexCursor,
+    private sealed record TemporalJob(long Id, TemporalLocationPolicy Policy, string? Pack, long Generation, long IndexCursor,
         long Cursor, long Upper, bool Ready, string Folder, bool Recursive, bool Force);
     private TemporalJob ReadTemporalJob(ScanLease lease)
     {
@@ -31,13 +31,13 @@ public sealed partial class SqliteCatalogue
             SELECT t.configuration,t.pack,t.generation,t.index_cursor,t.cursor,t.upper_row,t.ready,p.folder,p.recursive,j.metadata_force
             FROM temporal_jobs t JOIN processing_scope p ON p.job_id=t.job_id JOIN jobs j ON j.id=t.job_id WHERE t.job_id=@id
             """, ("id", lease.JobId)); using var r = q.ExecuteReader(); if (!r.Read()) throw new ArchiveReadException("TemporalConfigurationMissing");
-        return new(JsonSerializer.Deserialize<TemporalLocationPolicy>(r.GetString(0))!, Text(r, 1), r.GetInt64(2), r.GetInt64(3), r.GetInt64(4), r.GetInt64(5), r.GetBoolean(6), r.GetString(7), r.GetBoolean(8), r.GetBoolean(9));
+        return new(lease.JobId, JsonSerializer.Deserialize<TemporalLocationPolicy>(r.GetString(0))!, Text(r, 1), r.GetInt64(2), r.GetInt64(3), r.GetInt64(4), r.GetInt64(5), r.GetBoolean(6), r.GetString(7), r.GetBoolean(8), r.GetBoolean(9));
     }
     private IReadOnlyList<TemporalLocationInput> TemporalInputBatch(ScanLease lease, TemporalJob job, CancellationToken cancellation)
     {
         using var c = Open(); using var q = Command(c, $"""
             SELECT i.row_id,i.id,i.revision,i.file_name,i.relative_path,m.run_id,mr.record_json,
-                i.binding=s.binding AND i.last_job>=s.authoritative_job AND m.revision=i.revision AND m.status IN(1,2)
+                i.binding=s.binding AND i.last_job>=s.authoritative_job AND (m.run_id IS NULL OR m.revision=i.revision AND m.status IN(1,2))
             FROM occurrences i JOIN sources s ON s.id=i.source_id LEFT JOIN metadata_current m ON m.occurrence_id=i.id
             LEFT JOIN metadata_runs mr ON mr.id=m.run_id WHERE {GeographicScopeSql} AND i.row_id>@after AND i.row_id<=@upper ORDER BY i.row_id LIMIT 64
             """, ("source", Id(lease.Source.Id)), ("folder", job.Folder), ("recursive", job.Recursive), ("after", job.IndexCursor), ("upper", job.Upper));
@@ -61,9 +61,10 @@ public sealed partial class SqliteCatalogue
             }
             if (places.Count > 32) places.Clear();
             var enrichment = ReadEnrichment(row.Id, job.Pack); if (enrichment?.Current != true) enrichment = null;
-            var snapshot = TemporalHash(JsonSerializer.Serialize(new { row.Revision, row.Run, row.Metadata, Geography = geography, Places = places, Enrichment = enrichment }));
+            var context = ReadLocationContext(row.Id);
+            var snapshot = TemporalHash(JsonSerializer.Serialize(new { row.Revision, row.Run, row.Metadata, Geography = geography, Places = places, Enrichment = enrichment, Context = context }));
             inputs.Add(new(row.Row, row.Id, row.Revision, row.Run, row.Name, row.Path, capture, projection,
-                row.Current && (geography is null || geography.Current), places, enrichment, snapshot, lease.Source.Id));
+                row.Current && (geography is null || geography.Current), places, enrichment, snapshot, lease.Source.Id, context));
         }
         return inputs;
     }
@@ -81,6 +82,7 @@ public sealed partial class SqliteCatalogue
                 if (!WithLease(lease, (t, _) =>
                 {
                     using var reset = Command(t, """
+                        DELETE FROM contextual_keys WHERE job_id=@job;
                         UPDATE temporal_jobs SET generation=@generation,index_cursor=0,cursor=0,ready=0,
                             upper_row=(SELECT COALESCE(MAX(row_id),0) FROM occurrences WHERE source_id=@source) WHERE job_id=@job;
                         UPDATE jobs SET candidates=0,skipped=0,visual_unsupported=0 WHERE id=@job;
@@ -96,6 +98,7 @@ public sealed partial class SqliteCatalogue
                     VerifyTemporalGeneration(t, lease, job);
                     foreach (var input in inputs)
                     {
+                        SaveContextKeys(t, input, job.Id, generation, job.Policy);
                         using var save = Command(t, """
                             INSERT INTO temporal_inputs VALUES(@id,@row,@source,@generation,@clock,@captured,@reference,@path,@json)
                             ON CONFLICT(occurrence_id) DO UPDATE SET occurrence_row=excluded.occurrence_row,generation=excluded.generation,
@@ -122,7 +125,11 @@ public sealed partial class SqliteCatalogue
                 Finish(lease, false, null); return;
             }
             var references = TemporalLocationInference.TargetEligible(target) && target.Capture.UtcTicks.HasValue ? TemporalReferences(lease.Source.Id, job, target) : [];
-            var result = TemporalLocationInference.Infer(target, references, job.Policy);
+            var contextReferences = TemporalLocationInference.TargetEligible(target) ? ContextReferences(lease.Source.Id, job, target) : [];
+            var combined = references.Concat(contextReferences).DistinctBy(r => r.Occurrence).ToArray();
+            var result = references.Count > job.Policy.MaximumReferences || contextReferences.Count > job.Policy.MaximumReferences
+                ? new TemporalLocationResult(TemporalLocationOutcome.Insufficient, LocationEvidenceStrength.None, null, null, [], null, ["CandidateLimitExceededNarrowScopeOrWindow"])
+                : ContextualLocationInference.Infer(target, combined, job.Policy);
             var key = TemporalHash(JsonSerializer.Serialize(new { Policy = job.Policy.Key, Target = target.Snapshot, Result = result }));
             bool reused;
             using (var c = Open()) using (var q = Command(c, "SELECT 1 FROM temporal_runs WHERE occurrence_id=@id AND evidence_key=@key LIMIT 1", ("id", Id(target.Occurrence)), ("key", key))) reused = !job.Force && q.ExecuteScalar() is not null;
@@ -187,6 +194,7 @@ public sealed partial class SqliteCatalogue
                 WHERE i.id=@id AND r.evidence_key=@key AND r.generation=s.temporal_generation AND r.policy=ts.policy
                 AND i.revision=json_extract(r.record_json,'$.Revision') AND i.binding=s.binding AND i.last_job>=s.authoritative_job
                 AND json_extract(r.record_json,'$.Result.Outcome')=0
+                AND json_extract(r.record_json,'$.Algorithm')='contextual-observed-location-v2'
                 AND (r.used_pack=0 OR r.pack IS @pack)
                 """, ("id", Id(occurrence)), ("key", evidenceKey), ("pack", pack));
             if (q.ExecuteScalar() is null) throw new InventoryPolicyException("The suggestion changed or is stale. Recalculate and review it before deciding.");

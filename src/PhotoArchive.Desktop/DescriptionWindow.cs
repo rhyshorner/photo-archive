@@ -61,14 +61,14 @@ internal sealed class DescriptionWindow : Window
         var ocr = new CheckBox { Content = "Recognise text (OCR)", IsChecked = false };
         var geography = new CheckBox { Content = "Enrich geography (offline pack)", IsChecked = false };
         var savedPlaces = new CheckBox { Content = "Match saved places (cached GPS; no reference packs)", IsChecked = false };
-        var temporal = new CheckBox { Content = "Suggest locations from nearby capture times (cached evidence)", IsChecked = false };
+        var temporal = new CheckBox { Content = "Suggest locations (cached temporal, visual and context evidence)", IsChecked = false };
         var temporalMinutes = new TextBox { Text = "10" }; var temporalMetres = new TextBox { Text = "250" };
         Avalonia.Automation.AutomationProperties.SetName(temporalMinutes, "Temporal window minutes");
         Avalonia.Automation.AutomationProperties.SetName(temporalMetres, "Temporal agreement metres");
         var temporalSettings = new Expander { Header = "Temporal location thresholds", Content = new StackPanel { Spacing = 6, Children = {
             new TextBlock { Text = "Maximum time from each reference (minutes, up to 60)" }, temporalMinutes,
             new TextBlock { Text = "Maximum geographic spread including GPS accuracy (metres)" }, temporalMetres,
-            new TextBlock { Text = "Only current observed GPS, zoned second-level capture times and the same observed camera serial. References stay within the selected scope.", TextWrapping = Avalonia.Media.TextWrapping.Wrap } } } };
+            new TextBlock { Text = "References need current observed GPS and stay within the selected scope. Reliable shared capture clocks or qualified cached visual/context evidence can support suggestions. Visual similarity and AI/OCR are not verified geography.", TextWrapping = Avalonia.Media.TextWrapping.Wrap } } } };
         var operations = new[] { discover, metadata, binary, visual, ai, embeddings, ocr, geography, savedPlaces, temporal };
         PhotoArchive.Application.Geography.TemporalLocationPolicy TemporalPolicy()
         {

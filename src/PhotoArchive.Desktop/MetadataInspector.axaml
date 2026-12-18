@@ -39,9 +39,10 @@
       </TabItem>
     </TabControl>
     <StackPanel Grid.Row="2" Spacing="6">
+      <ScrollViewer MaxHeight="300" VerticalScrollBarVisibility="Auto">
       <StackPanel x:Name="TemporalReview" IsVisible="False" Spacing="6">
         <SelectableTextBlock x:Name="TemporalSummary" TextWrapping="Wrap" />
-        <ListBox x:Name="TemporalReferences" Height="85" AutomationProperties.Name="Temporal supporting references" />
+        <ListBox x:Name="TemporalReferences" Height="100" AutomationProperties.Name="Location supporting references" />
         <Expander Header="Supporting photograph preview" IsExpanded="False">
           <Image x:Name="TemporalReferencePreview" Height="100" Stretch="Uniform" />
         </Expander>
@@ -51,6 +52,7 @@
           <Button x:Name="RejectTemporalLocation" Content="Reject location suggestion" />
         </WrapPanel>
       </StackPanel>
+      </ScrollViewer>
       <Button Content="Close" HorizontalAlignment="Right" Click="CloseInspector" IsCancel="True" />
     </StackPanel>
   </Grid>

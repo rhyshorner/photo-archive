@@ -4,7 +4,7 @@ namespace PhotoArchive.Infrastructure.Inventory;
 
 public sealed partial class SqliteCatalogue
 {
-    private const int SchemaVersion = 13;
+    private const int SchemaVersion = 14;
 
     private static void Migrate(SqliteConnection connection)
     {
@@ -244,6 +244,42 @@ public sealed partial class SqliteCatalogue
                 CREATE TRIGGER temporal_place_delete AFTER DELETE ON saved_places BEGIN UPDATE sources SET temporal_generation=temporal_generation+1; END;
                 """);
             invalidation.ExecuteNonQuery();
+        }
+        if (current < 14)
+        {
+            using var context = Command(transaction, """
+                CREATE TABLE contextual_keys(job_id INTEGER NOT NULL REFERENCES jobs(id),source_id TEXT NOT NULL REFERENCES sources(id),generation INTEGER NOT NULL,
+                    token TEXT NOT NULL,occurrence_id TEXT NOT NULL REFERENCES occurrences(id),occurrence_row INTEGER NOT NULL,
+                    PRIMARY KEY(job_id,token,occurrence_id)) WITHOUT ROWID;
+                CREATE INDEX contextual_occurrence ON contextual_keys(occurrence_id);
+                UPDATE sources SET temporal_generation=temporal_generation+1;
+                UPDATE temporal_jobs SET generation=-1,index_cursor=0,cursor=0,ready=0;
+                PRAGMA user_version=14;
+                """);
+            context.ExecuteNonQuery();
+            foreach (var table in new[] { "visual_current", "visual_runs", "semantic_current", "semantic_runs", "ocr_current", "ocr_runs", "description_suggestions" })
+                foreach (var operation in new[] { "INSERT", "UPDATE", "DELETE" })
+                {
+                    var row = operation == "DELETE" ? "OLD" : "NEW";
+                    using var trigger = Command(transaction, $"CREATE TRIGGER temporal_context_{table}_{operation} AFTER {operation} ON {table} BEGIN UPDATE sources SET temporal_generation=temporal_generation+1 WHERE id=(SELECT source_id FROM occurrences WHERE id={row}.occurrence_id); END");
+                    trigger.ExecuteNonQuery();
+                }
+            foreach (var operation in new[] { "INSERT", "UPDATE", "DELETE" })
+            {
+                using var trigger = Command(transaction, $"CREATE TRIGGER temporal_context_vectors_{operation} AFTER {operation} ON semantic_inputs BEGIN UPDATE sources SET temporal_generation=temporal_generation+1; END");
+                trigger.ExecuteNonQuery();
+            }
+            // Upgrade queued jobs' policy identities without changing their approved scope or human decisions.
+            using var jobs = Command(transaction, "SELECT t.configuration,j.source_id FROM temporal_jobs t JOIN jobs j ON j.id=t.job_id ORDER BY j.id");
+            var policies = new List<(string Source, string Configuration)>();
+            using (var r = jobs.ExecuteReader()) while (r.Read()) policies.Add((r.GetString(1), r.GetString(0)));
+            foreach (var (source, configuration) in policies)
+            {
+                var policy = System.Text.Json.JsonSerializer.Deserialize<PhotoArchive.Application.Geography.TemporalLocationPolicy>(configuration)!;
+                var oldKey = TemporalHash("temporal-observed-location-v1" + System.Text.Json.JsonSerializer.Serialize(policy));
+                using var update = Command(transaction, "UPDATE temporal_settings SET policy=@new WHERE source_id=@source AND policy=@old", ("new", policy.Key), ("source", source), ("old", oldKey));
+                update.ExecuteNonQuery();
+            }
         }
         transaction.Commit();
     }

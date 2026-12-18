@@ -13,7 +13,7 @@ public enum LocationEvidenceStrength { None, Limited, Supported, Corroborated }
 public sealed record TemporalLocationPolicy(int WindowSeconds = 600, double AgreementMetres = 250,
     double MaximumReferenceAccuracyMetres = 50, int MaximumReferences = 32)
 {
-    public const string Algorithm = "temporal-observed-location-v1";
+    public const string Algorithm = "contextual-observed-location-v2";
     [System.Text.Json.Serialization.JsonIgnore]
     public string Key => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Algorithm + JsonSerializer.Serialize(this))));
     public void Validate()
@@ -27,10 +27,10 @@ public sealed record TemporalCapture(long? UtcTicks, string? Clock, string Reaso
 public sealed record TemporalPlace(Guid Id, string Name, long DefinitionRevision, DateOnly? Start = null, DateOnly? End = null);
 public sealed record TemporalLocationInput(long Row, Guid Occurrence, long Revision, long? MetadataRun,
     string Name, string Path, TemporalCapture Capture, GeographicProjection? Observed, bool Current,
-    IReadOnlyList<TemporalPlace> ConfirmedPlaces, GeographicEnrichmentRecord? Enrichment, string Snapshot, Guid Source = default);
+    IReadOnlyList<TemporalPlace> ConfirmedPlaces, GeographicEnrichmentRecord? Enrichment, string Snapshot, Guid Source = default, CachedLocationContext? Context = null);
 public sealed record TemporalLocationReference(Guid Occurrence, long Revision, long? MetadataRun, string Name,
-    string Path, double SecondsFromTarget, double ObservedLatitude, double ObservedLongitude, double AccuracyMetres,
-    string CaptureEvidence, string Snapshot, IReadOnlyList<TemporalPlace> ConfirmedPlaces, GeographicEnrichmentRecord? Enrichment, Guid Source = default);
+    string Path, double? SecondsFromTarget, double ObservedLatitude, double ObservedLongitude, double AccuracyMetres,
+    string CaptureEvidence, string Snapshot, IReadOnlyList<TemporalPlace> ConfirmedPlaces, GeographicEnrichmentRecord? Enrichment, Guid Source = default, LocationCorrespondence? Correspondence = null);
 public sealed record TemporalLocationResult(TemporalLocationOutcome Outcome, LocationEvidenceStrength Strength,
     string? ProposedLocation, TemporalPlace? Place, IReadOnlyList<TemporalLocationReference> References,
     double? MaximumSeparationMetres, IReadOnlyList<string> Reasons);
@@ -63,10 +63,11 @@ public static class TemporalLocationInference
         if (serials.Length != 1 || string.IsNullOrWhiteSpace(metadata.Projection.Camera) || metadata.Conflicts.Any(c => c.Contains("camera", StringComparison.OrdinalIgnoreCase))) return Unusable("SharedObservedCameraSerialRequired");
         return new(instant.UtcTicks, (metadata.Projection.Camera ?? "unknown-model") + "|" + serials[0], "ZonedSecondPrecisionSameObservedCamera", evidence);
     }
-    public static bool ReferenceEligible(TemporalLocationInput input, TemporalLocationPolicy policy) => input.Current && input.Capture.UtcTicks.HasValue && input.Capture.Clock is not null &&
+    public static bool ReferenceEligible(TemporalLocationInput input, TemporalLocationPolicy policy) => input.Capture.UtcTicks.HasValue && input.Capture.Clock is not null && ObservedReferenceEligible(input, policy);
+    public static bool ObservedReferenceEligible(TemporalLocationInput input, TemporalLocationPolicy policy) => input.Current &&
         input.Observed is { Searchable: true } g && g.Latitude.HasValue && g.Longitude.HasValue && g.Conflicts.Count == 0 && g.Issues.Count == 0 && g.Observations.All(o => o.Issues.Count == 0) &&
         (g.AccuracyMetres ?? PlaceMatcher.DefaultAccuracyMetres) <= policy.MaximumReferenceAccuracyMetres;
-    public static bool TargetEligible(TemporalLocationInput input) => input.Current && input.Observed is { State: GeographicState.Missing };
+    public static bool TargetEligible(TemporalLocationInput input) => input.Current && (input.Observed is null || input.Observed.State == GeographicState.Missing);
     public static TemporalLocationResult Infer(TemporalLocationInput target, IReadOnlyList<TemporalLocationInput> candidates, TemporalLocationPolicy policy)
     {
         policy.Validate();
@@ -96,7 +97,7 @@ public static class TemporalLocationInference
         reasons.Add(strength == LocationEvidenceStrength.Limited ? "SingleReferenceOnly" : strength == LocationEvidenceStrength.Corroborated ? "AgreeingReferencesBeforeAndAfter" : "AgreeingReferencesOnOneSideOrSameInstant");
         var place = commonPlaces.Length == 1 ? commonPlaces[0] : null;
         if (commonPlaces.Length > 1) reasons.Add("MultipleCommonConfirmedPlacesReferenceLocationRetained");
-        var nearest = references.OrderBy(r => Math.Abs(r.SecondsFromTarget)).ThenBy(r => r.Occurrence).First();
+        var nearest = references.OrderBy(r => Math.Abs(r.SecondsFromTarget!.Value)).ThenBy(r => r.Occurrence).First();
         var labels = references.Select(r => r.Enrichment?.Result?.Locality ?? r.Enrichment?.Result?.AdministrativeRegion).Where(s => s is not null).Distinct(StringComparer.Ordinal).ToArray();
         var location = place is not null ? "Reference place (confirmed for supporting photographs): " + place.Name : labels.Length == 1 && references.All(r => r.Enrichment is { Current: true }) ? "Reference geographic area: " + labels[0] : "Observed location group near reference photograph: " + nearest.Name;
         return new(TemporalLocationOutcome.Suggested, strength, location, place, references, references.Length == 1 ? null : separation, reasons);

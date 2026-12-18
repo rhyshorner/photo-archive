@@ -32,7 +32,7 @@ public sealed class TemporalLocationTests(ITestOutputHelper output)
         var target = Input(2, 300, false); var before = Input(1, 240, true); var after = Input(3, 360, true, -33.87315, 151.2062);
         var result = TemporalLocationInference.Infer(target, [after, before], new());
         Assert.Equal(TemporalLocationOutcome.Suggested, result.Outcome); Assert.Equal(LocationEvidenceStrength.Corroborated, result.Strength);
-        Assert.Equal(new[] { -60d, 60d }, result.References.Select(r => r.SecondsFromTarget)); Assert.Contains("NoTargetCoordinateAssigned", string.Join(";", result.Reasons));
+        Assert.Equal(new double?[] { -60d, 60d }, result.References.Select(r => r.SecondsFromTarget)); Assert.Contains("NoTargetCoordinateAssigned", string.Join(";", result.Reasons));
         Assert.Equal(LocationEvidenceStrength.Limited, TemporalLocationInference.Infer(target, [before], new()).Strength);
         Assert.Equal(TemporalLocationOutcome.Conflicting, TemporalLocationInference.Infer(target, [before, Input(4, 360, true, -37.8, 144.9)], new()).Outcome);
         Assert.Equal(TemporalLocationOutcome.Ineligible, TemporalLocationInference.Infer(before, [after], new()).Outcome);
