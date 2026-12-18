@@ -61,9 +61,12 @@ public sealed class CatalogueTests
     {
         using var fixture = new Fixture();
         var source = fixture.Service(new FakeArchive(fixture.Archive)).Register(fixture.Archive, "Persisted");
+        fixture.RemoveTemporalSchemaForLegacyTest();
         using var connection = fixture.Connect();
         using var command = connection.CreateCommand();
         command.CommandText = """
+            DROP TABLE saved_place_jobs;DROP TABLE saved_place_processed;DROP TABLE saved_place_associations;
+            DROP TABLE saved_place_aliases;DROP TABLE saved_place_spatial;DROP TABLE saved_places;DROP TABLE saved_place_generation;
             DROP TABLE enrichment_current;
             DROP TABLE enrichment_runs;
             DROP TABLE enrichment_jobs;
@@ -116,7 +119,7 @@ public sealed class CatalogueTests
         command.ExecuteNonQuery();
         using var reopened = new SqliteCatalogue(fixture.Catalogue, fixture.Clock);
         command.CommandText = "PRAGMA user_version";
-        Assert.Equal(11L, command.ExecuteScalar());
+        Assert.Equal(13L, command.ExecuteScalar());
         Assert.Equal("Persisted", reopened.Source(source.Id).Name);
         command.CommandText = "PRAGMA journal_mode";
         Assert.Equal("wal", command.ExecuteScalar());

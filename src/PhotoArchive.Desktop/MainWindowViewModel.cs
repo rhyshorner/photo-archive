@@ -576,7 +576,7 @@ internal sealed class MainWindowViewModel(InventoryService? service, string work
         var segments = new[] { $"Metadata: {item.MetadataState}", projection?.Format, projection?.CaptureDate,
             projection?.Width is int width && projection.Height is int height ? $"{width} × {height}" : null,
             projection?.Camera, item.SpatiallySearchable ? "GPS: eligible WGS84 observation" :
-                projection?.HasGps == true ? "GPS recorded; spatial evidence unavailable" : projection is null ? null : "No GPS observations" };
+                projection?.HasGps == true ? "GPS recorded; spatial evidence unavailable" : projection is null ? null : "No GPS observations", item.TemporalLocation };
         return string.Join(" · ", segments.Where(value => !string.IsNullOrWhiteSpace(value)));
     }
 

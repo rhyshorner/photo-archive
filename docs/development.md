@@ -547,3 +547,38 @@ The owner's existing synthetic catalogue, saved places and manual decisions rema
 Owner usability findings are carried into Phase 12: excessive simultaneous controls; confusing navigation/workflow; insufficient visual hierarchy; technical terminology exposed to ordinary users; excessive scrolling; fragmented geographic metadata presentation; and poor discoverability of photograph-specific actions. Retain the planned consumer interface redesign, guided onboarding and beginner usability testing. No redesign was implemented for closure.
 
 **Phase 5D readiness:** Phase 5C's prerequisite is complete. Contextual location inference requires separate owner authorisation and has not begun.
+
+## Phase 5D.1 temporal location inference
+
+Owner-authorised implementation on 18 December 2026; implemented, **owner manual acceptance pending**. Phase 5D.2 has not begun. The optional Process folder operation consumes cached evidence only, uses the explicitly selected source/folder and defaults to no subfolders. Startup and browsing never enqueue inference. Existing pause/resume/cancel, expired-lease recovery, reuse and force apply; force preserves independent human decisions and historical runs. The accepted Phase 5C catalogue, places and decisions were not modified.
+
+Defaults: references within 600 seconds either side, maximum pairwise separation including both GPS accuracy envelopes 250 m, reference accuracy at most 50 m (existing missing-accuracy policy uses 25 m), maximum 32 references. Desktop exposes window minutes and agreement metres; the validated application policy also controls accuracy/cap. More than the cap yields insufficient evidence, rather than silently selecting agreeing references. Single reference is Limited; agreeing multiple references are Supported; agreeing references before and after the target are Corroborated. These are evidence categories, not probabilities or proof that the target was stationary.
+
+Capture time must have second/fraction precision and explicit offset, with one unconflicted capture assertion. Target and references must share a projected camera model and one usable embedded observed camera serial. Unknown camera identity, absent offsets, date-only values, conflicting dates and unrelated camera clocks are insufficient; filesystem dates are never substituted. Recorded clocks can still be wrong. This conservative pilot excludes many otherwise plausible photographs, including cameras without serial metadata. Reliable current observed WGS84 references exclude conflicting/flagged GPS, including zero-coordinate review flags. Existing valid/invalid/conflicting/stale GPS is not replaced; only current missing-GPS targets are eligible.
+
+Suggestions identify a compatible saved place confirmed for all supporting photographs (including validity dates), a shared current geographic label where available, or an explicitly qualified observed reference group. They do not assign target coordinates, interpolate movement or assert containing locality. References retain their own observed coordinates, occurrence/revision, metadata and capture provenance. All inference and decisions remain private. Confirm/reject is explicit per photograph and evidence key; it neither changes observed GPS nor creates saved-place associations or recursive references.
+
+Schema 13 adds bounded materialised capture indexes, separate derived history/current pointers and separate decisions. Source-generation, revision/binding, evidence, algorithm, active policy and optional geographic-pack checks protect freshness. Invalidation is deliberately conservative at source level: an unrelated change in that source can mark a scoped suggestion stale; rerunning the selected scope reuses unchanged evidence. Replacing policy also marks prior policy results stale. Previous decisions remain visible and require review after changed evidence. Inventory is a summary; the inspector and decision write perform full freshness checks. No external libraries, datasets or models were acquired.
+
+### Verification
+
+Release infrastructure and isolated desktop builds passed; desktop reported zero warnings/errors. Six new temporal tests passed: deterministic strength/conflicts, timestamps/camera identity, GPS exclusions, scope isolation, no recursion, reuse/force/staleness, preservation of manual decisions, persistence, migration, cancellation/pause and expired-lease fencing. Eight affected existing tests and three architecture tests passed; two configuration-gated real-inference cases were skipped. Existing unchanged geographic/model qualification was reused. Native desktop smoke on a separate SQLite backup passed optional scoped enqueueing, default recursion off, corroborated suggestion/reasoning/provenance, supporting photograph inspection, explicit confirmation and rejection, persisted rejection and clean shutdown. All six synthetic original SHA-256 values were unchanged; the owner acceptance catalogue remains unprocessed.
+
+A 400-occurrence synthetic cached workload processed in 12.428 seconds (about 32 occurrences/s; seeding excluded). SQLite EXPLAIN reported `SEARCH temporal_inputs USING INDEX temporal_capture_lookup (source_id=? AND generation=? AND clock=? AND captured>? AND captured<?)`. Reference count is capped at 32; comparisons are bounded per target, not archive-wide quadratic matching. This small local measurement is not a large-archive throughput claim. Evidence: `.artifacts/phase5d1/phase5d1-focused.trx` and `.artifacts/inventory-tests/phase5d1-performance.json` (ignored development artifacts).
+
+### Synthetic owner manual acceptance
+
+A separate repository-local synthetic catalogue is prepared; do not regenerate it or extract original-file metadata (its observations are intentionally cached). No personal photographs are involved. From repository root:
+
+```powershell
+$temporalWorkspace = (Get-Content -LiteralPath '.artifacts/inventory-tests/phase5d1-desktop-workspace.txt' -Raw).Trim()
+& .\.artifacts\phase5d1\desktop-bin\PhotoArchive.Desktop.exe --workspace $temporalWorkspace
+```
+
+1. Overview -> Process folder -> Clear selection. Select source **Fictional temporal photographs** and only **Suggest locations from nearby capture times (cached evidence)**. Leave Include subfolders off and defaults unchanged; start processing.
+2. Inventory -> `target-no-gps.jpg` -> Inspect metadata. Expect Suggested / Corroborated and Fictional reference park, with before/after supporting photographs, reasons and temporal provenance. Select a reference to preview it or use Inspect supporting photograph to inspect its observed GPS. Target GPS remains missing.
+3. Confirm the suggestion using the explicit one-photograph review prompt. Close/reopen inspector to verify the private decision, then test rejection and restart persistence. These owner outcomes remain unreported until performed.
+4. `target-no-offset.jpg` and `target-other-camera.jpg` must be insufficient. The two reference photographs retain observed GPS and are ineligible inference targets.
+5. Optionally process with subfolders enabled: the distant nested observed reference makes the target conflicting. Prior decisions remain stored but require review for changed evidence. Restore nonrecursive scope and process again (force is available) to recover the original agreeing suggestion. Repeat unchanged scope to inspect reuse; use shared job controls for pause/cancel.
+
+No ExifTool, model or geographic pack is required for this fixture. The existing Phase 5C workspace pointer is unchanged. Broader timestamp compatibility, cross-camera inference, movement/event context, visual/OCR/semantic inference and the Phase 12 redesign remain outside this milestone.

@@ -50,6 +50,7 @@ internal sealed class DescriptionWindow : Window
         var estimate = new Button { Content = "Check model and estimate" };
         var start = new Button { Content = "Start processing", IsEnabled = false };
         var sources = new ComboBox { ItemsSource = store.Sources().Select(s => s.Name).ToArray(), SelectedIndex = -1 };
+        Avalonia.Automation.AutomationProperties.SetName(sources, "Processing source");
         var register = new CheckBox { Content = "Explicitly register this new folder as a storage source" };
         var discover = new CheckBox { Content = "Discover new and changed images", IsChecked = true };
         var metadata = new CheckBox { Content = "Extract existing metadata", IsChecked = true };
@@ -60,7 +61,20 @@ internal sealed class DescriptionWindow : Window
         var ocr = new CheckBox { Content = "Recognise text (OCR)", IsChecked = false };
         var geography = new CheckBox { Content = "Enrich geography (offline pack)", IsChecked = false };
         var savedPlaces = new CheckBox { Content = "Match saved places (cached GPS; no reference packs)", IsChecked = false };
-        var operations = new[] { discover, metadata, binary, visual, ai, embeddings, ocr, geography, savedPlaces };
+        var temporal = new CheckBox { Content = "Suggest locations from nearby capture times (cached evidence)", IsChecked = false };
+        var temporalMinutes = new TextBox { Text = "10" }; var temporalMetres = new TextBox { Text = "250" };
+        Avalonia.Automation.AutomationProperties.SetName(temporalMinutes, "Temporal window minutes");
+        Avalonia.Automation.AutomationProperties.SetName(temporalMetres, "Temporal agreement metres");
+        var temporalSettings = new Expander { Header = "Temporal location thresholds", Content = new StackPanel { Spacing = 6, Children = {
+            new TextBlock { Text = "Maximum time from each reference (minutes, up to 60)" }, temporalMinutes,
+            new TextBlock { Text = "Maximum geographic spread including GPS accuracy (metres)" }, temporalMetres,
+            new TextBlock { Text = "Only current observed GPS, zoned second-level capture times and the same observed camera serial. References stay within the selected scope.", TextWrapping = Avalonia.Media.TextWrapping.Wrap } } } };
+        var operations = new[] { discover, metadata, binary, visual, ai, embeddings, ocr, geography, savedPlaces, temporal };
+        PhotoArchive.Application.Geography.TemporalLocationPolicy TemporalPolicy()
+        {
+            var policy = new PhotoArchive.Application.Geography.TemporalLocationPolicy(checked((int)(double.Parse(temporalMinutes.Text ?? "", System.Globalization.CultureInfo.InvariantCulture) * 60)),
+                double.Parse(temporalMetres.Text ?? "", System.Globalization.CultureInfo.InvariantCulture)); policy.Validate(); return policy;
+        }
         var all = new Button { Content = "Select all" };
         var clear = new Button { Content = "Clear selection" };
         all.Click += (_, _) => { foreach (var operation in operations) operation.IsChecked = true; };
@@ -149,13 +163,14 @@ internal sealed class DescriptionWindow : Window
                 job = store.EnqueueProcessing(source.Id, prepared, metadata.IsChecked == true,
                     binary.IsChecked == true, visual.IsChecked == true, ai.IsChecked == true, requireDiscovery,
                     embeddings.IsChecked == true, semantic?.Space, ocr.IsChecked == true, ocrProvider?.Profile,
-                    geography.IsChecked == true, geography.IsChecked == true ? await Task.Run(() => geocoder?.Availability.Identity) : null, savedPlaces.IsChecked == true);
+                    geography.IsChecked == true, geography.IsChecked == true || temporal.IsChecked == true ? await Task.Run(() => geocoder?.Availability.Identity) : null, savedPlaces.IsChecked == true,
+                    temporal.IsChecked == true, temporal.IsChecked == true ? TemporalPolicy() : null);
                 status.Text = $"Folder workflow {job} queued. Review progress in Jobs.";
                 start.IsEnabled = false;
             }
-            catch (Exception e) when (e is InventoryPolicyException or ArchiveReadException or Microsoft.Data.Sqlite.SqliteException)
+            catch (Exception e) when (e is InventoryPolicyException or ArchiveReadException or Microsoft.Data.Sqlite.SqliteException or ArgumentException or FormatException or OverflowException)
             {
-                status.Text = "Verify folder access and source binding, and finish or cancel active jobs for this source before retrying.";
+                status.Text = "Verify folder access, source binding and numeric thresholds; finish or cancel active jobs for this source before retrying.";
             }
         };
         var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
@@ -174,7 +189,7 @@ internal sealed class DescriptionWindow : Window
             {
                 Margin = new Thickness(20),
                 Spacing = 12,
-                Children = { sources, choose, folder, register, recursive, discover, metadata, binary, visual, ai, embeddings, ocr, geography, savedPlaces, all, clear, force, models, dependencies,
+                Children = { sources, choose, folder, register, recursive, discover, metadata, binary, visual, ai, embeddings, ocr, geography, savedPlaces, temporal, temporalSettings, all, clear, force, models, dependencies,
                 new TextBlock { Text = semantic is null ? "Semantic model unavailable: configure PHOTOARCHIVE_CLIP_MODEL." : "Semantic model available: CLIP ViT-B/32, local CPU." },
                 new TextBlock { Text = ocrAvailability, TextWrapping = Avalonia.Media.TextWrapping.Wrap },
                 estimate, status, controls }

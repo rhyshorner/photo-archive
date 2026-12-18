@@ -189,6 +189,7 @@ public sealed class SavedPlaceTests(ITestOutputHelper output)
     public async Task Existing_catalogue_migration_is_additive_and_process_folder_uses_new_stage()
     {
         using var f = new Fixture(); var source = Seed(f);
+        f.RemoveTemporalSchemaForLegacyTest();
         using (var c = f.Connect()) using (var q = c.CreateCommand())
         {
             q.CommandText = """

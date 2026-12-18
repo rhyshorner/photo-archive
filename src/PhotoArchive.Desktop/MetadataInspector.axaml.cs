@@ -9,7 +9,9 @@ internal sealed partial class MetadataInspector : Window
 {
     public MetadataInspector(InventoryRow row, MetadataRecord? record, PhotoArchive.Application.AiExperiments.DescriptionSuggestion? suggestion = null,
         PhotoArchive.Application.Ocr.OcrRecord? ocr = null, PhotoArchive.Application.Geography.GeographicRecord? geography = null,
-        PhotoArchive.Application.Geography.GeographicEnrichmentRecord? enrichment = null)
+        PhotoArchive.Application.Geography.GeographicEnrichmentRecord? enrichment = null,
+        PhotoArchive.Application.Geography.TemporalLocationRecord? temporal = null,
+        PhotoArchive.Infrastructure.Inventory.SqliteCatalogue? catalogue = null, Func<string?>? activePack = null)
     {
         InitializeComponent();
         var view = InspectorView.Build(row, record);
@@ -70,6 +72,7 @@ internal sealed partial class MetadataInspector : Window
             $"Boundary uncertainty guard: {australian.Transformation.BoundaryGuardMetres:F0} m. {australian.Transformation.Assumptions}\n" + string.Join("; ", australian.Issues), true)]
         };
         DataContext = view;
+        ConfigureTemporalReview(temporal, catalogue, activePack);
     }
 
     private void CloseInspector(object? sender, RoutedEventArgs args) => Close();

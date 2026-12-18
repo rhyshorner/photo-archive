@@ -5,7 +5,7 @@ using PhotoArchive.Application.VisualIdentity;
 namespace PhotoArchive.Application.Inventory;
 
 public enum SourceAvailability { Available, Offline, Inaccessible, ReviewRequired }
-public enum JobKind { Inventory, Metadata, Binary, Visual, Description, Semantic, Ocr, GeographicEnrichment, SavedPlaces }
+public enum JobKind { Inventory, Metadata, Binary, Visual, Description, Semantic, Ocr, GeographicEnrichment, SavedPlaces, TemporalLocation }
 public enum SourceKind { Fixed, Removable, Network, Other }
 public enum JobState { Queued, Running, Paused, Waiting, Completed, Failed, Cancelled }
 public enum JobAction { Pause, Resume, Cancel }
@@ -55,7 +55,7 @@ public sealed record InventoryItem(
     MetadataStatus MetadataState = MetadataStatus.Pending, MetadataProjection? Metadata = null,
     BinaryStatus FingerprintStatus = BinaryStatus.Unhashed, long KnownBinaryMembers = 0,
     VisualStatus VisualState = VisualStatus.Pending, bool HasPerceptual = false, bool HasVisualEquivalent = false,
-    bool SpatiallySearchable = false);
+    bool SpatiallySearchable = false, string? TemporalLocation = null);
 
 public sealed record InventoryFilter(
     Guid? SourceId = null, string? FileName = null, string? Extension = null, FileAvailability? Availability = null,

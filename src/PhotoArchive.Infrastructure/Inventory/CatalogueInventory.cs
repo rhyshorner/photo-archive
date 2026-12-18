@@ -161,7 +161,14 @@ public sealed partial class SqliteCatalogue
                    m.detected_format,m.capture_date,m.width,m.height,m.camera,m.gps,
                    ({BinaryStatusSql}),({KnownBinaryMembers}),({VisualStatusSql}),
                    ({VisualStatusSql})=1 AND v.perceptual IS NOT NULL,({HasVisualEquivalent}),
-                   CASE WHEN ({GeographicCurrentSql}) AND g.searchable=1 THEN 1 ELSE 0 END
+                   CASE WHEN ({GeographicCurrentSql}) AND g.searchable=1 THEN 1 ELSE 0 END,
+                   CASE WHEN r.id IS NULL OR json_extract(r.record_json,'$.Result.Outcome')=3 THEN NULL
+                        WHEN r.generation<>s.temporal_generation OR r.policy<>ts.policy THEN 'Location inference: stale; recalculate'
+                        WHEN json_extract(r.record_json,'$.Result.Outcome')=1 THEN 'Location inference: insufficient evidence'
+                        WHEN json_extract(r.record_json,'$.Result.Outcome')=2 THEN 'Location inference: conflicting evidence'
+                        WHEN td.evidence_key=r.evidence_key AND td.decision=1 THEN 'Location suggestion: manually confirmed; inspect provenance'
+                        WHEN td.evidence_key=r.evidence_key AND td.decision=2 THEN 'Location suggestion: manually rejected'
+                        ELSE 'Location suggestion: unreviewed; inspect evidence' END
             FROM occurrences i JOIN sources s ON s.id=i.source_id
             LEFT JOIN metadata_current m ON m.occurrence_id=i.id
             LEFT JOIN geographic_current g ON g.occurrence_id=i.id
@@ -169,6 +176,8 @@ public sealed partial class SqliteCatalogue
             LEFT JOIN binary_attempts b ON b.id=p.attempt_id
             LEFT JOIN visual_current c ON c.occurrence_id=i.id
             LEFT JOIN visual_runs v ON v.id=c.run_id
+            LEFT JOIN temporal_current tc ON tc.occurrence_id=i.id LEFT JOIN temporal_runs r ON r.id=tc.run_id
+            LEFT JOIN temporal_settings ts ON ts.source_id=i.source_id LEFT JOIN temporal_decisions td ON td.occurrence_id=i.id
             WHERE {string.Join(" AND ", conditions)} ORDER BY i.row_id LIMIT @limit
             """, parameters.ToArray());
         using var reader = command.ExecuteReader();
@@ -192,7 +201,7 @@ public sealed partial class SqliteCatalogue
                 Utc(reader.GetInt64(10)), (FileAttributes)reader.GetInt32(11), Time(reader.GetInt64(12)),
                 Time(reader.GetInt64(13)), reader.GetInt64(14), (FileAvailability)reader.GetInt32(15),
                 reader.GetInt64(16), metadataState, projection, (BinaryStatus)reader.GetInt32(24), reader.GetInt64(25),
-                (VisualStatus)reader.GetInt32(26), reader.GetBoolean(27), reader.GetBoolean(28), reader.GetBoolean(29)));
+                (VisualStatus)reader.GetInt32(26), reader.GetBoolean(27), reader.GetBoolean(28), reader.GetBoolean(29), Text(reader, 30)));
         }
 
         return new InventoryPage(items, null);

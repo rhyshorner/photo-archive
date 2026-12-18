@@ -4,7 +4,7 @@ namespace PhotoArchive.Infrastructure.Inventory;
 
 public sealed partial class SqliteCatalogue
 {
-    private const int SchemaVersion = 12;
+    private const int SchemaVersion = 13;
 
     private static void Migrate(SqliteConnection connection)
     {
@@ -199,6 +199,51 @@ public sealed partial class SqliteCatalogue
                 CREATE UNIQUE INDEX active_source_kind ON jobs(source_id,kind) WHERE state<4;
                 """ + PlaceTables + "PRAGMA user_version=12;");
             places.ExecuteNonQuery();
+        }
+        if (current < 13)
+        {
+            using var temporal = Command(transaction, """
+                DROP INDEX active_source_kind;
+                ALTER TABLE jobs RENAME COLUMN kind TO previous_kind;
+                ALTER TABLE jobs ADD COLUMN kind INTEGER NOT NULL DEFAULT 0 CHECK(kind BETWEEN 0 AND 9);
+                UPDATE jobs SET kind=previous_kind;
+                ALTER TABLE jobs DROP COLUMN previous_kind;
+                CREATE UNIQUE INDEX active_source_kind ON jobs(source_id,kind) WHERE state<4;
+                ALTER TABLE sources ADD COLUMN temporal_generation INTEGER NOT NULL DEFAULT 0;
+                CREATE TABLE temporal_inputs(occurrence_id TEXT PRIMARY KEY REFERENCES occurrences(id),occurrence_row INTEGER NOT NULL,
+                    source_id TEXT NOT NULL REFERENCES sources(id),generation INTEGER NOT NULL,clock TEXT,captured INTEGER,
+                    reference INTEGER NOT NULL,path TEXT NOT NULL,record_json TEXT NOT NULL);
+                CREATE INDEX temporal_capture_lookup ON temporal_inputs(source_id,generation,clock,captured,occurrence_row) WHERE reference=1;
+                CREATE INDEX temporal_target_lookup ON temporal_inputs(source_id,generation,occurrence_row);
+                CREATE TABLE temporal_jobs(job_id INTEGER PRIMARY KEY REFERENCES jobs(id),configuration TEXT NOT NULL,pack TEXT,
+                    generation INTEGER NOT NULL DEFAULT -1,index_cursor INTEGER NOT NULL DEFAULT 0,cursor INTEGER NOT NULL DEFAULT 0,
+                    upper_row INTEGER NOT NULL DEFAULT 0,ready INTEGER NOT NULL DEFAULT 0);
+                CREATE TABLE temporal_settings(source_id TEXT PRIMARY KEY REFERENCES sources(id),policy TEXT NOT NULL);
+                CREATE TABLE temporal_runs(id INTEGER PRIMARY KEY,job_id INTEGER NOT NULL REFERENCES jobs(id),occurrence_id TEXT NOT NULL REFERENCES occurrences(id),
+                    source_id TEXT NOT NULL REFERENCES sources(id),generation INTEGER NOT NULL,pack TEXT,used_pack INTEGER NOT NULL,
+                    policy TEXT NOT NULL,evidence_key TEXT NOT NULL,record_json TEXT NOT NULL);
+                CREATE INDEX temporal_reuse ON temporal_runs(occurrence_id,evidence_key,id DESC);
+                CREATE TABLE temporal_current(occurrence_id TEXT PRIMARY KEY REFERENCES occurrences(id),run_id INTEGER NOT NULL REFERENCES temporal_runs(id));
+                CREATE TABLE temporal_decisions(occurrence_id TEXT PRIMARY KEY REFERENCES occurrences(id),decision INTEGER NOT NULL CHECK(decision IN(1,2)),
+                    evidence_key TEXT NOT NULL,decided_at INTEGER NOT NULL);
+                PRAGMA user_version=13;
+                """);
+            temporal.ExecuteNonQuery();
+            foreach (var table in new[] { "metadata_current", "metadata_runs", "geographic_current", "enrichment_current", "saved_place_associations" })
+                foreach (var operation in new[] { "INSERT", "UPDATE", "DELETE" })
+                {
+                    var row = operation == "DELETE" ? "OLD" : "NEW";
+                    using var trigger = Command(transaction, $"CREATE TRIGGER temporal_{table}_{operation} AFTER {operation} ON {table} BEGIN UPDATE sources SET temporal_generation=temporal_generation+1 WHERE id=(SELECT source_id FROM occurrences WHERE id={row}.occurrence_id); END");
+                    trigger.ExecuteNonQuery();
+                }
+            using var invalidation = Command(transaction, """
+                CREATE TRIGGER temporal_occurrence_insert AFTER INSERT ON occurrences BEGIN UPDATE sources SET temporal_generation=temporal_generation+1 WHERE id=NEW.source_id; END;
+                CREATE TRIGGER temporal_occurrence_update AFTER UPDATE OF revision,binding,last_job ON occurrences BEGIN UPDATE sources SET temporal_generation=temporal_generation+1 WHERE id=NEW.source_id; END;
+                CREATE TRIGGER temporal_source_update AFTER UPDATE OF binding,authoritative_job ON sources BEGIN UPDATE sources SET temporal_generation=temporal_generation+1 WHERE id=NEW.id; END;
+                CREATE TRIGGER temporal_place_update AFTER UPDATE ON saved_places BEGIN UPDATE sources SET temporal_generation=temporal_generation+1; END;
+                CREATE TRIGGER temporal_place_delete AFTER DELETE ON saved_places BEGIN UPDATE sources SET temporal_generation=temporal_generation+1; END;
+                """);
+            invalidation.ExecuteNonQuery();
         }
         transaction.Commit();
     }

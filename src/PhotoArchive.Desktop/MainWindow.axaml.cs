@@ -210,8 +210,10 @@ internal sealed partial class MainWindow : Window
             var catalogue = Model.Descriptions as PhotoArchive.Infrastructure.Inventory.SqliteCatalogue;
             var geocoder = Model.Geocoder;
             var enrichment = await Task.Run(() => catalogue?.ReadEnrichment(row.Id, geocoder?.Availability.Identity));
+            stage = "reading temporal location suggestions";
+            var temporal = await Task.Run(() => catalogue?.ReadTemporalLocation(row.Id, geocoder?.Availability.Identity));
             stage = "building the metadata inspector";
-            var inspector = new MetadataInspector(row, record, description, ocr, geography, enrichment);
+            var inspector = new MetadataInspector(row, record, description, ocr, geography, enrichment, temporal, catalogue, () => geocoder?.Availability.Identity);
             stage = "opening the metadata inspector";
             await inspector.ShowDialog(this);
         }
