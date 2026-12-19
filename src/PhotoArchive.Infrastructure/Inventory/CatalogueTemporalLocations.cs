@@ -17,7 +17,7 @@ public sealed partial class SqliteCatalogue
     private const string TemporalCurrentSql = """
         r.generation=s.temporal_generation AND r.policy=ts.policy AND i.revision=json_extract(r.record_json,'$.Revision')
         AND i.binding=s.binding AND i.last_job>=s.authoritative_job AND (r.used_pack=0 OR r.pack IS @pack)
-        AND json_extract(r.record_json,'$.Algorithm')='contextual-observed-location-v2'
+        AND json_extract(r.record_json,'$.Algorithm')='contextual-observed-location-v3'
         """;
     private static string TemporalHash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
     private long TemporalGeneration(Guid source)
@@ -50,21 +50,23 @@ public sealed partial class SqliteCatalogue
             cancellation.ThrowIfCancellationRequested(); var geography = ReadGeography(row.Id);
             var projection = geography?.Projection ?? (row.Metadata is null ? null : GeographicProjector.Project(row.Metadata));
             var capture = TemporalLocationInference.Capture(row.Current ? row.Metadata : null);
-            var places = new List<TemporalPlace>();
+            var places = new List<TemporalPlace>(); var placeRows = 0;
             using (var placeQuery = Command(c, $"SELECT p.record_json {AssociationJoins} WHERE i.id=@id AND p.archived=0 AND ({AssociationStateSql})=1 AND NOT ({AssociationReview}) ORDER BY p.id LIMIT 33", ("id", Id(row.Id))))
             using (var r = placeQuery.ExecuteReader()) while (r.Read())
             {
+                placeRows++;
                 var place = JsonSerializer.Deserialize<SavedPlace>(r.GetString(0))!;
                 var match = PlaceMatcher.Match(place, geography, row.Metadata, row.Revision, row.Run, DateTimeOffset.UnixEpoch);
                 if (match.Spatial == PlaceSpatialState.Inside && match.Temporal is PlaceTemporalState.Within or PlaceTemporalState.Unrestricted)
-                    places.Add(new(place.Id, place.Name, place.DefinitionRevision, place.Definition.Start, place.Definition.End));
+                    places.Add(new(place.Id, place.Name, place.DefinitionRevision, place.Definition.Start, place.Definition.End, place.Definition));
             }
-            if (places.Count > 32) places.Clear();
+            var placeLimitExceeded = placeRows > 32;
+            if (placeLimitExceeded) places.Clear();
             var enrichment = ReadEnrichment(row.Id, job.Pack); if (enrichment?.Current != true) enrichment = null;
             var context = ReadLocationContext(row.Id);
-            var snapshot = TemporalHash(JsonSerializer.Serialize(new { row.Revision, row.Run, row.Metadata, Geography = geography, Places = places, Enrichment = enrichment, Context = context }));
+            var snapshot = TemporalHash(JsonSerializer.Serialize(new { row.Revision, row.Run, row.Metadata, Geography = geography, Places = places, PlaceLimitExceeded = placeLimitExceeded, Enrichment = enrichment, Context = context }));
             inputs.Add(new(row.Row, row.Id, row.Revision, row.Run, row.Name, row.Path, capture, projection,
-                row.Current && (geography is null || geography.Current), places, enrichment, snapshot, lease.Source.Id, context));
+                row.Current && (geography is null || geography.Current), places, enrichment, snapshot, lease.Source.Id, context, placeLimitExceeded));
         }
         return inputs;
     }
@@ -194,7 +196,7 @@ public sealed partial class SqliteCatalogue
                 WHERE i.id=@id AND r.evidence_key=@key AND r.generation=s.temporal_generation AND r.policy=ts.policy
                 AND i.revision=json_extract(r.record_json,'$.Revision') AND i.binding=s.binding AND i.last_job>=s.authoritative_job
                 AND json_extract(r.record_json,'$.Result.Outcome')=0
-                AND json_extract(r.record_json,'$.Algorithm')='contextual-observed-location-v2'
+                AND json_extract(r.record_json,'$.Algorithm')='contextual-observed-location-v3'
                 AND (r.used_pack=0 OR r.pack IS @pack)
                 """, ("id", Id(occurrence)), ("key", evidenceKey), ("pack", pack));
             if (q.ExecuteScalar() is null) throw new InventoryPolicyException("The suggestion changed or is stale. Recalculate and review it before deciding.");

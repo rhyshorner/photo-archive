@@ -21,9 +21,9 @@ public sealed class ContextualLocationTests(ITestOutputHelper output)
     private static readonly EmbeddingSpace Space = new("synthetic-visual", "fixture-digest", "local", "synthetic-v1", 4);
     private static readonly TemporalPlace Pier = new(Id(9001), "Fictional Lumen Pier", 1);
     private static readonly TemporalPlace Arch = new(Id(9002), "Fictional Quarry Arch", 1);
-    private static CachedLocationContext Context(string digest, string? ocr = null, string? description = null, string? space = null, bool embeddings = true) =>
+    internal static CachedLocationContext Context(string digest, string? ocr = null, string? description = null, string? space = null, bool embeddings = true) =>
         new("fixture-pixels-v1", digest, 0x8a17b63ce058fd29UL, embeddings ? [new(space ?? Space.Key, [1, 0, 0, 0], "synthetic-embedding")] : [], ocr, description, "cache-" + digest);
-    private static TemporalLocationInput Input(int id, bool gps, CachedLocationContext? context = null, bool clock = false, int seconds = 300, double latitude = -33.8731) =>
+    internal static TemporalLocationInput Input(int id, bool gps, CachedLocationContext? context = null, bool clock = false, int seconds = 300, double latitude = -33.8731) =>
         new(id, Id(id), 1, id, $"context-{id}.jpg", $"selected/context-{id}.jpg",
             TemporalLocationInference.Capture(TemporalLocationTests.Record(Id(id), seconds, gps, zoned: clock, latitude: latitude)),
             GeographicProjector.Project(TemporalLocationTests.Record(Id(id), seconds, gps, zoned: clock, latitude: latitude)), true, [], null, "snapshot-" + id, Context: context);
@@ -51,7 +51,7 @@ public sealed class ContextualLocationTests(ITestOutputHelper output)
         Assert.Equal(TemporalLocationOutcome.Suggested, single.Outcome); Assert.Equal(LocationEvidenceStrength.Limited, single.Strength);
         Assert.Equal(Pier.Id, single.Place!.Id); Assert.Contains(Pier.Name, single.References[0].Correspondence!.TextAnchors);
         var second = Input(3, true, Context("second")) with { ConfirmedPlaces = [Pier] };
-        Assert.Equal(LocationEvidenceStrength.Supported, ContextualLocationInference.Infer(named, [reference, second], new()).Strength);
+        Assert.Equal(LocationEvidenceStrength.Limited, ContextualLocationInference.Infer(named, [reference, second], new()).Strength);
         Assert.Equal(LocationEvidenceStrength.Limited, ContextualLocationInference.Infer(named, [reference, second with { Context = reference.Context }], new()).Strength);
         Assert.Equal(TemporalLocationOutcome.Conflicting, ContextualLocationInference.Infer(named, [reference, second with { Observed = Input(4, true, latitude: -37.8).Observed }], new()).Outcome);
         var otherLabel = second with { ConfirmedPlaces = [Arch] };
@@ -79,7 +79,7 @@ public sealed class ContextualLocationTests(ITestOutputHelper output)
         Assert.Equal(LocationEvidenceStrength.Corroborated, ContextualLocationInference.Infer(target with { Context = null }, [before with { Context = null }, after with { Context = null }], new()).Strength);
     }
 
-    private static Guid Seed(Fixture f, int count = 6)
+    internal static Guid Seed(Fixture f, int count = 6)
     {
         var source = f.Service(new FakeArchive(f.Archive)).Register(f.Archive, "Context synthetic source");
         GeographicTests.Seed(f, source.Id, count);
@@ -87,7 +87,7 @@ public sealed class ContextualLocationTests(ITestOutputHelper output)
         return source.Id;
     }
     private static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
-    private static void Cache(Fixture f, Guid id, string exact, string? ocr = null, string? description = null, bool visual = true, bool embedding = true, ulong? perceptual = 0x8a17b63ce058fd29UL)
+    internal static void Cache(Fixture f, Guid id, string exact, string? ocr = null, string? description = null, bool visual = true, bool embedding = true, ulong? perceptual = 0x8a17b63ce058fd29UL)
     {
         using var c = f.Connect(); using var q = c.CreateCommand();
         void Execute(string sql, params (string, object?)[] values)
@@ -122,9 +122,9 @@ public sealed class ContextualLocationTests(ITestOutputHelper output)
                 """, ("input", Hash("description-" + id)), ("output", json));
         }
     }
-    private static long Queue(SqliteCatalogue store, Guid source, bool recursive = false, bool force = false) => store.EnqueueProcessing(source,
+    internal static long Queue(SqliteCatalogue store, Guid source, bool recursive = false, bool force = false) => store.EnqueueProcessing(source,
         new("selected", recursive, force, new("unused", "1", "local", "unused", "unused", "", null, 0, false), new()), false, false, false, false, discover: false, temporalLocation: true);
-    private static ScanWorker Worker(Fixture f) => new(f.Store, new FakeArchive(f.Archive), f.Clock, temporal: new TemporalLocationWorker(f.Store));
+    internal static ScanWorker Worker(Fixture f) => new(f.Store, new FakeArchive(f.Archive), f.Clock, temporal: new TemporalLocationWorker(f.Store));
 
     [Fact]
     public async Task Cached_workflow_scope_reuse_staleness_decisions_and_missing_embeddings()

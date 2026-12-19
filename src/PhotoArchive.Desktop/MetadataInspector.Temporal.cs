@@ -19,6 +19,9 @@ internal sealed partial class MetadataInspector
         TemporalSummary.Text = $"Location suggestion: {inference.Result.Outcome} / {inference.Result.Strength} · {(inference.Current ? "current" : "stale; recalculate")}\n" +
             $"{inference.Result.ProposedLocation ?? "No location proposed"}\nManual decision: {inference.Decision}{(inference.Decision != PlaceDecision.None && !inference.DecisionCurrent ? " (previous evidence; review required)" : "")}\n" +
             "Observed GPS remains separate. No target coordinates were assigned.\n" + string.Join("; ", inference.Result.Reasons);
+        if (inference.Result.SavedPlaces is { Count: > 0 } places)
+            TemporalSummary.Text += "\nSaved-place resolution: " + inference.Result.PlaceResolution + "\n" + string.Join("\n", places.Select(p =>
+                $"{p.Place.Name}: target date {p.TargetValidity}; confirmed on {p.ConfirmedReferences.Count} supporting photograph(s){(p.SharedByAll ? "; shared by all" : "")} · definition {p.Place.DefinitionRevision}"));
         var evidence = JsonSerializer.Serialize(inference, new JsonSerializerOptions { WriteIndented = true });
         if (DataContext is InspectorView view) DataContext = view with { Sections = [.. view.Sections, new("Location inference provenance", evidence)] };
         TemporalReferences.ItemsSource = inference.Result.References;

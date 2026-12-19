@@ -74,12 +74,17 @@ public static class PlaceMatcher
     {
         var captures = metadata?.Assertions.Where(a => a.Field == "date" && a.Qualifier == "capture")
             .Select(a => a.Value).ToArray() ?? [];
+        return Temporal(place, captures, metadata?.Conflicts.Any(c => c.Contains("date", StringComparison.OrdinalIgnoreCase) && c.Contains("capture", StringComparison.OrdinalIgnoreCase)) == true,
+            metadata?.Status is not (MetadataStatus.Stale or MetadataStatus.Failed));
+    }
+    public static (PlaceTemporalState State, string Evidence) Temporal(PlaceDefinition place, JsonElement[] captures, bool conflicting, bool current)
+    {
         var evidence = JsonSerializer.Serialize(captures);
         if (place.Start is null && place.End is null) return (PlaceTemporalState.Unrestricted, evidence);
         var distinct = captures.Select(v => v.GetRawText()).Distinct().ToArray();
-        if (distinct.Length > 1 || metadata?.Conflicts.Any(c => c.Contains("date", StringComparison.OrdinalIgnoreCase) && c.Contains("capture", StringComparison.OrdinalIgnoreCase)) == true)
+        if (distinct.Length > 1 || conflicting)
             return (PlaceTemporalState.Conflicting, evidence);
-        if (captures.Length == 0 || metadata?.Status is MetadataStatus.Stale or MetadataStatus.Failed) return (PlaceTemporalState.Unknown, evidence);
+        if (captures.Length == 0 || !current) return (PlaceTemporalState.Unknown, evidence);
         var value = captures[0];
         if (!value.TryGetProperty("local", out var local)) return (PlaceTemporalState.Unknown, evidence);
         var text = local.GetString() ?? "";

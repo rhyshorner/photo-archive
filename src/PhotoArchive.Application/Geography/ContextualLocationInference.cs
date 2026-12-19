@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Numerics;
 using System.Security.Cryptography;
 using System.Text;
@@ -87,7 +86,7 @@ public static class ContextualLocationInference
         var compared = observed.Select(r => (Input: r, Match: Compare(target, r))).ToArray();
         var visual = compared.Where(r => r.Match.ExactPixels || r.Match.SemanticCosine >= MinimumCosine &&
             (r.Match.PerceptualDistance <= MaximumPerceptualDistance || r.Match.TextAnchors.Count > 0)).ToArray();
-        var selected = observed.Where(r => temporal.References.Any(t => t.Occurrence == r.Occurrence) || visual.Any(v => v.Input.Occurrence == r.Occurrence)).ToArray();
+        var selected = observed.Where(r => temporal.References.Any(t => t.Occurrence == r.Occurrence) || visual.Any(v => v.Input.Occurrence == r.Occurrence)).OrderBy(r => r.Occurrence).ToArray();
         if (selected.Length == 0) return temporal with { Reasons = [.. temporal.Reasons, "VisualSimilarityOrUntrustedTextAloneInsufficient", "MissingOrIncompatibleCacheIsNotGenerated"] };
         var references = selected.OrderBy(r => r.Row).Select(r =>
         {
@@ -95,13 +94,15 @@ public static class ContextualLocationInference
             double? seconds = target.Capture.UtcTicks.HasValue && r.Capture.UtcTicks.HasValue && target.Capture.Clock == r.Capture.Clock && target.Capture.Clock is not null
                 ? (r.Capture.UtcTicks.Value - target.Capture.UtcTicks.Value) / (double)TimeSpan.TicksPerSecond : null;
             return new TemporalLocationReference(r.Occurrence, r.Revision, r.MetadataRun, r.Name, r.Path, seconds, r.Observed!.Latitude!.Value, r.Observed.Longitude!.Value,
-                r.Observed.AccuracyMetres ?? PlaceMatcher.DefaultAccuracyMetres, r.Capture.CaptureEvidence, r.Snapshot, r.ConfirmedPlaces, r.Enrichment, r.Source, match);
+                r.Observed.AccuracyMetres ?? PlaceMatcher.DefaultAccuracyMetres, r.Capture.CaptureEvidence, r.Snapshot, r.ConfirmedPlaces, r.Enrichment, r.Source, match, r.PlaceLimitExceeded);
         }).ToArray();
         double separation = 0;
         foreach (var a in references) foreach (var b in references)
             separation = Math.Max(separation, GeographicMath.DistanceMetres(a.ObservedLatitude, a.ObservedLongitude, b.ObservedLatitude, b.ObservedLongitude) + a.AccuracyMetres + b.AccuracyMetres);
         TemporalLocationResult No(TemporalLocationOutcome outcome, string reason) => new(outcome, LocationEvidenceStrength.None, null, null, references, separation, [reason, "UntrustedTextAndVisualSimilarityAreNotGeographicFacts"]);
         if (references.Length > policy.MaximumReferences) return No(TemporalLocationOutcome.Insufficient, "CombinedReferenceLimitExceededNarrowScope");
+        if (selected.Any(r => r.PlaceLimitExceeded) || selected.SelectMany(r => r.ConfirmedPlaces).Select(p => p.Id).Distinct().Count() > 32)
+            return No(TemporalLocationOutcome.Insufficient, "Saved-place evidence limit exceeded; narrow the scope or review memberships.");
         if (temporal.Outcome == TemporalLocationOutcome.Conflicting || references.Length > 1 && separation > policy.AgreementMetres)
             return No(TemporalLocationOutcome.Conflicting, "VisualOrTemporalObservedReferencesDisagree");
         var knownLabels = selected.SelectMany(Labels).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
@@ -112,23 +113,21 @@ public static class ContextualLocationInference
         var visualSupported = visual.Any(v => v.Match.ExactPixels || v.Match.TextAnchors.Count > 0);
         if (temporal.Outcome != TemporalLocationOutcome.Suggested && !visualSupported)
             return No(TemporalLocationOutcome.Insufficient, "CorrelatedVisualSignalsNeedPlaceTextOrReliableTemporalSupport");
-        // A target without a reliable civil date cannot inherit a historically bounded saved place.
-        DateOnly? day = null;
-        using (var json = JsonDocument.Parse(target.Capture.CaptureEvidence))
-            if (target.Capture.Reason is not ("MissingOrConflictingCaptureTime" or "CurrentCaptureMetadataRequired") && json.RootElement.GetArrayLength() == 1 && json.RootElement[0].TryGetProperty("local", out var local) && local.ValueKind == JsonValueKind.String && local.GetString() is { Length: >= 10 } date &&
-                DateOnly.TryParseExact(date[..10], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed)) day = parsed;
-        var common = selected[0].ConfirmedPlaces.Where(p => (!p.Start.HasValue && !p.End.HasValue || day.HasValue && (!p.Start.HasValue || day >= p.Start) && (!p.End.HasValue || day <= p.End)) &&
-            selected.All(r => r.ConfirmedPlaces.Any(q => q.Id == p.Id && q.DefinitionRevision == p.DefinitionRevision))).ToArray();
-        var place = common.Length == 1 ? common[0] : null;
+        var resolution = LocationPlaceResolver.Resolve(target.Capture, selected);
+        if (resolution.State is SavedPlaceResolution.Conflicting or SavedPlaceResolution.HistoricalConflict)
+            return No(TemporalLocationOutcome.Conflicting, resolution.Reason) with { PlaceResolution = resolution.State, SavedPlaces = resolution.Evidence };
+        var place = resolution.Agreed;
         var labels = selected.Select(r => r.Enrichment is { Current: true } e ? e.Result?.Locality : null).ToArray();
-        var location = place is not null ? "Reference place (confirmed for supporting photographs): " + place.Name : labels.All(l => l is not null) && labels.Distinct().Count() == 1
+        var location = resolution.State == SavedPlaceResolution.Ambiguous ? "Multiple plausible saved places: " + string.Join("; ", resolution.Evidence.Where(e => e.TargetValidity is PlaceTemporalState.Within or PlaceTemporalState.Unrestricted).Select(e => e.Place.Name)) : place is not null ? "Reference place (confirmed for supporting photographs): " + place.Name : labels.All(l => l is not null) && labels.Distinct().Count() == 1
             ? "Reference geographic area: " + labels[0] : "Observed location group near reference photograph: " + references[0].Name;
         var distinctPixels = selected.Select(r => r.Context?.ExactDigest is string digest ? r.Context.VisualProtocol + ":" + digest : null).OfType<string>().Distinct(StringComparer.Ordinal).Count();
         var duplicatePixels = selected.Length > 1 && selected.All(r => r.Context?.ExactDigest is not null) && distinctPixels == 1;
-        var strength = temporal.Outcome == TemporalLocationOutcome.Suggested ? temporal.Strength : distinctPixels > 1 && visual.Any(v => v.Match.TextAnchors.Count > 0) ? LocationEvidenceStrength.Supported : LocationEvidenceStrength.Limited;
+        var strength = temporal.Outcome == TemporalLocationOutcome.Suggested ? temporal.Strength : LocationEvidenceStrength.Limited;
+        // Untrusted place text plus correlated visual scores cannot independently verify identity.
+        if (resolution.State is SavedPlaceResolution.Ambiguous or SavedPlaceResolution.ValidityUnknown) strength = LocationEvidenceStrength.Limited;
         if (duplicatePixels) strength = LocationEvidenceStrength.Limited;
         return new(TemporalLocationOutcome.Suggested, strength, location, place, references, references.Length > 1 ? separation : null,
             [.. temporal.Outcome == TemporalLocationOutcome.Suggested ? temporal.Reasons : [], "CachedVisualAndContextEvidence", "PerceptualAndSemanticAreOneCorrelatedVisualFamily", "OcrAndDescriptionsAreOneUntrustedTextFamily",
-                "FolderContextIsWeakOnly", "ObservedReferencesOnlyNoTargetCoordinateAssigned", "VisualSimilarityDoesNotVerifyGeographicIdentity", "TextAnchorsAreNameMentionsNotVerifiedLandmarks", .. duplicatePixels ? new[] { "DuplicatePixelsNotIndependentReferences" } : []]);
+                "FolderContextIsWeakOnly", "ObservedReferencesOnlyNoTargetCoordinateAssigned", "VisualSimilarityDoesNotVerifyGeographicIdentity", "TextAnchorsAreNameMentionsNotVerifiedLandmarks", "Untrusted text cannot upgrade visual-only evidence above Limited.", resolution.Reason, .. duplicatePixels ? new[] { "DuplicatePixelsNotIndependentReferences" } : []], resolution.State, resolution.Evidence);
     }
 }

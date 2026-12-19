@@ -4,7 +4,7 @@ namespace PhotoArchive.Infrastructure.Inventory;
 
 public sealed partial class SqliteCatalogue
 {
-    private const int SchemaVersion = 14;
+    private const int SchemaVersion = 15;
 
     private static void Migrate(SqliteConnection connection)
     {
@@ -269,19 +269,34 @@ public sealed partial class SqliteCatalogue
                 using var trigger = Command(transaction, $"CREATE TRIGGER temporal_context_vectors_{operation} AFTER {operation} ON semantic_inputs BEGIN UPDATE sources SET temporal_generation=temporal_generation+1; END");
                 trigger.ExecuteNonQuery();
             }
-            // Upgrade queued jobs' policy identities without changing their approved scope or human decisions.
-            using var jobs = Command(transaction, "SELECT t.configuration,j.source_id FROM temporal_jobs t JOIN jobs j ON j.id=t.job_id ORDER BY j.id");
-            var policies = new List<(string Source, string Configuration)>();
-            using (var r = jobs.ExecuteReader()) while (r.Read()) policies.Add((r.GetString(1), r.GetString(0)));
-            foreach (var (source, configuration) in policies)
-            {
-                var policy = System.Text.Json.JsonSerializer.Deserialize<PhotoArchive.Application.Geography.TemporalLocationPolicy>(configuration)!;
-                var oldKey = TemporalHash("temporal-observed-location-v1" + System.Text.Json.JsonSerializer.Serialize(policy));
-                using var update = Command(transaction, "UPDATE temporal_settings SET policy=@new WHERE source_id=@source AND policy=@old", ("new", policy.Key), ("source", source), ("old", oldKey));
-                update.ExecuteNonQuery();
-            }
+            UpgradeLocationPolicies(transaction, "temporal-observed-location-v1");
+        }
+        if (current < 15)
+        {
+            using var invalidate = Command(transaction, """
+                UPDATE sources SET temporal_generation=temporal_generation+1;
+                UPDATE temporal_jobs SET generation=-1,index_cursor=0,cursor=0,ready=0;
+                PRAGMA user_version=15;
+                """);
+            invalidate.ExecuteNonQuery();
+            UpgradeLocationPolicies(transaction, "contextual-observed-location-v2");
         }
         transaction.Commit();
+    }
+
+    private static void UpgradeLocationPolicies(SqliteTransaction transaction, string previousAlgorithm)
+    {
+        // Preserve approved queued scopes and independent review decisions across policy upgrades.
+        using var jobs = Command(transaction, "SELECT t.configuration,j.source_id FROM temporal_jobs t JOIN jobs j ON j.id=t.job_id ORDER BY j.id");
+        var policies = new List<(string Source, string Configuration)>();
+        using (var r = jobs.ExecuteReader()) while (r.Read()) policies.Add((r.GetString(1), r.GetString(0)));
+        foreach (var (source, configuration) in policies)
+        {
+            var policy = System.Text.Json.JsonSerializer.Deserialize<PhotoArchive.Application.Geography.TemporalLocationPolicy>(configuration)!;
+            var oldKey = TemporalHash(previousAlgorithm + System.Text.Json.JsonSerializer.Serialize(policy));
+            using var update = Command(transaction, "UPDATE temporal_settings SET policy=@new WHERE source_id=@source AND policy=@old", ("new", policy.Key), ("source", source), ("old", oldKey));
+            update.ExecuteNonQuery();
+        }
     }
 
     private const string VisualSchema = """

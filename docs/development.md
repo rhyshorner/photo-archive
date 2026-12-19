@@ -615,3 +615,47 @@ $contextWorkspace = (Get-Content -LiteralPath '.artifacts/inventory-tests/phase5
 5. Enable subfolders and process again: the distant observed nested reference produces conflicting evidence and previous decisions require review. Restore nonrecursive scope and reprocess to return to agreeing suggestions.
 
 Limits: generic scenes, edited/repeated images, incorrect GPS/clocks, misleading/negated OCR or hallucinated descriptions can still mislead; textual matching is not semantic verification. Suggestions require human review. No additional models, datasets or dependencies, personal photographs, original/sidecar writes, portable publication or Phase 5D.3 work were involved.
+
+## Phase 5D.3-5D.4 contextual inference completion
+
+The owner authorised combined implementation/qualification and progression from `d89da8d` on **19 December 2026**, based on existing automated evidence. **Manual acceptance of both Phases 5D.1 and 5D.2 remains deferred.** The combined milestone is implemented and qualified, with owner acceptance pending. Phase 5E is ready for separate authorisation; it has not begun.
+
+The existing location operation now retains stable saved-place identities, definition revisions/circles, confirmed supporting photograph IDs, target-date validity and an explicit saved-place resolution. One place confirmed on all supporting references can be Agreed. Multiple shared places or differing overlapping memberships remain Ambiguous, with every plausible option visible and no chosen membership. Disjoint confirmed places produce Conflicting evidence even when their nearby GPS points fall within the broader geographic agreement threshold. Parent relationships remain organisational: no parent membership is inferred. Archived, changed or no-longer-compatible place evidence is excluded by existing freshness/association checks. A bounded place-evidence overflow yields insufficient evidence instead of silently dropping competing memberships.
+
+Target historical validity now reuses the existing saved-place evaluator, including partial dates, date conflicts and the unzoned-clock boundary envelope. Unknown validity produces an explicitly qualified Limited reference-group suggestion; contradictory/out-of-range validity produces a historical conflict unless a qualified compatible alternative exists. Excluded historical alternatives remain in provenance. Suggestions continue to carry observed supporting coordinates only; no target coordinates, original observations, saved-place associations or independent human decisions are written by inference.
+
+Qualification exposed an overly strong case: generic perceptual/semantic similarity plus misleading OCR/description names could previously become Supported. The consolidated policy caps visual/text-only suggestions at **Limited**, regardless of repeated correlated signals. Reliable temporal corroboration retains its existing categories; known duplicate pixels and ambiguous/unknown place membership cap strength at Limited. OCR/AI remain untrusted, and a convincing false name can still cause a Limited false positive requiring human review.
+
+Algorithm **contextual-observed-location-v3**, catalogue **14 to 15**. Migration invalidates derived snapshots and upgrades queued policy identities without altering approved scopes or human decisions. Previous decisions remain stored and require review after changed evidence. No candidate retrieval, thresholds, dependencies or job infrastructure changed. The previous 240-occurrence/9.151-second indexed contextual measurement and temporal performance evidence are reused; no historical benchmark, model qualification or additional workload was necessary.
+
+### Integrated labelled qualification
+
+Twenty-five developer-labelled deterministic policy scenarios reused cached synthetic evidence. They exercise combined temporal/contextual agreement, named/overlapping/disjoint/historical places, missing and contradictory dates, generic lookalikes at different locations, OCR/description ambiguity, missing clocks/cache, duplicates, stale references, original GPS precedence and nonrecursive evidence.
+
+| Observed outcome | Count |
+| --- | ---: |
+| Correct suggestions consistent with labels | 11 |
+| Incorrect suggestions | 1, Limited only |
+| Explicit conflicting outcomes | 6 |
+| Insufficient evidence | 6 |
+| Existing valid GPS left ineligible | 1 |
+
+Coverage was **12/24 eligible targets (50%)**; observed correctness among issued suggestions was **11/12 (91.7%)**. Correct outputs include seven agreed named places, two retained ambiguous sets and two reference groups with unknown historical membership. Among issued agreed names alone, seven of eight matched the label. The deliberately misleading text case retained a wrong Limited name; **zero incorrect suggestions exceeded Limited**. These small adversarial policy fixtures do not measure real-provider accuracy, retrieval recall or real-world geographic correctness. Detailed labels/outcomes: `.artifacts/inventory-tests/phase5d34-qualification.json` (ignored local evidence).
+
+Verification: Release infrastructure and isolated desktop builds passed with zero warnings/errors; 19 focused inventory tests and three architecture checks passed. These include the 25-case matrix, scope/reuse/force, archival and definition changes, parent non-membership, date uncertainty, preservation of independent decisions, restart/lease handling and schema-13/14 upgrades with queued scopes. Existing unchanged Phase 5D.1/5D.2 verification was reused. Native desktop smoke on a separate catalogue backup passed default recursion off, two visible ambiguous places at Limited strength, date/provenance inspection, supporting metadata inspection, explicit confirmation/rejection, persisted rejection and clean shutdown. All seven original synthetic image hashes were unchanged; the isolated manual catalogue remains unprocessed. Current reports: `.artifacts/phase5d34/phase5d34-focused.trx`, `phase5d34-affected.trx`, `phase5d34-architecture.trx`.
+
+### Optional completion manual acceptance
+
+An isolated catalogue copy reuses the seven existing synthetic JPEGs and adds an overlapping Fictional Lantern Park. Earlier synthetic catalogues and their decisions remain untouched; do not regenerate photographs or extract their intentionally cached metadata. From repository root:
+
+```powershell
+$completionWorkspace = (Get-Content -LiteralPath '.artifacts/inventory-tests/phase5d34-desktop-workspace.txt' -Raw).Trim()
+& .\.artifacts\phase5d34\desktop-bin\PhotoArchive.Desktop.exe --workspace $completionWorkspace
+```
+
+1. Overview -> Process folder -> Clear selection. Choose **Fictional contextual photographs**, enable only **Suggest locations (cached temporal, visual and context evidence)**, leave subfolders off and process.
+2. Inventory -> filename filter `target-no-clock.jpg` -> Apply filters -> Inspect metadata. Expect Suggested / Limited, **Ambiguous**, and both Fictional Lumen Pier and Fictional Lantern Park, with no selected place. Inspect supporting photographs and Location inference provenance, including definition revisions and date validity.
+3. Confirm/reject explicitly, reopen and optionally restart. The decision reviews this candidate set; it does not select a place, create an association or assign GPS. In Saved places, archive Lantern Park and reprocess: the remaining common place can be Agreed, while the earlier decision remains stored for review.
+4. Optionally include subfolders and process to expose the distant observed reference conflict. Restore nonrecursive scope to return to the original candidate set. `generic-scene.jpg` and `target-no-embedding.jpg` remain insufficient; observed reference GPS remains unchanged.
+
+Retained limits include approximate semantic retrieval, literal multiword text matching, incorrect clocks/GPS, untrusted model text, spherical circles and source-wide conservative invalidation. Polygon support, maps and the Phase 12 redesign remain deferred. No models/datasets/dependencies were acquired, personal archive accessed, originals/sidecars modified or inferred location published. No Phase 5E implementation was performed.

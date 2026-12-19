@@ -13,7 +13,7 @@ public enum LocationEvidenceStrength { None, Limited, Supported, Corroborated }
 public sealed record TemporalLocationPolicy(int WindowSeconds = 600, double AgreementMetres = 250,
     double MaximumReferenceAccuracyMetres = 50, int MaximumReferences = 32)
 {
-    public const string Algorithm = "contextual-observed-location-v2";
+    public const string Algorithm = "contextual-observed-location-v3";
     [System.Text.Json.Serialization.JsonIgnore]
     public string Key => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Algorithm + JsonSerializer.Serialize(this))));
     public void Validate()
@@ -24,16 +24,16 @@ public sealed record TemporalLocationPolicy(int WindowSeconds = 600, double Agre
     }
 }
 public sealed record TemporalCapture(long? UtcTicks, string? Clock, string Reason, string CaptureEvidence);
-public sealed record TemporalPlace(Guid Id, string Name, long DefinitionRevision, DateOnly? Start = null, DateOnly? End = null);
+public sealed record TemporalPlace(Guid Id, string Name, long DefinitionRevision, DateOnly? Start = null, DateOnly? End = null, PlaceDefinition? Definition = null);
 public sealed record TemporalLocationInput(long Row, Guid Occurrence, long Revision, long? MetadataRun,
     string Name, string Path, TemporalCapture Capture, GeographicProjection? Observed, bool Current,
-    IReadOnlyList<TemporalPlace> ConfirmedPlaces, GeographicEnrichmentRecord? Enrichment, string Snapshot, Guid Source = default, CachedLocationContext? Context = null);
+    IReadOnlyList<TemporalPlace> ConfirmedPlaces, GeographicEnrichmentRecord? Enrichment, string Snapshot, Guid Source = default, CachedLocationContext? Context = null, bool PlaceLimitExceeded = false);
 public sealed record TemporalLocationReference(Guid Occurrence, long Revision, long? MetadataRun, string Name,
     string Path, double? SecondsFromTarget, double ObservedLatitude, double ObservedLongitude, double AccuracyMetres,
-    string CaptureEvidence, string Snapshot, IReadOnlyList<TemporalPlace> ConfirmedPlaces, GeographicEnrichmentRecord? Enrichment, Guid Source = default, LocationCorrespondence? Correspondence = null);
+    string CaptureEvidence, string Snapshot, IReadOnlyList<TemporalPlace> ConfirmedPlaces, GeographicEnrichmentRecord? Enrichment, Guid Source = default, LocationCorrespondence? Correspondence = null, bool PlaceLimitExceeded = false);
 public sealed record TemporalLocationResult(TemporalLocationOutcome Outcome, LocationEvidenceStrength Strength,
     string? ProposedLocation, TemporalPlace? Place, IReadOnlyList<TemporalLocationReference> References,
-    double? MaximumSeparationMetres, IReadOnlyList<string> Reasons);
+    double? MaximumSeparationMetres, IReadOnlyList<string> Reasons, SavedPlaceResolution PlaceResolution = SavedPlaceResolution.None, IReadOnlyList<LocationPlaceEvidence>? SavedPlaces = null);
 public sealed record TemporalLocationRecord(Guid Occurrence, long Revision, long? MetadataRun, string EvidenceKey,
     bool Current, TemporalLocationPolicy Policy, TemporalCapture Capture, TemporalLocationResult Result,
     DateTimeOffset ProcessedAt, PlaceDecision Decision, bool DecisionCurrent, string Algorithm = TemporalLocationPolicy.Algorithm);
