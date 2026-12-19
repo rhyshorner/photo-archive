@@ -147,7 +147,24 @@ public sealed partial class SqliteCatalogue : IGeographicCatalogue
 
     public GeographicPage SearchGeography(GeographicQuery query, CancellationToken cancellation = default)
     {
-        cancellation.ThrowIfCancellationRequested(); ValidateGeographicFolder(query.Folder);
+        cancellation.ThrowIfCancellationRequested();
+        using var connection = Open(); using var command = GeographicMapCommand(connection,query);
+        using var registration = cancellation.Register(command.Cancel);
+        using var reader = command.ExecuteReader();
+        var matches = new List<GeographicMatch>();
+        while (reader.Read())
+        {
+            cancellation.ThrowIfCancellationRequested();
+            matches.Add(new(reader.GetInt64(0), Guid.Parse(reader.GetString(1)), reader.GetString(2), reader.GetString(3),
+                reader.GetString(4), reader.GetDouble(5), reader.GetDouble(6), reader.IsDBNull(7) ? null : reader.GetDouble(7), Guid.Parse(reader.GetString(8))));
+        }
+        var more = matches.Count > query.Size;
+        if (more) matches.RemoveAt(matches.Count - 1);
+        return new(matches, more ? matches[^1].Row : null);
+    }
+    private Microsoft.Data.Sqlite.SqliteCommand GeographicMapCommand(Microsoft.Data.Sqlite.SqliteConnection connection, GeographicQuery query, bool cluster=false, int columns=24,int rows=12)
+    {
+        ValidateGeographicFolder(query.Folder);
         if (query.After < 0 || query.Size is < 1 or > 200) throw new ArgumentException("Invalid geographic page.");
         var radius = query.RadiusMetres.HasValue;
         if (radius == (query.Box is not null) || radius && (!query.Latitude.HasValue || !query.Longitude.HasValue))
@@ -169,28 +186,18 @@ public sealed partial class SqliteCatalogue : IGeographicCatalogue
             scans.Add($"SELECT id FROM geographic_spatial WHERE min_lat<=@north AND max_lat>=@south AND min_lon<=@east{n} AND max_lon>=@west{n}");
             exact.Add($"g.longitude BETWEEN @west{n} AND @east{n}");
         }
-        using var connection = Open();
-        using var command = Command(connection, $"""
+        AddMapParameters(parameters, query.Browse);
+        parameters.AddRange(new (string,object?)[] { ("gridwest",box.West),("gridspan",box.West<=box.East?Math.Max(box.East-box.West,.0000001):360-box.West+box.East),("columns",columns),("rows",rows) });
+        return Command(connection, $"""
             WITH candidates AS MATERIALIZED ({string.Join(" UNION ", scans)}), matches AS (
                 SELECT i.row_id,i.id,i.file_name,i.relative_path,s.name,g.latitude,g.longitude,
                     CASE WHEN @radius IS NULL THEN NULL ELSE geographic_distance(@latitude,@longitude,g.latitude,g.longitude) END distance,i.source_id
                 FROM candidates c CROSS JOIN geographic_current g ON g.occurrence_row=c.id CROSS JOIN occurrences i ON i.id=g.occurrence_id
                 CROSS JOIN sources s ON s.id=i.source_id CROSS JOIN metadata_current m ON m.occurrence_id=i.id
                 WHERE ({GeographicCurrentSql}) AND g.searchable=1 AND i.row_id>@after
-                    AND g.latitude BETWEEN @south AND @north AND ({string.Join(" OR ", exact)}) AND ({GeographicScopeSql}))
-            SELECT * FROM matches WHERE @radius IS NULL OR distance<=@radius ORDER BY row_id LIMIT @limit
+                    AND g.latitude BETWEEN @south AND @north AND ({string.Join(" OR ", exact)}) AND ({GeographicScopeSql}) AND ({MapWhere("i", "c.id")}))
+            {(cluster ? "SELECT COUNT(*),AVG(latitude),AVG(CASE WHEN longitude<@gridwest THEN longitude+360 ELSE longitude END),MIN(latitude),MAX(latitude),MIN(CASE WHEN longitude<@gridwest THEN longitude+360 ELSE longitude END),MAX(CASE WHEN longitude<@gridwest THEN longitude+360 ELSE longitude END),MIN(id) FROM matches GROUP BY MIN(@columns-1,CAST((CASE WHEN longitude<@gridwest THEN longitude+360 ELSE longitude END-@gridwest)/@gridspan*@columns AS INTEGER)),MIN(@rows-1,CAST((latitude-@south)/MAX(@north-@south,0.0000001)*@rows AS INTEGER))" : "SELECT * FROM matches WHERE @radius IS NULL OR distance<=@radius ORDER BY row_id LIMIT @limit")}
             """, parameters.ToArray());
-        using var registration = cancellation.Register(command.Cancel);
-        using var reader = command.ExecuteReader();
-        var matches = new List<GeographicMatch>();
-        while (reader.Read())
-        {
-            cancellation.ThrowIfCancellationRequested();
-            matches.Add(new(reader.GetInt64(0), Guid.Parse(reader.GetString(1)), reader.GetString(2), reader.GetString(3),
-                reader.GetString(4), reader.GetDouble(5), reader.GetDouble(6), reader.IsDBNull(7) ? null : reader.GetDouble(7), Guid.Parse(reader.GetString(8))));
-        }
-        var more = matches.Count > query.Size;
-        if (more) matches.RemoveAt(matches.Count - 1);
-        return new(matches, more ? matches[^1].Row : null);
     }
+
 }

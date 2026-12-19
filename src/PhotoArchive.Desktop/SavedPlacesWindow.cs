@@ -193,7 +193,7 @@ internal sealed class SavedPlacesWindow : Window
 
 internal sealed class SavedPlaceEditor : Window
 {
-    public SavedPlaceEditor(SqliteCatalogue store, SavedPlace? existing, GeographicProjection? gps)
+    public SavedPlaceEditor(SqliteCatalogue store, SavedPlace? existing, GeographicProjection? gps, PlaceDefinition? proposed = null)
     {
         if (gps is not null)
         {
@@ -201,14 +201,15 @@ internal sealed class SavedPlaceEditor : Window
                 throw new ArgumentException("GPS-based creation requires an eligible coordinate observation.", nameof(gps));
             GeographicMath.ValidateCoordinate(gps.Latitude.Value, gps.Longitude.Value);
         }
+        if (proposed is not null) PlaceMatcher.Validate(proposed);
         Title = existing is null ? "Create saved place" : "Edit saved place"; Width = 640; Height = 850;
         var name = new TextBox { Text = existing?.Name ?? "", PlaceholderText = "Display name" };
         var description = new TextBox { Text = existing?.Description ?? "", PlaceholderText = "Optional description", AcceptsReturn = true, MinHeight = 70 };
         var category = new TextBox { Text = existing?.Category ?? "", PlaceholderText = "Optional category (any text)" };
         var aliases = new TextBox { Text = string.Join("\n", existing?.Aliases ?? []), PlaceholderText = "Aliases, one per line", AcceptsReturn = true, MinHeight = 65 };
-        var latitude = new TextBox { Text = (existing?.Definition.Latitude ?? gps?.Latitude)?.ToString("R", CultureInfo.InvariantCulture), PlaceholderText = "Centre latitude -90 to 90" };
-        var longitude = new TextBox { Text = (existing?.Definition.Longitude ?? gps?.Longitude)?.ToString("R", CultureInfo.InvariantCulture), PlaceholderText = "Centre longitude -180 to 180" };
-        var radius = new TextBox { Text = (existing?.Definition.RadiusMetres ?? 100).ToString(CultureInfo.InvariantCulture), PlaceholderText = "Radius in metres (1–1,000,000)" };
+        var latitude = new TextBox { Text = (proposed?.Latitude ?? existing?.Definition.Latitude ?? gps?.Latitude)?.ToString("R", CultureInfo.InvariantCulture), PlaceholderText = "Centre latitude -90 to 90" };
+        var longitude = new TextBox { Text = (proposed?.Longitude ?? existing?.Definition.Longitude ?? gps?.Longitude)?.ToString("R", CultureInfo.InvariantCulture), PlaceholderText = "Centre longitude -180 to 180" };
+        var radius = new TextBox { Text = (proposed?.RadiusMetres ?? existing?.Definition.RadiusMetres ?? 100).ToString(CultureInfo.InvariantCulture), PlaceholderText = "Radius in metres (1–1,000,000)" };
         var start = new TextBox { Text = existing?.Definition.Start?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), PlaceholderText = "Optional valid-from date YYYY-MM-DD (inclusive)" };
         var end = new TextBox { Text = existing?.Definition.End?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), PlaceholderText = "Optional valid-through date YYYY-MM-DD (inclusive)" };
         foreach (var (control, label) in new (Control, string)[] { (name, "Saved-place name"), (description, "Saved-place description"),

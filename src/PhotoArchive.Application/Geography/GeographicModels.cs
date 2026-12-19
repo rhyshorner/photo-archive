@@ -27,7 +27,7 @@ public sealed record GeographicFilter(GeographicState? State = null, bool? Searc
 public sealed record GeographicBox(double South, double West, double North, double East);
 public sealed record GeographicQuery(GeographicBox? Box = null, double? Latitude = null, double? Longitude = null,
     double? RadiusMetres = null, Guid? Source = null, string Folder = "", bool Recursive = true,
-    long After = 0, int Size = 50);
+    long After = 0, int Size = 50, MapBrowseFilter? Browse = null);
 public sealed record GeographicMatch(long Row, Guid Occurrence, string Name, string Path, string Source,
     double Latitude, double Longitude, double? DistanceMetres, Guid SourceId = default);
 public sealed record GeographicPage(IReadOnlyList<GeographicMatch> Items, long? Next);

@@ -7,7 +7,7 @@ using PhotoArchive.Application.Geography;
 namespace PhotoArchive.Infrastructure.Geography;
 
 // This adapter has no network dependency. Acquisition is a separate, explicitly invoked developer utility.
-public sealed class LocalReverseGeocoder : IOfflineReverseGeocoder, IDisposable
+public sealed partial class LocalReverseGeocoder : IOfflineReverseGeocoder, IOfflineBasemap, IDisposable
 {
     private readonly string? directory;
     private readonly bool australian;

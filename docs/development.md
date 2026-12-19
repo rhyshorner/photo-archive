@@ -659,3 +659,54 @@ $completionWorkspace = (Get-Content -LiteralPath '.artifacts/inventory-tests/pha
 4. Optionally include subfolders and process to expose the distant observed reference conflict. Restore nonrecursive scope to return to the original candidate set. `generic-scene.jpg` and `target-no-embedding.jpg` remain insufficient; observed reference GPS remains unchanged.
 
 Retained limits include approximate semantic retrieval, literal multiword text matching, incorrect clocks/GPS, untrusted model text, spherical circles and source-wide conservative invalidation. Polygon support, maps and the Phase 12 redesign remain deferred. No models/datasets/dependencies were acquired, personal archive accessed, originals/sidecars modified or inferred location published. No Phase 5E implementation was performed.
+
+## Phase 5E offline maps and geographic browsing
+
+On **19 December 2026** the owner accepted Phase 5D at `243ff5a` with its documented limitations and authorised Phase 5E. Outstanding Phase 5D.1/5D.2/completion manual checks remain deferred; acceptance does not invent manual passes or qualify real-world inference accuracy. Existing successful Phase 5D evidence is retained. Phase 5E is implemented with owner manual acceptance pending; Phase 6 has not begun and needs separate authorisation.
+
+Overview -> **Offline map** opens an Avalonia custom drawing surface with drag/keyboard panning, cursor-anchored wheel zoom, zoom buttons, selectable photograph/cluster groups, fit-to-results and world reset. Only current eligible observed WGS84 GPS creates photograph points. SQLite aggregates viewport matches into a bounded 24 by 12 grid (at most 288 displayed groups); selecting a cluster zooms and pages its photographs, including coincident points. The photograph list uses keyset pages of 50, multiple selection, safe asynchronous thumbnails and the existing metadata/provenance/review inspector. No UI control is created for each archive photograph.
+
+Filters cover source, normalised relative folder with recursion **off by default**, recorded capture civil-date range, cached geographic names/aliases and a current confirmed saved place. Partial/missing dates without a recorded day do not satisfy a day-range filter; filesystem dates are never substituted. Geographic names come from observed textual metadata, compatible cached enrichment or confirmed named associations; missing evidence is not generated. Separate list modes expose current contextual suggestions, confirmed associations and conflicting/stale/insufficient evidence. **These lists use source/folder/date/name/place scope, not viewport containment, because no precise photograph position is asserted.** Panning in an unlocated mode updates boundaries without repeating the same photograph query. Derived candidate tables drive these lists; the browser never discovers files, enriches GPS or enqueues inference.
+
+Active saved places have separate orange names and spherical circular outlines, with up to 256 visible boundaries and bounded searchable choices. A selected place can browse its confirmed associations. Click an empty map position, then Create; or select an existing place, optionally choose a new map centre and Edit. The existing editor validates centre/radius/dates and requires explicit Save. Map-selected coordinates initialise a private place definition, never a fabricated GPS observation. Existing archival/restore forms are reused; no matching or association confirmation occurs automatically. Overlapping places retain independent identities; polygons remain deferred.
+
+### Rendering, dependencies and privacy
+
+No new dependency, dataset, model or download was needed. The renderer reuses existing Avalonia drawing and NetTopologySuite/SQLite infrastructure. The configured worldwide pack supplies only Natural Earth **5.1.1** country-part outlines, simplified for display; the installed approved pack remains **69,218,304 bytes**. Natural Earth is public domain. The map displays attribution and a local expandable panel with the existing full installed-pack notices (including GeoNames CC BY 4.0 and regional attribution where active). The basic map has **no road/street detail or online tiles**. Detailed Australian geometry is not loaded for the basemap.
+
+Rendering is plate-carree with wrapped longitude, date-line-aware queries/fitting and bounded latitude. Poles appear on the map edge; their longitude is not a physical separation. Projection distortion and spherical circle approximations preclude survey/distance claims. Clusters are aggregate positions, not additional observations. The basemap is illustrative, generalised de facto geography, not an assertion of authoritative borders. Missing map data yields a coordinate grid; unrelated startup and archive operations remain available. Initial installed-pack validation can take about **10.6 seconds** on this laptop; it runs in the background while observed GPS browsing works. One bounded outline cache is retained per active pack, and missing/stale map data never triggers acquisition.
+
+Superseded viewport requests are debounced/cancelled, with one active viewport query. Boundary lookups use the saved-place R*Tree. Preview work permits two safe decodes at once; its byte cache is limited to 32 entries/8 MB, invalidated on page refresh, and realised image bitmaps are disposed on detach. All map rendering, names, coordinates, source paths, photographs and catalogue state remain local. No original/sidecar publication or inferred target coordinate was introduced. Catalogue schema remains 15 and inference thresholds/policy are unchanged.
+
+### Targeted verification
+
+Release infrastructure/desktop builds passed with zero warnings/errors. Focused map tests passed navigation/anchor zoom/fit, date-line/polar handling, cluster-to-page consistency, filters/pagination, stale/ineligible exclusion, observed versus unlocated evidence, independent places, missing map data, cancellation, and no automatic jobs/original or companion writes. Seven focused map cases, three affected geographic/place regressions and three architecture checks passed. Native desktop verification passed actual pan/zoom/reset/rapid view changes, cluster selection, observed and inferred photograph inspection, installed basemap rendering, explicit map-position creation, radius editing/persistence and clean shutdown. The owned synthetic map screenshot was visually inspected; thumbnails and country outlines rendered. Existing original synthetic photographs remain unchanged. Phase 5D/model/geographic qualification was not repeated.
+
+A private backup of the retained **100,000-coordinate synthetic catalogue** measured the new map queries; no large fixture was regenerated. Single representative runs (milliseconds):
+
+| Viewport | Observed photographs | Clusters | Cluster query | First 50-row page |
+| --- | ---: | ---: | ---: | ---: |
+| World | 100,000 | 288 | 336.7 | 257.5 |
+| Australia | 3,244 | 288 | 78.2 | 81.9 |
+| Date line | 1,431 | 284 | 27.9 | 26.9 |
+| North polar | 189 | 118 | 7.8 | 8.3 |
+| Small local | 5 | 5 | 2.8 | 3.5 |
+
+The query harness retained **52,448 managed bytes** after collection, with **101,781,504 bytes** peak process working set; this is not an overall UI/native-memory soak measurement or a frame-rate guarantee. The installed basemap produces **4,272 rings/24,251 display points**, bounded by 8,192 parts, 32 MB source geometry and 100,000 display points. No whole detailed regional geometry is materialised. Evidence is under ignored `.artifacts/phase5e/` and `.artifacts/inventory-tests/phase5e-map-performance.json`, `phase5e-basemap-performance.json`.
+
+### Optional isolated map manual acceptance
+
+The new private catalogue copy reuses the seven existing synthetic photographs, cached GPS/inference and overlapping Lumen Pier/Lantern Park definitions. Earlier acceptance workspaces and their decisions are preserved. No extraction/model runtime is required; do not regenerate or re-extract the intentionally cached observations.
+
+```powershell
+$env:PHOTOARCHIVE_GEO_PACK = Join-Path $PWD '.artifacts/geography/world-pack'
+$mapWorkspace = (Get-Content -LiteralPath '.artifacts/inventory-tests/phase5e-desktop-workspace.txt' -Raw).Trim()
+& .\.artifacts\phase5e\desktop-bin\PhotoArchive.Desktop.exe --workspace $mapWorkspace
+```
+
+1. Overview -> Offline map. Drag/scroll, select the Sydney cluster, fit/reset and inspect its two observed reference photographs and thumbnails. Try source/folder/day filters (cached capture day is 2026-12-18); recursion remains off unless explicitly selected.
+2. Choose Contextual suggestions -> Apply map filters. Inspect `target-no-clock.jpg`: it remains unlocated, with two plausible saved places and Limited inference. Switch to stale/conflicting/insufficient modes as applicable; no inferred point appears.
+3. Choose either saved place independently and Browse selected place photographs. Click an empty map position and Create, explicitly save, then edit centre/radius and reopen to check persistence. Use Manage / archive saved places for existing archive/restore controls. These operations do not enqueue matching.
+4. Optionally launch without `PHOTOARCHIVE_GEO_PACK` to verify the coordinate-grid fallback. Cached inspection remains available when a photograph source is unavailable; its thumbnail may be unavailable. Record any manual outcomes separately.
+
+Retained limitations: coarse outline-only basemap, generalised borders, projection/polar distortion, bounded pages/boundaries, exact-name/recorded-date semantics and existing unqualified inference accuracy. Consumer redesign, road/tile provisioning, polygon places and Phase 6 are outside this milestone.

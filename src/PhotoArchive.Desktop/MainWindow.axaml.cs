@@ -80,6 +80,11 @@ internal sealed partial class MainWindow : Window
         if (Model.Descriptions is PhotoArchive.Infrastructure.Inventory.SqliteCatalogue store)
             await new GeographicSearchWindow(store, Model.Geocoder).ShowDialog(this);
     }
+    private async void OpenGeographicMap(object? sender, RoutedEventArgs args)
+    {
+        if (Model.Descriptions is PhotoArchive.Infrastructure.Inventory.SqliteCatalogue store)
+            await new GeographicMapWindow(store, Model.Geocoder).ShowDialog(this);
+    }
     private async void FindSemanticMatches(object? sender, RoutedEventArgs args)
     {
         if (Model.Descriptions is PhotoArchive.Infrastructure.Inventory.SqliteCatalogue store && Model.SelectedImage is { } image)

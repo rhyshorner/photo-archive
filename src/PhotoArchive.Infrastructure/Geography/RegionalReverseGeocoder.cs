@@ -2,8 +2,9 @@ using PhotoArchive.Application.Geography;
 
 namespace PhotoArchive.Infrastructure.Geography;
 
-public sealed class RegionalReverseGeocoder(IOfflineReverseGeocoder worldwide, LocalReverseGeocoder australia) : IOfflineReverseGeocoder
+public sealed class RegionalReverseGeocoder(IOfflineReverseGeocoder worldwide, LocalReverseGeocoder australia) : IOfflineReverseGeocoder, IOfflineBasemap
 {
+    public MapBasemap ReadBasemap(CancellationToken cancellation=default) => worldwide is IOfflineBasemap map ? map.ReadBasemap(cancellation) : new([],"Offline coordinate grid; worldwide basemap unavailable.");
     public GeographicPackInfo Availability
     {
         get
