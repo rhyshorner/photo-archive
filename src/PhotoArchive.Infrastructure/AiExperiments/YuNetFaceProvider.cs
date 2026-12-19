@@ -19,7 +19,8 @@ public sealed class YuNetFaceProvider : IFaceProvider,IDisposable
     public const string Preprocessing="yunet-box640-centred-zero-pad-BGR-float255-v1/";
     private readonly InferenceSession session;private readonly SemaphoreSlim serial=new(1);
     public FaceProfile Profile {get;}
-    public YuNetFaceProvider(string path)
+    // Qualified on the bounded NASA/derived fixture set; score is not a probability.
+    public YuNetFaceProvider(string path,double threshold=.7)
     {
         byte[] model;
         using(var file=File.OpenRead(path))
@@ -28,7 +29,7 @@ public sealed class YuNetFaceProvider : IFaceProvider,IDisposable
             if(Convert.ToHexStringLower(SHA256.HashData(model))!=Digest)throw new InvalidDataException("FaceModelIntegrityMismatch");
         }
         OrtEnv.Instance().DisableTelemetryEvents();
-        Profile=new("OpenCV-Zoo/YuNet-2023mar@"+Revision,Digest,"ONNXRuntime-"+typeof(InferenceSession).Assembly.GetName().Version+"-CPU-threads4",Preprocessing+SkiaImageDecoder.DefaultPolicy.Decoder);
+        Profile=new("OpenCV-Zoo/YuNet-2023mar@"+Revision,Digest,"ONNXRuntime-"+typeof(InferenceSession).Assembly.GetName().Version+"-CPU-threads4",Preprocessing+SkiaImageDecoder.DefaultPolicy.Decoder,Threshold:threshold);Profile.Validate();
         using var options=new SessionOptions {IntraOpNumThreads=4,InterOpNumThreads=1,ExecutionMode=ExecutionMode.ORT_SEQUENTIAL,GraphOptimizationLevel=GraphOptimizationLevel.ORT_ENABLE_ALL};
         session=new(model,options);
         try {

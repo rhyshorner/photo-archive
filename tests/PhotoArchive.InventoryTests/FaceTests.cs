@@ -60,6 +60,8 @@ public sealed class FaceTests
     {
         using var f=new Fixture();Assert.Throws<FileNotFoundException>(()=>new YuNetFaceProvider(Path.Combine(f.Base,"missing.onnx")));
         var invalid=Path.Combine(f.Base,"invalid.onnx");File.WriteAllText(invalid,"not approved model weights");Assert.Throws<InvalidDataException>(()=>new YuNetFaceProvider(invalid));
+        File.WriteAllBytes(invalid,new byte[232589]);Assert.Throws<InvalidDataException>(()=>new YuNetFaceProvider(invalid));
+        Assert.Equal(.7,new FaceProfile("test","test","test","test").Threshold);
         Assert.Throws<InventoryPolicyException>(()=>f.Store.EnqueueProcessing(Guid.NewGuid(),new("",false,false,new("unused","1","local","unused","unused","",null,0,false),new()),false,false,false,false,discover:false,faces:true));
     }
     private static (StorageSource Source,WindowsArchiveFileSystem Files) Seed(Fixture f)

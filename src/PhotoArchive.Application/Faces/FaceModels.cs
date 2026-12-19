@@ -9,7 +9,7 @@ public sealed record FacePoint(double X,double Y);
 // Optional five-point order follows YuNet: right eye, left eye, nose, right mouth, left mouth.
 // Boxes/points are in the orientation-corrected full photograph; scores are not probabilities.
 public sealed record DetectedFace(string Id,double X,double Y,double Width,double Height,double Score,IReadOnlyList<FacePoint> Landmarks);
-public sealed record FaceProfile(string Model,string Digest,string Runtime,string Preprocessing,int Edge=640,double Threshold=.8,double Overlap=.3,int MaximumFaces=256)
+public sealed record FaceProfile(string Model,string Digest,string Runtime,string Preprocessing,int Edge=640,double Threshold=.7,double Overlap=.3,int MaximumFaces=256)
 {
     [System.Text.Json.Serialization.JsonIgnore] public string Key=>JsonSerializer.Serialize(this);
     public void Validate(){if(new[]{Model,Digest,Runtime,Preprocessing}.Any(s=>string.IsNullOrWhiteSpace(s)||s.Length>1024)||Edge!=640||!double.IsFinite(Threshold)||Threshold is <.1 or >1||!double.IsFinite(Overlap)||Overlap is <.01 or >.9||MaximumFaces is <1 or >256)throw new ArgumentException("Unsupported face profile.");}
