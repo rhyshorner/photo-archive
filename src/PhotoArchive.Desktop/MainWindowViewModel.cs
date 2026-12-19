@@ -14,13 +14,21 @@ internal sealed class MainWindowViewModel(InventoryService? service, string work
     PhotoArchive.Application.Semantics.ISemanticProvider? semantic = null,
     PhotoArchive.Application.Ocr.IOcrProvider? ocr = null,
     string ocrAvailability = "OCR unavailable: configure PHOTOARCHIVE_OCR_DATA and restart.",
-    PhotoArchive.Application.Geography.IOfflineReverseGeocoder? geocoder = null) : INotifyPropertyChanged
+    PhotoArchive.Application.Geography.IOfflineReverseGeocoder? geocoder = null,
+    PhotoArchive.Application.Faces.IFaceProvider? faces = null,string faceAvailability = "Face detection unavailable: configure PHOTOARCHIVE_FACE_MODEL after approval.") : INotifyPropertyChanged
 {
     public PhotoArchive.Application.Geography.IOfflineReverseGeocoder? Geocoder => geocoder;
     public PhotoArchive.Application.AiExperiments.IDescriptionCatalogue? Descriptions => descriptions;
     public PhotoArchive.Application.Semantics.ISemanticProvider? Semantic => semantic;
     public PhotoArchive.Application.Ocr.IOcrProvider? Ocr => ocr;
     public string OcrAvailability => ocrAvailability;
+    public PhotoArchive.Application.Faces.IFaceProvider? Faces => faces;
+    public string FaceAvailability => faceAvailability;
+    public int FaceStatusIndex {get;set;}
+    public int FacePresenceIndex {get;set;}
+    public IReadOnlyList<string> FaceStatuses {get;}=["Any face processing status","Detected","No faces detected","Unsupported","Failed","Stale/incompatible","Not processed"];
+    public IReadOnlyList<string> FacePresence {get;}=["Any face presence","Faces detected","No faces detected"];
+
     public PhotoArchive.Application.Ocr.IOcrCatalogue? OcrCatalogue => descriptions as PhotoArchive.Application.Ocr.IOcrCatalogue;
     public string OcrCoverageLine { get; private set; } = "OCR coverage is loading.";
     private readonly SemaphoreSlim updates = new(1);
@@ -310,7 +318,7 @@ internal sealed class MainWindowViewModel(InventoryService? service, string work
             new VisualFilter(VisualStatusIndex > 0 ? (VisualStatus)(VisualStatusIndex - 1) : null,
                 VisualRelationshipIndex == 2 ? true : null, VisualRelationshipIndex == 1),
             new PhotoArchive.Application.Geography.GeographicFilter(GeographicStatusIndex > 0
-                ? (PhotoArchive.Application.Geography.GeographicState)(GeographicStatusIndex - 1) : null, Flag(GeographicAvailableIndex)));
+                ? (PhotoArchive.Application.Geography.GeographicState)(GeographicStatusIndex - 1) : null, Flag(GeographicAvailableIndex)),new PhotoArchive.Application.Faces.FaceFilter(FaceStatusIndex>0?(PhotoArchive.Application.Faces.FaceStatus)(FaceStatusIndex-1):null,Flag(FacePresenceIndex)));
         previous.Clear();
         cursor = null;
         await LoadPage(inventory);
@@ -576,7 +584,7 @@ internal sealed class MainWindowViewModel(InventoryService? service, string work
         var segments = new[] { $"Metadata: {item.MetadataState}", projection?.Format, projection?.CaptureDate,
             projection?.Width is int width && projection.Height is int height ? $"{width} × {height}" : null,
             projection?.Camera, item.SpatiallySearchable ? "GPS: eligible WGS84 observation" :
-                projection?.HasGps == true ? "GPS recorded; spatial evidence unavailable" : projection is null ? null : "No GPS observations", item.TemporalLocation };
+                projection?.HasGps == true ? "GPS recorded; spatial evidence unavailable" : projection is null ? null : "No GPS observations", item.TemporalLocation, item.FaceState==PhotoArchive.Application.Faces.FaceStatus.Complete?$"Faces: {item.FaceCount} detected":$"Faces: {item.FaceState}" };
         return string.Join(" · ", segments.Where(value => !string.IsNullOrWhiteSpace(value)));
     }
 

@@ -123,6 +123,7 @@ public sealed class ContextualCompletionTests(ITestOutputHelper output)
         using var f=new Fixture();var source=Seed(f);await f.Store.RebuildGeographyAsync();Cache(f,Id(2),"same");Cache(f,Id(3),"same");
         Queue(f.Store,source);await Worker(f).RunNextAsync();var prior=f.Store.ReadTemporalLocation(Id(3))!;f.Store.DecideTemporalLocation(Id(3),prior.EvidenceKey,PlaceDecision.Rejected);
         var pending=Queue(f.Store,source);
+        f.RemoveFaceSchemaForLegacyTest();
         using(var c=f.Connect())using(var q=c.CreateCommand()){
             var old=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("contextual-observed-location-v2"+JsonSerializer.Serialize(new TemporalLocationPolicy()))));
             q.CommandText="UPDATE temporal_settings SET policy=@old;UPDATE temporal_runs SET policy=@old,evidence_key='old-review',record_json=json_set(record_json,'$.Algorithm','contextual-observed-location-v2','$.EvidenceKey','old-review');UPDATE temporal_decisions SET evidence_key='old-review';PRAGMA user_version=14;";q.Parameters.AddWithValue("@old",old);q.ExecuteNonQuery();

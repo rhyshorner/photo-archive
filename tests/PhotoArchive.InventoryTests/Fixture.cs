@@ -41,11 +41,16 @@ internal sealed class Fixture : IDisposable
 
     internal void RemoveTemporalSchemaForLegacyTest()
     {
+        RemoveFaceSchemaForLegacyTest();
         using var c = Connect(); using var q = c.CreateCommand(); q.CommandText = "SELECT name FROM sqlite_schema WHERE type='trigger' AND name LIKE 'temporal_%'";
         var names = new List<string>(); using (var r = q.ExecuteReader()) while (r.Read()) names.Add(r.GetString(0));
         foreach (var name in names) { q.CommandText = "DROP TRIGGER \"" + name.Replace("\"", "\"\"", StringComparison.Ordinal) + "\""; q.ExecuteNonQuery(); }
         q.CommandText = "DROP TABLE contextual_keys;DROP TABLE temporal_decisions;DROP TABLE temporal_current;DROP TABLE temporal_runs;DROP TABLE temporal_jobs;DROP TABLE temporal_inputs;DROP TABLE temporal_settings;ALTER TABLE sources DROP COLUMN temporal_generation;";
         q.ExecuteNonQuery();
+    }
+    internal void RemoveFaceSchemaForLegacyTest()
+    {
+        using var c=Connect();using var q=c.CreateCommand();q.CommandText="DROP TABLE face_detections;DROP TABLE face_current;DROP TABLE face_runs;DROP TABLE face_jobs;DROP TABLE face_settings;";q.ExecuteNonQuery();
     }
 
     public void Put(string relative, string content = "synthetic fixture")

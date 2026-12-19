@@ -193,6 +193,8 @@
             <ComboBox Width="174" ItemsSource="{Binding MembershipOptions}" SelectedIndex="{Binding MembershipIndex, Mode=TwoWay}" AutomationProperties.Name="Filter by duplicate membership" />
             <ComboBox Width="160" ItemsSource="{Binding VisualStatuses}" SelectedIndex="{Binding VisualStatusIndex, Mode=TwoWay}" AutomationProperties.Name="Filter by visual state" />
             <ComboBox Width="196" ItemsSource="{Binding VisualRelationships}" SelectedIndex="{Binding VisualRelationshipIndex, Mode=TwoWay}" AutomationProperties.Name="Filter by visual relationship" />
+            <ComboBox Width="175" ItemsSource="{Binding FaceStatuses}" SelectedIndex="{Binding FaceStatusIndex, Mode=TwoWay}" AutomationProperties.Name="Filter by face processing status" />
+            <ComboBox Width="175" ItemsSource="{Binding FacePresence}" SelectedIndex="{Binding FacePresenceIndex, Mode=TwoWay}" AutomationProperties.Name="Filter by detected face presence" />
             <Button Content="Apply filters" Click="ApplyFilters" IsEnabled="{Binding Ready}" />
           </WrapPanel>
           <Grid Grid.Row="1" Margin="8,0,16,0" ColumnDefinitions="1.1*,1.65*,*,65,75,126,128">

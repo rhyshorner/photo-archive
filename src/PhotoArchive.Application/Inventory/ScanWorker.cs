@@ -13,7 +13,8 @@ public sealed class ScanWorker(
     PhotoArchive.Application.Ocr.IOcrWorker? ocr = null,
     PhotoArchive.Application.Geography.IGeographicEnrichmentWorker? geography = null,
     PhotoArchive.Application.Places.ISavedPlaceWorker? places = null,
-    PhotoArchive.Application.Geography.ITemporalLocationWorker? temporal = null)
+    PhotoArchive.Application.Geography.ITemporalLocationWorker? temporal = null,
+    PhotoArchive.Application.Faces.IFaceWorker? faces = null)
 {
     public const int BatchSize = 128;
     public static readonly TimeSpan LeaseDuration = TimeSpan.FromSeconds(30);
@@ -111,6 +112,11 @@ public sealed class ScanWorker(
                 {
                     var processor = description ?? throw new ArchiveReadException("DescriptionWorkerUnavailable");
                     await processor.ProcessAsync(lease, stopped.Token).ConfigureAwait(false);
+                }
+                else if(lease.Kind==JobKind.FaceDetection)
+                {
+                    var processor=faces??throw new ArchiveReadException("FaceWorkerUnavailable");
+                    await processor.ProcessAsync(lease,stopped.Token).ConfigureAwait(false);
                 }
                 else
                 {

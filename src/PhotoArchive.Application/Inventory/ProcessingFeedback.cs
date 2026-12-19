@@ -14,6 +14,11 @@ public static class ProcessingFeedback
 
     public static string Explain(string issue) => issue switch
     {
+        "FaceProviderUnavailable" or "FaceWorkerUnavailable" => "Configure the owner-approved local face model with PHOTOARCHIVE_FACE_MODEL and restart; other processing operations remain available.",
+        "FaceConfigurationChanged" => "The configured face model or policy differs from the saved job. Cancel that job and explicitly start a compatible workflow.",
+        "FaceInputChanged" => "The photograph or source changed during face processing; refresh the inventory and retry without using stale coordinates.",
+        "FaceRuntimeFailure" => "Local face inference failed. Check the approved model/runtime and inspect private provenance before retrying.",
+        "FaceOutputMalformed" or "FaceOutputBoxInvalid" or "FaceOutputScoreInvalid" => "The detector returned invalid tensors or coordinates. No face detections from that attempt were accepted.",
         "SavedPlaceInputChanged" => "Cached evidence or place definitions changed during matching. The durable job will retry; review and recalculate stale associations.",
         "OcrProviderUnavailable" or "OcrHostUnavailable" or "OcrNativeRuntimeUnavailable" => "Check the bundled local OCR runtime, configure PHOTOARCHIVE_OCR_DATA with the approved English data and restart PhotoArchive.",
         "OcrHostRejectedInputOrModel" => "The OCR host rejected the prepared input or English data. Check the approved data checksum and image decoding limits.",

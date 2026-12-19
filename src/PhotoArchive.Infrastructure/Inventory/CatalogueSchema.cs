@@ -4,7 +4,7 @@ namespace PhotoArchive.Infrastructure.Inventory;
 
 public sealed partial class SqliteCatalogue
 {
-    private const int SchemaVersion = 15;
+    private const int SchemaVersion = 16;
 
     private static void Migrate(SqliteConnection connection)
     {
@@ -280,6 +280,25 @@ public sealed partial class SqliteCatalogue
                 """);
             invalidate.ExecuteNonQuery();
             UpgradeLocationPolicies(transaction, "contextual-observed-location-v2");
+        }
+        if(current<16)
+        {
+            using var faces=Command(transaction,"""
+                DROP INDEX active_source_kind;
+                ALTER TABLE jobs RENAME COLUMN kind TO previous_kind;
+                ALTER TABLE jobs ADD COLUMN kind INTEGER NOT NULL DEFAULT 0 CHECK(kind BETWEEN 0 AND 10);
+                UPDATE jobs SET kind=previous_kind;
+                ALTER TABLE jobs DROP COLUMN previous_kind;
+                CREATE UNIQUE INDEX active_source_kind ON jobs(source_id,kind) WHERE state<4;
+                CREATE TABLE face_jobs(job_id INTEGER PRIMARY KEY REFERENCES jobs(id),configuration TEXT NOT NULL,profile TEXT NOT NULL,cursor INTEGER NOT NULL DEFAULT 0);
+                CREATE TABLE face_runs(id INTEGER PRIMARY KEY,job_id INTEGER NOT NULL REFERENCES jobs(id),occurrence_id TEXT NOT NULL REFERENCES occurrences(id),
+                    revision INTEGER NOT NULL,profile TEXT NOT NULL,input_identity TEXT NOT NULL,result TEXT NOT NULL,status INTEGER NOT NULL CHECK(status BETWEEN 0 AND 3),created_at INTEGER NOT NULL);
+                CREATE INDEX face_reuse ON face_runs(profile,input_identity,id DESC) WHERE status IN(0,1);
+                CREATE TABLE face_current(occurrence_id TEXT PRIMARY KEY REFERENCES occurrences(id),run_id INTEGER NOT NULL REFERENCES face_runs(id));
+                CREATE TABLE face_detections(id INTEGER PRIMARY KEY,run_id INTEGER NOT NULL REFERENCES face_runs(id),detection_id TEXT NOT NULL,record_json TEXT NOT NULL,UNIQUE(run_id,detection_id));
+                CREATE TABLE face_settings(id INTEGER PRIMARY KEY CHECK(id=1),profile TEXT NOT NULL);
+                PRAGMA user_version=16;
+                """);faces.ExecuteNonQuery();
         }
         transaction.Commit();
     }

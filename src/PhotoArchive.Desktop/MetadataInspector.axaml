@@ -25,6 +25,19 @@
           </ItemsControl>
         </ScrollViewer>
       </TabItem>
+      <TabItem x:Name="FacesTab" Header="Faces (local)">
+        <Grid RowDefinitions="Auto,*" Margin="0,8">
+          <TextBlock x:Name="FaceSummary" TextWrapping="Wrap" />
+          <Grid Grid.Row="1" ColumnDefinitions="*,180">
+            <local:FaceOverlay x:Name="FacePhotograph" />
+            <StackPanel Grid.Column="1" Spacing="6" Margin="8,0,0,0">
+              <ListBox x:Name="FaceChoices" Height="130" AutomationProperties.Name="Detected faces" />
+              <Image x:Name="SelectedFacePreview" Height="140" Stretch="Uniform" AutomationProperties.Name="Selected face preview" />
+              <TextBlock Text="Select a box or a detected face. Preview is temporary; no face crop is saved." TextWrapping="Wrap" />
+            </StackPanel>
+          </Grid>
+        </Grid>
+      </TabItem>
       <TabItem Header="Raw evidence">
         <ListBox ItemsSource="{Binding Raw}" Margin="0,12,0,0" AutomationProperties.Name="Source qualified metadata evidence">
           <ListBox.ItemTemplate>

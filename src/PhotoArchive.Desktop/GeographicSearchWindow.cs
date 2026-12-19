@@ -128,7 +128,7 @@ internal sealed class GeographicSearchWindow : Window
             var metadata = store.ReadMetadata(hit.Occurrence);
             var row = new InventoryRow(hit.Occurrence, hit.Name, hit.Path, hit.Source, "", "", "", "", metadata?.Status ?? MetadataStatus.Pending, "Stored metadata");
             await new MetadataInspector(row, metadata, store.ReadDescription(hit.Occurrence), store.ReadOcr(hit.Occurrence), store.ReadGeography(hit.Occurrence),
-                await Task.Run(() => store.ReadEnrichment(hit.Occurrence, geocoder?.Availability.Identity))).ShowDialog(this);
+                await Task.Run(() => store.ReadEnrichment(hit.Occurrence, geocoder?.Availability.Identity)),catalogue:store).ShowDialog(this);
         };
         Content = new ScrollViewer
         {

@@ -118,6 +118,11 @@ public sealed partial class SqliteCatalogue
                 parameters.Add(("camera", metadata.Camera.Trim()));
             }
         }
+        if(filter.Faces is { } faceFilter)
+        {
+            if(faceFilter.Status is { } faceStatus){conditions.Add($"({FaceStatusSql})=@faceStatus");parameters.Add(("faceStatus",(int)faceStatus));}
+            if(faceFilter.Present is bool present){conditions.Add($"({FaceStatusSql})=@facePresence");parameters.Add(("facePresence",present?0:1));}
+        }
         if (filter.Binary is { } binary)
         {
             if (binary.Status is { } status)
@@ -168,9 +173,10 @@ public sealed partial class SqliteCatalogue
                         WHEN json_extract(r.record_json,'$.Result.Outcome')=2 THEN 'Location inference: conflicting evidence'
                         WHEN td.evidence_key=r.evidence_key AND td.decision=1 THEN 'Location suggestion: manually confirmed; inspect provenance'
                         WHEN td.evidence_key=r.evidence_key AND td.decision=2 THEN 'Location suggestion: manually rejected'
-                        ELSE 'Location suggestion: unreviewed; inspect evidence' END
+                        ELSE 'Location suggestion: unreviewed; inspect evidence' END,({FaceStatusSql}),COALESCE(json_array_length(fr.result,'$.Faces'),0)
             FROM occurrences i JOIN sources s ON s.id=i.source_id
             LEFT JOIN metadata_current m ON m.occurrence_id=i.id
+            LEFT JOIN face_current fc ON fc.occurrence_id=i.id LEFT JOIN face_runs fr ON fr.id=fc.run_id
             LEFT JOIN geographic_current g ON g.occurrence_id=i.id
             LEFT JOIN binary_current p ON p.occurrence_id=i.id
             LEFT JOIN binary_attempts b ON b.id=p.attempt_id
@@ -201,7 +207,7 @@ public sealed partial class SqliteCatalogue
                 Utc(reader.GetInt64(10)), (FileAttributes)reader.GetInt32(11), Time(reader.GetInt64(12)),
                 Time(reader.GetInt64(13)), reader.GetInt64(14), (FileAvailability)reader.GetInt32(15),
                 reader.GetInt64(16), metadataState, projection, (BinaryStatus)reader.GetInt32(24), reader.GetInt64(25),
-                (VisualStatus)reader.GetInt32(26), reader.GetBoolean(27), reader.GetBoolean(28), reader.GetBoolean(29), Text(reader, 30)));
+                (VisualStatus)reader.GetInt32(26), reader.GetBoolean(27), reader.GetBoolean(28), reader.GetBoolean(29), Text(reader, 30), (PhotoArchive.Application.Faces.FaceStatus)reader.GetInt32(31),reader.GetInt32(32)));
         }
 
         return new InventoryPage(items, null);

@@ -14,7 +14,8 @@ internal sealed class DescriptionWindow : Window
     public DescriptionWindow(SqliteCatalogue store, StorageSource? source, PhotoArchive.Application.Semantics.ISemanticProvider? semantic = null,
         PhotoArchive.Application.Ocr.IOcrProvider? ocrProvider = null,
         string ocrAvailability = "OCR unavailable: configure PHOTOARCHIVE_OCR_DATA and restart.",
-        PhotoArchive.Application.Geography.IOfflineReverseGeocoder? geocoder = null)
+        PhotoArchive.Application.Geography.IOfflineReverseGeocoder? geocoder = null,
+        PhotoArchive.Application.Faces.IFaceProvider? faceProvider = null,string faceAvailability="Face detection unavailable: configure PHOTOARCHIVE_FACE_MODEL after approval.")
     {
         Title = "Process folder";
         Width = 700;
@@ -69,7 +70,8 @@ internal sealed class DescriptionWindow : Window
             new TextBlock { Text = "Maximum time from each reference (minutes, up to 60)" }, temporalMinutes,
             new TextBlock { Text = "Maximum geographic spread including GPS accuracy (metres)" }, temporalMetres,
             new TextBlock { Text = "References need current observed GPS and stay within the selected scope. Reliable shared capture clocks or qualified cached visual/context evidence can support suggestions. Visual similarity and AI/OCR are not verified geography.", TextWrapping = Avalonia.Media.TextWrapping.Wrap } } } };
-        var operations = new[] { discover, metadata, binary, visual, ai, embeddings, ocr, geography, savedPlaces, temporal };
+        var faces=new CheckBox {Content="Detect faces (local AI)",IsChecked=false,IsEnabled=faceProvider is not null};
+        var operations = new[] { discover, metadata, binary, visual, ai, embeddings, ocr, geography, savedPlaces, temporal, faces };
         PhotoArchive.Application.Geography.TemporalLocationPolicy TemporalPolicy()
         {
             var policy = new PhotoArchive.Application.Geography.TemporalLocationPolicy(checked((int)(double.Parse(temporalMinutes.Text ?? "", System.Globalization.CultureInfo.InvariantCulture) * 60)),
@@ -77,7 +79,7 @@ internal sealed class DescriptionWindow : Window
         }
         var all = new Button { Content = "Select all" };
         var clear = new Button { Content = "Clear selection" };
-        all.Click += (_, _) => { foreach (var operation in operations) operation.IsChecked = true; };
+        all.Click += (_, _) => { foreach (var operation in operations.Where(o=>o.IsEnabled)) operation.IsChecked = true; };
         clear.Click += (_, _) => { foreach (var operation in operations) operation.IsChecked = false; };
         string? selectedPath = null;
         DescriptionScope? prepared = null;
@@ -127,6 +129,7 @@ internal sealed class DescriptionWindow : Window
                 status.Text = ocrAvailability;
                 return;
             }
+            if(faces.IsChecked==true&&faceProvider is null){status.Text=faceAvailability;return;}
             if (metadata.IsChecked == true && !File.Exists(Environment.GetEnvironmentVariable("PHOTOARCHIVE_EXIFTOOL")))
             { status.Text = "Set PHOTOARCHIVE_EXIFTOOL to the trusted exiftool.exe and restart PhotoArchive, or deselect metadata."; return; }
             LocalModel model = new("unused", "1", "ollama", "unused", "unused:unused", new string('0', 64), null, 0, true);
@@ -145,7 +148,7 @@ internal sealed class DescriptionWindow : Window
             prepared = new(relative, recursive.IsChecked == true, force.IsChecked == true, model, new());
             var count = await Task.Run(() => source is null ? 0 : store.DescriptionCount(source.Id, prepared));
             eligible = count;
-            var readsOriginals = metadata.IsChecked == true || binary.IsChecked == true || visual.IsChecked == true || ai.IsChecked == true || embeddings.IsChecked == true || ocr.IsChecked == true;
+            var readsOriginals = metadata.IsChecked == true || binary.IsChecked == true || visual.IsChecked == true || ai.IsChecked == true || embeddings.IsChecked == true || ocr.IsChecked == true || faces.IsChecked == true;
             requireDiscovery = discover.IsChecked == true || count == 0 && readsOriginals;
             status.Text = count == 0 ? "Eligible count is unknown until discovery." :
                 $"{count} known eligible images. Estimated AI duration {TimeSpan.FromSeconds(ai.IsChecked == true ? count * (models.SelectedIndex == 0 ? 9 : 6) : 0):g}. Compatible results can be reused.";
@@ -164,7 +167,7 @@ internal sealed class DescriptionWindow : Window
                     binary.IsChecked == true, visual.IsChecked == true, ai.IsChecked == true, requireDiscovery,
                     embeddings.IsChecked == true, semantic?.Space, ocr.IsChecked == true, ocrProvider?.Profile,
                     geography.IsChecked == true, geography.IsChecked == true || temporal.IsChecked == true ? await Task.Run(() => geocoder?.Availability.Identity) : null, savedPlaces.IsChecked == true,
-                    temporal.IsChecked == true, temporal.IsChecked == true ? TemporalPolicy() : null);
+                    temporal.IsChecked == true, temporal.IsChecked == true ? TemporalPolicy() : null,faces.IsChecked==true,faceProvider?.Profile);
                 status.Text = $"Folder workflow {job} queued. Review progress in Jobs.";
                 start.IsEnabled = false;
             }
@@ -189,7 +192,7 @@ internal sealed class DescriptionWindow : Window
             {
                 Margin = new Thickness(20),
                 Spacing = 12,
-                Children = { sources, choose, folder, register, recursive, discover, metadata, binary, visual, ai, embeddings, ocr, geography, savedPlaces, temporal, temporalSettings, all, clear, force, models, dependencies,
+                Children = { sources, choose, folder, register, recursive, discover, metadata, binary, visual, ai, embeddings, ocr, geography, savedPlaces, temporal, temporalSettings, faces,new TextBlock {Text=faceAvailability,TextWrapping=Avalonia.Media.TextWrapping.Wrap}, all, clear, force, models, dependencies,
                 new TextBlock { Text = semantic is null ? "Semantic model unavailable: configure PHOTOARCHIVE_CLIP_MODEL." : "Semantic model available: CLIP ViT-B/32, local CPU." },
                 new TextBlock { Text = ocrAvailability, TextWrapping = Avalonia.Media.TextWrapping.Wrap },
                 estimate, status, controls }

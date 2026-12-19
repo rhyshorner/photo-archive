@@ -168,7 +168,7 @@ internal sealed class SavedPlacesWindow : Window
             if (results.SelectedItem is not PlaceAssociation a) return;
             var metadata = store.ReadMetadata(a.Occurrence);
             var row = new InventoryRow(a.Occurrence, a.Name, a.Path, a.Source, "", "", "", "", metadata?.Status ?? MetadataStatus.Pending, "Stored metadata");
-            await new MetadataInspector(row, metadata, store.ReadDescription(a.Occurrence), store.ReadOcr(a.Occurrence), store.ReadGeography(a.Occurrence)).ShowDialog(this);
+            await new MetadataInspector(row, metadata, store.ReadDescription(a.Occurrence), store.ReadOcr(a.Occurrence), store.ReadGeography(a.Occurrence),catalogue:store).ShowDialog(this);
         };
         Content = new ScrollViewer { Content = new StackPanel { Margin = new Thickness(20), Spacing = 10, Children = {
             new TextBlock { Text = "Saved places (private, circular WGS84 definitions)", FontSize = 22 }, text, category, archived, find, places, counts,

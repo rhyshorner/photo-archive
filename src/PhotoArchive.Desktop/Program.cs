@@ -25,6 +25,7 @@ internal static class Program
         ExifToolProvider? provider = null;
         PhotoArchive.Infrastructure.AiExperiments.OllamaDescriptionProvider? descriptionProvider = null;
         PhotoArchive.Infrastructure.AiExperiments.ClipSemanticProvider? semanticProvider = null;
+        PhotoArchive.Infrastructure.AiExperiments.YuNetFaceProvider? faceProvider=null;
         Task? worker = null;
         using var worldwideGeocoder = new PhotoArchive.Infrastructure.Geography.LocalReverseGeocoder(Environment.GetEnvironmentVariable("PHOTOARCHIVE_GEO_PACK"));
         using var australianGeocoder = new PhotoArchive.Infrastructure.Geography.LocalReverseGeocoder(Environment.GetEnvironmentVariable("PHOTOARCHIVE_AU_GEO_PACK"), australian: true);
@@ -57,16 +58,23 @@ internal static class Program
                     catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or Microsoft.ML.OnnxRuntime.OnnxRuntimeException)
                     { diagnostics.TraceEvent(TraceEventType.Warning, 3, "Local semantic model unavailable ({0}).", exception.GetType().Name); }
                 }
+                var faceAvailability="Face detection unavailable: configure PHOTOARCHIVE_FACE_MODEL after approved acquisition. No automatic downloads.";
+                if(Environment.GetEnvironmentVariable("PHOTOARCHIVE_FACE_MODEL") is {Length:>0} faceFile)
+                {
+                    try{faceProvider=new(faceFile);faceAvailability="Local YuNet detector available; photographic qualification must be recorded separately. Detection only, no identity recognition.";}
+                    catch(Exception error)when(error is IOException or UnauthorizedAccessException or Microsoft.ML.OnnxRuntime.OnnxRuntimeException){faceAvailability="Face detection unavailable: local model missing, invalid or incompatible.";}
+                }
+                var faceWorker=new PhotoArchive.Infrastructure.AiExperiments.FaceWorker(catalogue,files,observedFiles,faceProvider);
                 var semantic = new PhotoArchive.Infrastructure.AiExperiments.SemanticWorker(catalogue, files, observedFiles, semanticProvider);
                 var ocrProvider = PhotoArchive.Infrastructure.AiExperiments.TesseractOcrProvider.OpenConfigured(
                     Path.Combine(AppContext.BaseDirectory, "PhotoArchive.Desktop.exe"), out var ocrAvailability);
                 var ocr = new PhotoArchive.Infrastructure.AiExperiments.OcrWorker(catalogue, files, observedFiles, ocrProvider);
                 var geographicWorker = new PhotoArchive.Infrastructure.Geography.GeographicEnrichmentWorker(catalogue, geocoder);
                 var scanner = new ScanWorker(catalogue, files, TimeProvider.System, log.Write, extractor, hasher, visual, descriptions, semantic, ocr, geographicWorker, new PhotoArchive.Infrastructure.Places.SavedPlaceWorker(catalogue),
-                    new PhotoArchive.Infrastructure.Geography.TemporalLocationWorker(catalogue));
+                    new PhotoArchive.Infrastructure.Geography.TemporalLocationWorker(catalogue),faceWorker);
                 viewModel = new MainWindowViewModel(new InventoryService(catalogue, files, TimeProvider.System),
                     workspace, catalogue, !string.IsNullOrWhiteSpace(executable), catalogue, width, catalogue, catalogue, semanticProvider, ocrProvider,
-                    ocrAvailability, geocoder);
+                    ocrAvailability, geocoder,faceProvider,faceAvailability);
                 worker = Task.Run(() => scanner.RunAsync(shutdown.Token));
             }
             catch (Exception exception)
@@ -95,6 +103,7 @@ internal static class Program
                     provider?.Dispose();
                     descriptionProvider?.Dispose();
                     semanticProvider?.Dispose();
+                    faceProvider?.Dispose();
                     catalogue?.Dispose();
                 }
             }

@@ -36,13 +36,15 @@ public sealed partial class SqliteCatalogue
         bool discover = true, bool embeddings = false, PhotoArchive.Application.Semantics.EmbeddingSpace? semanticSpace = null,
         bool ocr = false, PhotoArchive.Application.Ocr.OcrProfile? ocrProfile = null,
         bool geography = false, string? geographicPackIdentity = null, bool savedPlaces = false,
-        bool temporalLocation = false, PhotoArchive.Application.Geography.TemporalLocationPolicy? temporalPolicy = null)
+        bool temporalLocation = false, PhotoArchive.Application.Geography.TemporalLocationPolicy? temporalPolicy = null,
+        bool faces = false, PhotoArchive.Application.Faces.FaceProfile? faceProfile = null)
         => Write(transaction =>
     {
         if (geography && string.IsNullOrWhiteSpace(geographicPackIdentity))
             throw new InventoryPolicyException("Install a valid geographic pack before enrichment.");
         if (temporalLocation) (temporalPolicy ?? new()).Validate();
-        if (!discover && !metadata && !binary && !visual && !ai && !embeddings && !ocr && !geography && !savedPlaces && !temporalLocation)
+        if(faces){if(faceProfile is null)throw new InventoryPolicyException("Configure a verified local face model first.");faceProfile.Validate();}
+        if (!discover && !metadata && !binary && !visual && !ai && !embeddings && !ocr && !geography && !savedPlaces && !temporalLocation && !faces)
             throw new InventoryPolicyException("Select at least one processing operation.");
         if (embeddings && semanticSpace is null)
             throw new InventoryPolicyException("Configure the qualified local semantic model before processing.");
@@ -59,7 +61,7 @@ public sealed partial class SqliteCatalogue
             .Concat(visual ? [JobKind.Visual] : []).Concat(ai ? [JobKind.Description] : [])
             .Concat(embeddings ? [JobKind.Semantic] : []).Concat(ocr ? [JobKind.Ocr] : [])
             .Concat(geography ? [JobKind.GeographicEnrichment] : []).Concat(savedPlaces ? [JobKind.SavedPlaces] : [])
-            .Concat(temporalLocation ? [JobKind.TemporalLocation] : []))
+            .Concat(temporalLocation ? [JobKind.TemporalLocation] : []).Concat(faces ? [JobKind.FaceDetection] : []))
         {
             using var insert = Command(transaction, """
                 INSERT INTO jobs(source_id,binding,state,created_at,kind,metadata_upper,metadata_force,
@@ -99,6 +101,11 @@ public sealed partial class SqliteCatalogue
                 using var settings = Command(transaction, "INSERT INTO temporal_settings VALUES(@source,@policy) ON CONFLICT(source_id) DO UPDATE SET policy=excluded.policy",
                     ("source", Id(sourceId)), ("policy", (temporalPolicy ?? new()).Key));
                 settings.ExecuteNonQuery();
+            }
+            if(kind==JobKind.FaceDetection)
+            {
+                using var face=Command(transaction,"INSERT INTO face_jobs(job_id,configuration,profile) VALUES(@id,@config,@profile);INSERT INTO face_settings VALUES(1,@profile) ON CONFLICT(id) DO UPDATE SET profile=excluded.profile;",
+                    ("id",id),("config",JsonSerializer.Serialize(scope)),("profile",JsonSerializer.Serialize(faceProfile)));face.ExecuteNonQuery();
             }
             if (kind == JobKind.SavedPlaces)
                 AddPlaceJob(transaction, sourceId, scope.Folder, scope.Recursive, scope.Force, null, id);

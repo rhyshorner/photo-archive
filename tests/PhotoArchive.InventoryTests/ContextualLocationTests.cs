@@ -230,6 +230,7 @@ public sealed class ContextualLocationTests(ITestOutputHelper output)
         Queue(f.Store, source); await Worker(f).RunNextAsync(); var prior = f.Store.ReadTemporalLocation(Id(3))!;
         f.Store.DecideTemporalLocation(Id(3), prior.EvidenceKey, PlaceDecision.Rejected);
         var pending = Queue(f.Store, source);
+        f.RemoveFaceSchemaForLegacyTest();
         using (var c = f.Connect()) using (var q = c.CreateCommand())
         {
             q.CommandText = "SELECT name FROM sqlite_schema WHERE type='trigger' AND name LIKE 'temporal_context_%'";
