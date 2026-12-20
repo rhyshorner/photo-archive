@@ -119,7 +119,7 @@ public sealed class CatalogueTests
         command.ExecuteNonQuery();
         using var reopened = new SqliteCatalogue(fixture.Catalogue, fixture.Clock);
         command.CommandText = "PRAGMA user_version";
-        Assert.Equal(17L, command.ExecuteScalar());
+        Assert.Equal(18L, command.ExecuteScalar());
         Assert.Equal("Persisted", reopened.Source(source.Id).Name);
         command.CommandText = "PRAGMA journal_mode";
         Assert.Equal("wal", command.ExecuteScalar());

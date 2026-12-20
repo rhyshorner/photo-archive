@@ -4,7 +4,7 @@ namespace PhotoArchive.Infrastructure.Inventory;
 
 public sealed partial class SqliteCatalogue
 {
-    private const int SchemaVersion = 17;
+    private const int SchemaVersion = 18;
 
     private static void Migrate(SqliteConnection connection)
     {
@@ -318,6 +318,25 @@ public sealed partial class SqliteCatalogue
                 CREATE TABLE facial_settings(id INTEGER PRIMARY KEY CHECK(id=1),profile TEXT NOT NULL);
                 PRAGMA user_version=17;
                 """);facial.ExecuteNonQuery();
+        }
+        if (current < 18)
+        {
+            using var people = Command(transaction, """
+                DROP INDEX active_source_kind;
+                ALTER TABLE jobs RENAME COLUMN kind TO previous_kind;
+                ALTER TABLE jobs ADD COLUMN kind INTEGER NOT NULL DEFAULT 0 CHECK(kind BETWEEN 0 AND 12);
+                UPDATE jobs SET kind=previous_kind;
+                ALTER TABLE jobs DROP COLUMN previous_kind;
+                CREATE UNIQUE INDEX active_source_kind ON jobs(source_id,kind) WHERE state<4;
+                CREATE TABLE people_jobs(job_id INTEGER PRIMARY KEY REFERENCES jobs(id),scope TEXT NOT NULL,profile TEXT NOT NULL,rebuild INTEGER NOT NULL);
+                CREATE TABLE people_runs(id INTEGER PRIMARY KEY AUTOINCREMENT,job_id INTEGER NOT NULL REFERENCES jobs(id),scope TEXT NOT NULL,profile TEXT NOT NULL,fingerprint TEXT NOT NULL,created_at INTEGER NOT NULL,current INTEGER NOT NULL,comparisons INTEGER NOT NULL,incremental INTEGER NOT NULL);
+                CREATE INDEX people_scope ON people_runs(scope,current);
+                CREATE TABLE people_groups(run_id INTEGER NOT NULL REFERENCES people_runs(id) ON DELETE CASCADE,group_id TEXT NOT NULL,anchor INTEGER NOT NULL REFERENCES face_detections(id),representative INTEGER NOT NULL REFERENCES face_detections(id),faces INTEGER NOT NULL,photographs INTEGER NOT NULL,PRIMARY KEY(run_id,group_id));
+                CREATE TABLE people_members(run_id INTEGER NOT NULL REFERENCES people_runs(id) ON DELETE CASCADE,face_id INTEGER NOT NULL REFERENCES face_detections(id),vector_id INTEGER NOT NULL REFERENCES facial_vectors(id),photograph TEXT NOT NULL REFERENCES occurrences(id),group_id TEXT,strength INTEGER NOT NULL,evidence TEXT NOT NULL,PRIMARY KEY(run_id,face_id));
+                CREATE INDEX people_members_group ON people_members(run_id,group_id,face_id);
+                PRAGMA user_version=18;
+                """);
+            people.ExecuteNonQuery();
         }
         transaction.Commit();
     }

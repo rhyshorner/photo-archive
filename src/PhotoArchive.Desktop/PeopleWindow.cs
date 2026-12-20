@@ -1,0 +1,178 @@
+using System.Text.Json;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Templates;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using PhotoArchive.Application.Faces;
+using PhotoArchive.Application.Inventory;
+using PhotoArchive.Infrastructure.Inventory;
+
+namespace PhotoArchive.Desktop;
+
+internal sealed class PeopleWindow : Window
+{
+    private sealed record GroupCard(PeopleGroup Group, string Label);
+    private sealed record MemberCard(PeopleBrowseMember Member, Bitmap? Preview);
+    public PeopleWindow(SqliteCatalogue store)
+    {
+        Title = "Recurring people"; Width = 1120; Height = 850;
+        var registered = store.Sources();
+        var source = new ComboBox { ItemsSource = new[] { "Entire catalogue (explicit selection)" }.Concat(registered.Select(s => s.Name)).ToArray(), SelectedIndex = -1, PlaceholderText = "Choose discovery scope" };
+        var folder = new TextBox { PlaceholderText = "Relative folder (empty = source root)" };
+        var recursive = new CheckBox { Content = "Include subfolders", IsChecked = false };
+        var discover = new Button { Content = "Discover recurring people (local AI)" };
+        var rebuild = new CheckBox { Content = "Rebuild groups (force)", IsChecked = false };
+        var refresh = new Button { Content = "Refresh people" };
+        var status = new TextBlock { Text = "Choose a source/folder or explicitly select the entire catalogue. Only cached current compatible embeddings are used. Detection and embedding generation are separate Process folder operations.", TextWrapping = TextWrapping.Wrap };
+        var processing = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        var provenance = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        var runs = new ComboBox { PlaceholderText = "Completed discovery runs" };
+        runs.ItemTemplate = new FuncDataTemplate<PeopleRun>((run, _) => new TextBlock { Text = run is null ? "" : $"Run {run.Id} · {run.CreatedAt:g} · {(run.Current ? "published" : "superseded")} · {run.Scope.Label}", TextWrapping = TextWrapping.Wrap });
+        var groups = new ListBox { Height = 240 };
+        groups.ItemTemplate = new FuncDataTemplate<GroupCard>((card, _) => new Border { Padding = new Thickness(8), Child = new TextBlock { Text = card is null ? "" : $"{card.Label}\n{card.Group.Faces} face instances · {card.Group.Photographs} distinct photographs\nReference {card.Group.Id}", TextWrapping = TextWrapping.Wrap } });
+        var representative = new Image { Height = 100, Stretch = Stretch.Uniform };
+        var mode = new ComboBox { ItemsSource = new[] { "Selected candidate group", "Unassigned faces", "Ambiguous faces" }, SelectedIndex = 0 };
+        var photographs = new CheckBox { Content = "Distinct photograph gallery (clear for face instances)", IsChecked = true };
+        var members = new ListBox { Height = 270 };
+        members.ItemsPanel = new FuncTemplate<Panel?>(() => new WrapPanel { Orientation = Orientation.Horizontal });
+        members.ItemTemplate = new FuncDataTemplate<MemberCard>((card, _) => new StackPanel { Width = 180, Margin = new Thickness(5), Spacing = 4, Children = {
+            new Image { Source = card?.Preview, Height = 100, Stretch = Stretch.Uniform },
+            new TextBlock { Text = card is null ? "" : $"{card.Member.Name}\n{card.Member.Evidence.Strength} · face {card.Member.Evidence.Face}", TextWrapping = TextWrapping.Wrap } } });
+        var evidence = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        var inspect = new Button { Content = "Inspect people photograph", IsEnabled = false };
+        var nextGroups = new Button { Content = "Next candidate groups" }; var priorGroups = new Button { Content = "Previous candidate groups" };
+        var nextMembers = new Button { Content = "Next people photographs" }; var priorMembers = new Button { Content = "Previous people photographs" };
+        void Name(Control c, string name) => Avalonia.Automation.AutomationProperties.SetName(c, name);
+        Name(source, "People discovery source"); Name(folder, "People relative folder"); Name(runs, "People runs"); Name(groups, "Candidate people"); Name(members, "People photographs"); Name(representative, "Candidate representative preview"); Name(mode, "People membership filter");
+        var lifetime = new CancellationTokenSource(); var token = lifetime.Token; CancellationTokenSource? load = null;
+        var thumbnails = new MapThumbnails(store); var bitmaps = new List<Bitmap>(); Bitmap? representativeBitmap = null;
+        int groupOffset = 0, memberOffset = 0, sequence = 0; long? job = null; bool closed = false;
+        async Task Safe(Func<Task> action)
+        {
+            try { await action(); }
+            catch (OperationCanceledException) { }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InventoryPolicyException or ArgumentException or Microsoft.Data.Sqlite.SqliteException or JsonException)
+            { if (!closed) status.Text = "People view unavailable (" + e.GetType().Name + "). Refresh cached evidence or explicitly rebuild stale results. Existing results remain private."; }
+        }
+        async Task LoadMembers()
+        {
+            load?.Cancel(); load?.Dispose(); load = CancellationTokenSource.CreateLinkedTokenSource(token); var ct = load.Token; var request = ++sequence;
+            members.ItemsSource = null; inspect.IsEnabled = false; evidence.Text = "";
+            foreach (var b in bitmaps) b.Dispose(); bitmaps.Clear();
+            if (runs.SelectedItem is not PeopleRun run) return;
+            var selected = (groups.SelectedItem as GroupCard)?.Group;
+            if (mode.SelectedIndex == 0 && selected is null) return;
+            var filter = mode.SelectedIndex == 1 ? PeopleMembership.Unassigned : mode.SelectedIndex == 2 ? PeopleMembership.Ambiguous : (PeopleMembership?)null;
+            var group = filter is null ? selected?.Id : null; var distinct = photographs.IsChecked == true;
+            var page = await Task.Run(() => store.PeopleMembers(run.Id, group, filter, memberOffset, distinct), ct);
+            if (ct.IsCancellationRequested || request != sequence) return;
+            var cards = new System.Collections.ObjectModel.ObservableCollection<MemberCard>(); members.ItemsSource = cards;
+            foreach (var member in page)
+            {
+                ct.ThrowIfCancellationRequested(); Bitmap? bitmap = null;
+                try
+                {
+                    byte[] bytes;
+                    if (distinct)
+                    {
+                        var target = await Task.Run(() => store.FacePreviewTarget(member.Evidence.Photograph), ct);
+                        bytes = await thumbnails.Read(new(0, member.Evidence.Photograph, target.Source, member.Name, target.Path, ""), ct);
+                    }
+                    else bytes = await Task.Run(() => MetadataInspector.CandidatePreview(store, new(member.Evidence.Face, member.Evidence.Photograph, member.Name, member.Path, member.Source, 0), ct), ct);
+                    if (ct.IsCancellationRequested || request != sequence) return;
+                    using var stream = new MemoryStream(bytes); bitmap = new Bitmap(stream); bitmaps.Add(bitmap);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or InventoryPolicyException) { }
+                cards.Add(new(member, bitmap));
+            }
+            status.Text = $"{page.Count} {(distinct ? "distinct photographs" : "face instances")} on this page · offset {memberOffset}. Groups are experimental suggestions requiring review.";
+            nextMembers.IsEnabled = page.Count == 50; priorMembers.IsEnabled = memberOffset > 0;
+        }
+        async Task LoadGroups()
+        {
+            if (runs.SelectedItem is not PeopleRun run) return;
+            var page = await Task.Run(() => store.PeopleGroups(run.Id, groupOffset), token);
+            if (closed) return;
+            groups.ItemsSource = page.Select((g, n) => new GroupCard(g, $"Candidate person {groupOffset + n + 1:000}")).ToArray();
+            nextGroups.IsEnabled = page.Count == 50; priorGroups.IsEnabled = groupOffset > 0;
+            if (page.Count > 0) groups.SelectedIndex = 0; else await LoadMembers();
+        }
+        async Task Refresh()
+        {
+            var data = await Task.Run(store.PeopleRuns, token); if (closed) return; runs.ItemsSource = data; if (data.Count > 0) runs.SelectedIndex = 0;
+        }
+        runs.SelectionChanged += async (_, _) => await Safe(async () =>
+        {
+            if (runs.SelectedItem is not PeopleRun run) return;
+            var current = await Task.Run(() => store.PeopleRunCurrent(run, token), token); if (closed || runs.SelectedItem is not PeopleRun selectedRun || selectedRun.Id != run.Id) return;
+            provenance.Text = $"Run {run.Id} · {(current ? "current" : "STALE / superseded — rebuild explicitly")} · {run.Scope.Label}\n{run.Profile}\n{run.Comparisons:N0} comparisons · {(run.Incremental ? "incremental" : "rebuilt")} · {run.CreatedAt:O}\nSensitive local biometric suggestions; no confirmed identities. Missing/disconnected originals may have unavailable previews.";
+            groupOffset = memberOffset = 0; await LoadGroups();
+        });
+        groups.SelectionChanged += async (_, _) => await Safe(async () =>
+        {
+            representative.Source = null; representativeBitmap?.Dispose(); representativeBitmap = null; memberOffset = 0;
+            await LoadMembers();
+            if (runs.SelectedItem is not PeopleRun run || groups.SelectedItem is not GroupCard card) return;
+            var selected = card.Group.Id; var ct = load?.Token ?? token;
+            var member = await Task.Run(() => store.PeopleRepresentative(run.Id, selected), ct); if (member is null) return;
+            try
+            {
+                var bytes = await Task.Run(() => MetadataInspector.CandidatePreview(store, new(member.Evidence.Face, member.Evidence.Photograph, member.Name, member.Path, member.Source, 0), ct), ct);
+                if (closed || ct.IsCancellationRequested || (groups.SelectedItem as GroupCard)?.Group.Id != selected) return;
+                using var stream = new MemoryStream(bytes); representativeBitmap = new Bitmap(stream); representative.Source = representativeBitmap;
+                Avalonia.Automation.AutomationProperties.SetHelpText(representative, "Temporary representative preview loaded");
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InventoryPolicyException) { }
+        });
+        mode.SelectionChanged += async (_, _) => await Safe(async () => { memberOffset = 0; await LoadMembers(); });
+        photographs.IsCheckedChanged += async (_, _) => await Safe(async () => { memberOffset = 0; await LoadMembers(); });
+        refresh.Click += async (_, _) => await Safe(Refresh);
+        nextGroups.Click += async (_, _) => await Safe(async () => { groupOffset += 50; await LoadGroups(); });
+        priorGroups.Click += async (_, _) => await Safe(async () => { groupOffset = Math.Max(0, groupOffset - 50); await LoadGroups(); });
+        nextMembers.Click += async (_, _) => await Safe(async () => { memberOffset += 50; await LoadMembers(); });
+        priorMembers.Click += async (_, _) => await Safe(async () => { memberOffset = Math.Max(0, memberOffset - 50); await LoadMembers(); });
+        members.SelectionChanged += (_, _) =>
+        {
+            inspect.IsEnabled = members.SelectedItem is MemberCard;
+            evidence.Text = members.SelectedItem is MemberCard card ? JsonSerializer.Serialize(card.Member.Evidence, new JsonSerializerOptions { WriteIndented = true }) : "";
+        };
+        inspect.Click += async (_, _) => await Safe(async () =>
+        {
+            if (members.SelectedItem is not MemberCard card) return; var member = card.Member; var id = member.Evidence.Photograph;
+            var metadata = await Task.Run(() => store.ReadMetadata(id), token);
+            var row = new InventoryRow(id, member.Name, member.Path, member.Source, "", "", "", "", metadata?.Status ?? Application.Metadata.MetadataStatus.Pending, "Candidate person; unconfirmed");
+            await new MetadataInspector(row, metadata, store.ReadDescription(id), store.ReadOcr(id), store.ReadGeography(id), catalogue: store).ShowDialog(this);
+        });
+        discover.Click += async (_, _) => await Safe(async () =>
+        {
+            if (source.SelectedIndex < 0) { status.Text = "Choose the discovery scope explicitly."; return; }
+            var scope = source.SelectedIndex == 0 ? new PeopleScope(null) : new(registered[source.SelectedIndex - 1].Id, folder.Text?.Trim() ?? "", recursive.IsChecked == true);
+            var force = rebuild.IsChecked == true; job = await Task.Run(() => store.EnqueuePeople(scope, force), token);
+            status.Text = $"Discovery queued for {scope.Label}. Large scopes can take minutes; progress and controls remain available in Jobs. Refresh people after completion.";
+        });
+        source.SelectionChanged += (_, _) => { folder.IsEnabled = recursive.IsEnabled = source.SelectedIndex > 0; };
+        var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { discover, refresh } };
+        foreach (var action in new[] { JobAction.Pause, JobAction.Resume, JobAction.Cancel })
+        {
+            var button = new Button { Content = action + " people discovery" };
+            button.Click += async (_, _) => await Safe(async () => { if (job is { } id) await Task.Run(() => store.Control(id, action), token); }); controls.Children.Add(button);
+        }
+        Content = new ScrollViewer { Content = new StackPanel { Margin = new Thickness(18), Spacing = 10, Children = {
+            new TextBlock { Text = "Recurring people — unnamed candidate groups for human review", FontSize = 22 },
+            source, folder, recursive, rebuild, controls, status, processing, runs, provenance,
+            new Grid { ColumnDefinitions = new ColumnDefinitions("*,160"), Children = { groups, representative } },
+            new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { priorGroups, nextGroups } },
+            mode, photographs, members, new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { priorMembers, nextMembers, inspect } }, evidence } } };
+        Grid.SetColumn(representative, 1);
+        var timer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        timer.Tick += async (_, _) => await Safe(async () =>
+        {
+            var jobs = await Task.Run(() => store.Jobs().Where(j => j.Kind == JobKind.RecurringPeople).Take(3).ToArray(), token);
+            if (!closed) processing.Text = string.Join("\n", jobs.Select(ProcessingFeedback.Stage));
+        });
+        Opened += async (_, _) => { timer.Start(); await Safe(Refresh); };
+        Closed += (_, _) => { closed = true; timer.Stop(); lifetime.Cancel(); load?.Cancel(); foreach (var b in bitmaps) b.Dispose(); representativeBitmap?.Dispose(); thumbnails.Clear(); };
+    }
+}

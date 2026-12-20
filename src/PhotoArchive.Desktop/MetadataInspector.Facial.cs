@@ -41,7 +41,7 @@ internal sealed partial class MetadataInspector
         InspectSimilarFace.Click+=async(_,_)=>{if(SimilarFaces.SelectedItem is not FaceCandidateView view)return;var match=view.Candidate;var metadata=store.ReadMetadata(match.Occurrence);var candidate=new InventoryRow(match.Occurrence,match.Name,match.Folder,match.Source,"","","","",metadata?.Status??MetadataStatus.Pending,"Similar-face candidate; identity unconfirmed");await new MetadataInspector(candidate,metadata,store.ReadDescription(match.Occurrence),store.ReadOcr(match.Occurrence),store.ReadGeography(match.Occurrence),catalogue:store).ShowDialog(this);};
         Closed+=(_,_)=>{sequence++;cancel.Cancel();foreach(var p in previews)p.Dispose();cancel.Dispose();};
     }
-    private static byte[] CandidatePreview(SqliteCatalogue store,SimilarFace match,CancellationToken cancellation)
+    internal static byte[] CandidatePreview(SqliteCatalogue store,SimilarFace match,CancellationToken cancellation)
     {
         var vector=store.EligibleFaceAsync(match.Face,cancellation).GetAwaiter().GetResult();if(vector.Occurrence!=match.Occurrence)throw new InventoryPolicyException("Candidate changed.");
         var evidence=store.ReadFace(match.Occurrence);if(evidence is not{Current:true})throw new InventoryPolicyException("Candidate detections stale.");

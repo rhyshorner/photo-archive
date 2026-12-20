@@ -5,7 +5,7 @@ using PhotoArchive.Application.VisualIdentity;
 namespace PhotoArchive.Application.Inventory;
 
 public enum SourceAvailability { Available, Offline, Inaccessible, ReviewRequired }
-public enum JobKind { Inventory, Metadata, Binary, Visual, Description, Semantic, Ocr, GeographicEnrichment, SavedPlaces, TemporalLocation, FaceDetection, FacialEmbeddings }
+public enum JobKind { Inventory, Metadata, Binary, Visual, Description, Semantic, Ocr, GeographicEnrichment, SavedPlaces, TemporalLocation, FaceDetection, FacialEmbeddings, RecurringPeople }
 public enum SourceKind { Fixed, Removable, Network, Other }
 public enum JobState { Queued, Running, Paused, Waiting, Completed, Failed, Cancelled }
 public enum JobAction { Pause, Resume, Cancel }

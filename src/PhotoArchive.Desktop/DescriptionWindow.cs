@@ -72,7 +72,8 @@ internal sealed class DescriptionWindow : Window
             new TextBlock { Text = "References need current observed GPS and stay within the selected scope. Reliable shared capture clocks or qualified cached visual/context evidence can support suggestions. Visual similarity and AI/OCR are not verified geography.", TextWrapping = Avalonia.Media.TextWrapping.Wrap } } } };
         var facial=new CheckBox {Content="Generate facial embeddings (local AI)",IsChecked=false,IsEnabled=facialProvider is not null};
         var faces=new CheckBox {Content="Detect faces (local AI)",IsChecked=false,IsEnabled=faceProvider is not null};
-        var operations = new[] { discover, metadata, binary, visual, ai, embeddings, ocr, geography, savedPlaces, temporal, faces, facial };
+        var people = new CheckBox { Content = "Discover recurring people (local AI; cached embeddings; experimental)", IsChecked = false };
+        var operations = new[] { discover, metadata, binary, visual, ai, embeddings, ocr, geography, savedPlaces, temporal, faces, facial, people };
         PhotoArchive.Application.Geography.TemporalLocationPolicy TemporalPolicy()
         {
             var policy = new PhotoArchive.Application.Geography.TemporalLocationPolicy(checked((int)(double.Parse(temporalMinutes.Text ?? "", System.Globalization.CultureInfo.InvariantCulture) * 60)),
@@ -169,7 +170,7 @@ internal sealed class DescriptionWindow : Window
                     binary.IsChecked == true, visual.IsChecked == true, ai.IsChecked == true, requireDiscovery,
                     embeddings.IsChecked == true, semantic?.Space, ocr.IsChecked == true, ocrProvider?.Profile,
                     geography.IsChecked == true, geography.IsChecked == true || temporal.IsChecked == true ? await Task.Run(() => geocoder?.Availability.Identity) : null, savedPlaces.IsChecked == true,
-                    temporal.IsChecked == true, temporal.IsChecked == true ? TemporalPolicy() : null,faces.IsChecked==true,faceProvider?.Profile,facial.IsChecked==true,facialProvider?.Profile);
+                    temporal.IsChecked == true, temporal.IsChecked == true ? TemporalPolicy() : null,faces.IsChecked==true,faceProvider?.Profile,facial.IsChecked==true,facialProvider?.Profile,people.IsChecked==true);
                 status.Text = $"Folder workflow {job} queued. Review progress in Jobs.";
                 start.IsEnabled = false;
             }
@@ -194,7 +195,7 @@ internal sealed class DescriptionWindow : Window
             {
                 Margin = new Thickness(20),
                 Spacing = 12,
-                Children = { sources, choose, folder, register, recursive, discover, metadata, binary, visual, ai, embeddings, ocr, geography, savedPlaces, temporal, temporalSettings, faces,new TextBlock {Text=faceAvailability,TextWrapping=Avalonia.Media.TextWrapping.Wrap},facial,new TextBlock {Text=facialAvailability,TextWrapping=Avalonia.Media.TextWrapping.Wrap}, all, clear, force, models, dependencies,
+                Children = { sources, choose, folder, register, recursive, discover, metadata, binary, visual, ai, embeddings, ocr, geography, savedPlaces, temporal, temporalSettings, faces,new TextBlock {Text=faceAvailability,TextWrapping=Avalonia.Media.TextWrapping.Wrap},facial,new TextBlock {Text=facialAvailability,TextWrapping=Avalonia.Media.TextWrapping.Wrap}, people, new TextBlock { Text = "People discovery uses exactly this folder/source and recursion selection. Select detection and embeddings separately if needed. Force rebuilds groups. Suggestions require review.", TextWrapping = Avalonia.Media.TextWrapping.Wrap }, all, clear, force, models, dependencies,
                 new TextBlock { Text = semantic is null ? "Semantic model unavailable: configure PHOTOARCHIVE_CLIP_MODEL." : "Semantic model available: CLIP ViT-B/32, local CPU." },
                 new TextBlock { Text = ocrAvailability, TextWrapping = Avalonia.Media.TextWrapping.Wrap },
                 estimate, status, controls }
@@ -213,8 +214,9 @@ internal sealed class DescriptionWindow : Window
             var processed = current.Candidates + current.Skipped + current.Errors;
             var rate = current.Candidates / Math.Max(1, current.Elapsed.TotalSeconds);
             var overall = current with { Errors = stages.Sum(s => s.Errors), Partial = stages.Any(s => s.Partial || s.Unsupported > 0) };
+            var unit = current.Kind == JobKind.RecurringPeople ? "face instances" : "images";
             status.Text = $"{ProcessingFeedback.Outcome(overall)} · {current.Candidates} successful · {current.Skipped} reused · {current.Errors} failed in {current.Kind}\n" +
-                $"{rate * 60:F1} successful images/min · " +
+                $"{rate * 60:F1} successful {unit}/min · " +
                 (rate > 0 ? $"approximately {TimeSpan.FromSeconds(Math.Max(0, eligible - processed) / rate):g} remaining · " : "") +
                 current.LastError + "\n" + string.Join("\n", stages.Select(ProcessingFeedback.Stage)) + "\n" + store.ProcessingIssues(job.Value);
         };

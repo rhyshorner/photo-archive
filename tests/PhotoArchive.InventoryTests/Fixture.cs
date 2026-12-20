@@ -50,7 +50,7 @@ internal sealed class Fixture : IDisposable
     }
     internal void RemoveFacialSchemaForLegacyTest()
     {
-        using var c=Connect();using var q=c.CreateCommand();q.CommandText="DROP TABLE facial_vectors;DROP TABLE facial_current;DROP TABLE facial_runs;DROP TABLE facial_jobs;DROP TABLE facial_settings;";q.ExecuteNonQuery();
+        using var c=Connect();using var q=c.CreateCommand();q.CommandText="DROP TABLE people_members;DROP TABLE people_groups;DROP TABLE people_runs;DROP TABLE people_jobs;DROP TABLE facial_vectors;DROP TABLE facial_current;DROP TABLE facial_runs;DROP TABLE facial_jobs;DROP TABLE facial_settings;";q.ExecuteNonQuery();
     }
     internal void RemoveFaceSchemaForLegacyTest()
     {

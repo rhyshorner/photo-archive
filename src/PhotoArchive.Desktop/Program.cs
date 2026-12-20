@@ -79,7 +79,7 @@ internal static class Program
                 var ocr = new PhotoArchive.Infrastructure.AiExperiments.OcrWorker(catalogue, files, observedFiles, ocrProvider);
                 var geographicWorker = new PhotoArchive.Infrastructure.Geography.GeographicEnrichmentWorker(catalogue, geocoder);
                 var scanner = new ScanWorker(catalogue, files, TimeProvider.System, log.Write, extractor, hasher, visual, descriptions, semantic, ocr, geographicWorker, new PhotoArchive.Infrastructure.Places.SavedPlaceWorker(catalogue),
-                    new PhotoArchive.Infrastructure.Geography.TemporalLocationWorker(catalogue),faceWorker,facialWorker);
+                    new PhotoArchive.Infrastructure.Geography.TemporalLocationWorker(catalogue),faceWorker,facialWorker,new PhotoArchive.Infrastructure.AiExperiments.PeopleWorker(catalogue));
                 viewModel = new MainWindowViewModel(new InventoryService(catalogue, files, TimeProvider.System),
                     workspace, catalogue, !string.IsNullOrWhiteSpace(executable), catalogue, width, catalogue, catalogue, semanticProvider, ocrProvider,
                     ocrAvailability, geocoder,faceProvider,faceAvailability,facialProvider,facialAvailability);

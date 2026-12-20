@@ -41,6 +41,15 @@ public sealed partial class SqliteCatalogue
             if (row >= target.Row) return;
             using var verify = CreateTargetValidator(transaction, lease);
             if (!ValidateBinaryTarget(verify, target)) throw new ArchiveReadException("FaceInputChanged", true);
+            if (reused && !target.Force)
+            {
+                using var existing = Command(transaction, "SELECT 1 FROM face_current fc JOIN face_runs fr ON fr.id=fc.run_id WHERE fc.occurrence_id=@occurrence AND fr.revision=@revision AND fr.profile=@profile AND fr.input_identity=@input AND fr.result=@result",
+                    ("occurrence", Id(target.OccurrenceId)), ("revision", target.Revision), ("profile", profile.Key), ("input", inputIdentity), ("result", JsonSerializer.Serialize(result)));
+                if (existing.ExecuteScalar() is not null)
+                {
+                    using var reuse = Command(transaction, "UPDATE face_jobs SET cursor=@row WHERE job_id=@job;UPDATE jobs SET skipped=skipped+1 WHERE id=@job", ("row", target.Row), ("job", lease.JobId)); reuse.ExecuteNonQuery(); return;
+                }
+            }
             using var insert = Command(transaction, """
                 INSERT INTO face_runs(job_id,occurrence_id,revision,profile,input_identity,result,status,created_at)
                 VALUES(@job,@occurrence,@revision,@profile,@input,@result,@status,@now) RETURNING id

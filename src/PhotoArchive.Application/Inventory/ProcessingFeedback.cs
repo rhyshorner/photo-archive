@@ -14,6 +14,9 @@ public static class ProcessingFeedback
 
     public static string Explain(string issue) => issue switch
     {
+        "PeopleConfigurationChanged" => "The saved clustering profile changed. Cancel this job and explicitly rebuild with the current experimental profile.",
+        "PeopleInputChanged" => "Cached face evidence changed during discovery. The durable job will retry; rebuild stale results explicitly if needed.",
+        "PeopleWorkerUnavailable" => "Local recurring-person discovery is unavailable in this host.",
         "FacialProviderUnavailable" => "Configure the approved local SFace embedding model with PHOTOARCHIVE_FACIAL_MODEL and restart. Other operations remain available.",
         "FacialConfigurationChanged" => "The embedding profile changed. Cancel this job and explicitly start a compatible workflow.",
         "FacialDetectionsMissingOrIncompatible" => "Current compatible face detections are required. Explicitly select Detect faces if detection is intended.",
