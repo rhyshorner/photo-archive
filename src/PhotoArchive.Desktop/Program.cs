@@ -20,6 +20,8 @@ internal static class Program
         var diagnostics = new TraceSource("PhotoArchive.Desktop", SourceLevels.Information);
         var workspace = args is ["--workspace", var selected] ? selected :
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PhotoArchive");
+        var preferences = WorkspacePreferences.Load(workspace);
+        WorkspacePreferences.ApplyEnvironment(preferences);
         using var shutdown = new CancellationTokenSource();
         SqliteCatalogue? catalogue = null;
         ExifToolProvider? provider = null;

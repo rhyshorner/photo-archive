@@ -28,7 +28,7 @@ internal sealed class ArchiveManagementWindow : Window
         var useDerived = new Button { Content = "Load current people-enriched description" }; var save = new Button { Content = "Confirm displayed description fields" }; var reject = new Button { Content = "Reject displayed suggestion" };
         var overwriteReview = new CheckBox { Content = "Explicitly replace previous human review" }; var publishPeople = new CheckBox { Content = "Include human-confirmed names in new sidecar" };
         var publishEvents = new CheckBox { Content = "Include confirmed event names in new sidecar" };
-        var backup = new TextBox { PlaceholderText = "Choose separate backup folder", IsReadOnly = true }; var pickBackup = new Button { Content = "Choose backup folder" };
+        var backup = new TextBox { PlaceholderText = "Choose separate backup folder", IsReadOnly = true, Text = WorkspacePreferences.Active.DefaultBackup }; var pickBackup = new Button { Content = "Choose backup folder" };
         var destination = new TextBox { PlaceholderText = "Choose separate copy destination", IsReadOnly = true }; var pickDestination = new Button { Content = "Choose copy destination" };
         var folderRule = new TextBox { Text = "{year}/{month}", PlaceholderText = "Relative folder template" }; var nameRule = new TextBox { Text = "{name}{ext}", PlaceholderText = "Filename template" };
         var sidecar = new Button { Content = "Preview new XMP sidecar" }; var copy = new Button { Content = "Preview organised copy" };

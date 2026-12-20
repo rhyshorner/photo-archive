@@ -45,7 +45,7 @@
           </Grid>
         </Grid>
       </TabItem>
-      <TabItem Header="Raw evidence">
+      <TabItem x:Name="RawEvidenceTab" Header="Raw evidence">
         <ListBox ItemsSource="{Binding Raw}" Margin="0,12,0,0" AutomationProperties.Name="Source qualified metadata evidence">
           <ListBox.ItemTemplate>
             <DataTemplate x:DataType="local:InspectorEvidence">

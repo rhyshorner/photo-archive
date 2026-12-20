@@ -2,13 +2,9 @@
 
 PhotoArchive is a local-first desktop application for cataloguing and searching large photographic archives. Portable descriptions and tags belong with each photograph, in the image or a companion XMP sidecar. The local catalogue indexes those fields and retains private and operational state.
 
-PhotoArchive provides read-only inventory and metadata extraction on Windows x64. Register an explicit directory in **Storage sources**, select it, then choose **Start scan**. **Jobs** shows durable progress and controls. **Inventory** lists filename-extension candidates with filters and pagination.
+PhotoArchive is undergoing the owner-authorised autonomous completion programme. The desktop provides a photo explorer with combined lexical and semantic search, inventory, offline geographic browsing, duplicate review, local descriptions/OCR, recurring-person review, named people and event management. Basic discovery works without optional model weights. The guided first-run flow and Workspace settings support choosing local sources and configuring installed capabilities.
 
-For metadata extraction, configure a trusted local [ExifTool installation](docs/phase-2-metadata.md#setup-and-provider-choice). Once discovery completes, select a source and choose **Extract metadata**. Select an inventory item and choose **Inspect metadata** to see existing observations, raw evidence and conflicts. Extraction leaves images and sidecars intact.
-
-Select **Hash current revisions** for each registered source to establish SHA-256 identities. **Duplicates** shows matching byte streams, their independent occurrences and previously verified unavailable or missing paths. Logical redundant bytes count paths and their lengths. [Binary identity and group semantics](docs/phase-3a-binary-identity.md)
-
-Phase 4A provides a separate developer harness for local model evaluation on labelled synthetic fixtures. Model acquisition requires owner approval. [Developer workflow](docs/development.md#local-ai-evaluation)
+The initial archive management profile supports reviewed new JPEG XMP sidecars and copy-only organised output with explicit saved-plan approval and verified backups on local fixed NTFS. Existing companion merging and embedded writes need further qualification. Read the [Windows local qualification guide](docs/release.md) and [programme checkpoint](docs/programme.md) for current capabilities, outstanding work, setup and limitations.
 
 ## Build and run
 

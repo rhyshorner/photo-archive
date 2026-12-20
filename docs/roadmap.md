@@ -136,3 +136,6 @@ Milestone A implementation block: named people, private manual confirmation/corr
 
 
 Milestone B first block: explicit private description review, new JPEG XMP sidecars and copy-only archive organisation with templates, verified backups, no-replace publication and restart recovery are implemented for fixed local NTFS. Existing-sidecar merge, embedded-write qualification, wider portable fields, batch/virtual albums and comprehensive failure qualification remain. See [programme checkpoint](programme.md).
+
+
+Initial C/D block: simplified library home, guided setup, configurable local component paths, appearance/experience preferences and local capability summary implemented. Local Windows x64 framework-dependent package installed with manifest verification; native first-run and schema-20?21 upgrade passed with verified private migration backup. Comprehensive UX/accessibility, independent human acceptance, remaining core archive features, signing and full production qualification remain in the [programme checkpoint](programme.md).

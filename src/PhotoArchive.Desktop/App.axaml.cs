@@ -9,6 +9,7 @@ internal sealed partial class App(MainWindowViewModel mainWindow) : Avalonia.App
 
     public override void OnFrameworkInitializationCompleted()
     {
+        WorkspaceSettingsWindow.ApplyTheme();
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             desktop.MainWindow = new MainWindow { DataContext = mainWindow };

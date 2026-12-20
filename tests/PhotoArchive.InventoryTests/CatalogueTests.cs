@@ -121,6 +121,13 @@ public sealed class CatalogueTests
         command.CommandText = "PRAGMA user_version";
         Assert.Equal(21L, command.ExecuteScalar());
         Assert.Equal("Persisted", reopened.Source(source.Id).Name);
+        var backupPath = Assert.Single(Directory.GetFiles(Path.Combine(fixture.Catalogue, "migration-backups"), "catalogue-schema-1-before-21-*.sqlite"));
+        using (var backup = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = backupPath, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString()))
+        {
+            backup.Open(); using var check = backup.CreateCommand(); check.CommandText = "PRAGMA user_version"; Assert.Equal(1L, check.ExecuteScalar());
+            check.CommandText = "SELECT name FROM sources"; Assert.Equal("Persisted", check.ExecuteScalar());
+            check.CommandText = "PRAGMA quick_check"; Assert.Equal("ok", check.ExecuteScalar());
+        }
         command.CommandText = "PRAGMA journal_mode";
         Assert.Equal("wal", command.ExecuteScalar());
         command.CommandText = "INSERT INTO jobs(source_id,binding,state,created_at) VALUES('nonexistent',1,0,0)";

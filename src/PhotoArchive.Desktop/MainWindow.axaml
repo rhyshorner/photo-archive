@@ -38,7 +38,10 @@
     </Style>
   </Window.Styles>
   <Grid Margin="24,18" RowDefinitions="Auto,*,Auto" RowSpacing="12">
-    <TextBlock Text="PhotoArchive" FontSize="30" FontWeight="SemiBold" />
+    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+      <StackPanel><TextBlock Text="PhotoArchive" FontSize="30" FontWeight="SemiBold" /><TextBlock Text="Your local photo library" FontSize="13" /></StackPanel>
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center"><TextBlock Text="{Binding ExperienceLabel}" VerticalAlignment="Center" /><Button Content="Settings" Click="OpenSettings" /></StackPanel>
+    </Grid>
     <TabControl Grid.Row="1" SelectedIndex="{Binding Tab, Mode=TwoWay}" SelectionChanged="TabChanged">
       <TabItem Header="Overview">
         <ScrollViewer>
@@ -61,22 +64,41 @@
                 <TextBlock Classes="metric" Text="{Binding Overview.ActiveJobs}" />
               </StackPanel></Border>
             </Grid>
+            <Border Classes="panel" Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}">
+              <StackPanel Spacing="12">
+                <TextBlock Classes="heading" Text="Explore your photographs" />
+                <TextBlock Text="Find pictures by date, words, people, places or visual meaning." TextWrapping="Wrap" />
+                <WrapPanel ItemSpacing="12" LineSpacing="12">
+                  <Button Content="Photo explorer" Click="OpenPhotoExplorer" IsEnabled="{Binding Ready}" Padding="20,12" />
+                  <Button Content="Named people" Click="OpenNamedPeople" IsEnabled="{Binding Ready}" Padding="20,12" />
+                  <Button Content="Recurring people" Click="OpenPeople" IsEnabled="{Binding Ready}" Padding="20,12" />
+                  <Button Content="Events" Click="OpenEvents" IsEnabled="{Binding Ready}" Padding="20,12" />
+                  <Button Content="Saved places" Click="OpenSavedPlaces" IsEnabled="{Binding Ready}" Padding="20,12" />
+                  <Button Content="Offline map" Click="OpenGeographicMap" IsEnabled="{Binding Ready}" Padding="20,12" />
+                </WrapPanel>
+              </StackPanel>
+            </Border>
             <Border Classes="panel">
-              <StackPanel Spacing="6">
-                <Button Content="Process folder" Click="DescribeFolder" IsEnabled="{Binding Ready}" />
-<Button Content="Review and archive management" Click="OpenManagement" IsEnabled="{Binding Ready}" />
-                <Button Content="Photo explorer" Click="OpenPhotoExplorer" IsEnabled="{Binding Ready}" />
-                <Button Content="Events" Click="OpenEvents" IsEnabled="{Binding Ready}" />
-                <Button Content="Named people" Click="OpenNamedPeople" IsEnabled="{Binding Ready}" />
-                <Button Content="Recurring people" Click="OpenPeople" IsEnabled="{Binding Ready}" />
-<Button Content="Semantic search" Click="OpenSemanticSearch" IsEnabled="{Binding Ready}" />
-<Button Content="OCR text search" Click="OpenOcrSearch" IsEnabled="{Binding Ready}" />
-<TextBlock Text="{Binding OcrCoverageLine}" TextWrapping="Wrap" />
-<Button Content="Saved places / selected photograph association" Click="OpenSavedPlaces" IsEnabled="{Binding Ready}" />
-<Button Content="Offline map" Click="OpenGeographicMap" IsEnabled="{Binding Ready}" />
-<Button Content="Geographic search" Click="OpenGeographicSearch" IsEnabled="{Binding Ready}" />
-<TextBlock Text="{Binding GeographicCoverageLine}" TextWrapping="Wrap" />
-<TextBlock Classes="heading" Text="Metadata extraction" />
+              <StackPanel Spacing="10">
+                <TextBlock Classes="heading" Text="Manage your library" />
+                <WrapPanel ItemSpacing="12" LineSpacing="10">
+                  <Button Content="Add a photo folder" Click="OpenWelcome" IsEnabled="{Binding Ready}" Padding="16,10" />
+                  <Button Content="Process folder" Click="DescribeFolder" IsEnabled="{Binding Ready}" Padding="16,10" />
+                  <Button Content="Review and archive management" Click="OpenManagement" IsEnabled="{Binding Ready}" Padding="16,10" />
+                </WrapPanel>
+              </StackPanel>
+            </Border>
+            <Border Classes="panel" IsVisible="{Binding AdvancedExperience}">
+              <StackPanel Spacing="8">
+                <TextBlock Classes="heading" Text="Advanced search and processing" />
+                <WrapPanel ItemSpacing="10" LineSpacing="6">
+                  <Button Content="Semantic search" Click="OpenSemanticSearch" IsEnabled="{Binding Ready}" />
+                  <Button Content="OCR text search" Click="OpenOcrSearch" IsEnabled="{Binding Ready}" />
+                  <Button Content="Geographic search" Click="OpenGeographicSearch" IsEnabled="{Binding Ready}" />
+                </WrapPanel>
+                <TextBlock Text="{Binding OcrCoverageLine}" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding GeographicCoverageLine}" TextWrapping="Wrap" />
+                <TextBlock Classes="heading" Text="Metadata extraction" />
                 <WrapPanel ItemSpacing="16" LineSpacing="6">
                   <TextBlock Text="{Binding MetadataCounts.Pending, StringFormat='Awaiting {0:N0}'}" />
                   <TextBlock Text="{Binding MetadataCounts.Complete, StringFormat='Extracted {0:N0}'}" />
@@ -87,7 +109,7 @@
                 </WrapPanel>
               </StackPanel>
             </Border>
-            <Border Classes="panel">
+            <Border Classes="panel" IsVisible="{Binding AdvancedExperience}">
               <StackPanel Spacing="6">
                 <TextBlock Classes="heading" Text="Binary identity" />
                 <TextBlock Text="{Binding BinarySummary}" TextWrapping="Wrap" />
@@ -423,11 +445,13 @@
           <StackPanel Spacing="8">
             <TextBlock Classes="heading" Text="Local workspace" />
             <SelectableTextBlock Text="{Binding Workspace}" TextWrapping="Wrap" />
-            <TextBlock Text="The catalogue and scan diagnostics are stored here on this computer." TextWrapping="Wrap" />
+            <TextBlock Text="The private catalogue and processing settings are stored on this computer." TextWrapping="Wrap" />
+            <Button Content="Workspace settings" Click="OpenSettings" />
+            <Button Content="Guided setup" Click="OpenWelcome" />
             <TextBlock Classes="heading" Text="Metadata provider" Margin="0,10,0,0" />
             <TextBlock Text="{Binding ProviderStatus}" TextWrapping="Wrap" />
-            <TextBlock Classes="heading" Text="Hashing I/O" Margin="0,10,0,0" />
-            <TextBlock Text="{Binding HashSettings}" TextWrapping="Wrap" />
+            <TextBlock Classes="heading" Text="Hashing I/O" Margin="0,10,0,0" IsVisible="{Binding DeveloperExperience}" />
+            <TextBlock Text="{Binding HashSettings}" TextWrapping="Wrap" IsVisible="{Binding DeveloperExperience}" />
           </StackPanel>
         </Border>
       </TabItem>

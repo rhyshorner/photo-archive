@@ -30,7 +30,7 @@ public sealed partial class SqliteCatalogue : IInventoryStore, IDisposable
         anchor = Open();
         try
         {
-            Migrate(anchor);
+            Migrate(anchor, BackupBeforeMigration);
             using var journal = Command(anchor, "PRAGMA journal_mode=WAL");
             if (!string.Equals(journal.ExecuteScalar() as string, "wal", StringComparison.OrdinalIgnoreCase))
             {
@@ -49,6 +49,21 @@ public sealed partial class SqliteCatalogue : IInventoryStore, IDisposable
 
     public string WorkspacePath { get; }
     public string DatabasePath { get; }
+
+    private void BackupBeforeMigration(long from, int to)
+    {
+        // The migration holds an immediate writer transaction on the anchor. A separate reader
+        // copies the consistent pre-upgrade state while other catalogue writers are excluded.
+        var folder = Path.Combine(WorkspacePath, "migration-backups"); RejectReparsePoint(folder); Directory.CreateDirectory(folder); RejectReparsePoint(folder);
+        var path = Path.Combine(folder, $"catalogue-schema-{from}-before-{to}-{Guid.NewGuid():N}.sqlite");
+        using (new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None)) { }
+        using var source = Open(); using var destination = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false, ForeignKeys = true }.ToString());
+        destination.Open(); source.BackupDatabase(destination);
+        using var checks = Command(destination, "PRAGMA quick_check");
+        if (!string.Equals(checks.ExecuteScalar() as string, "ok", StringComparison.OrdinalIgnoreCase)) throw new InventoryPolicyException("Pre-upgrade catalogue backup could not be verified.");
+        using var version = Command(destination, "PRAGMA user_version");
+        if ((long)version.ExecuteScalar()! != from) throw new InventoryPolicyException("Pre-upgrade catalogue backup version is unexpected.");
+    }
 
     public void Dispose()
     {

@@ -20,6 +20,7 @@ internal sealed partial class MainWindow : Window
         {
             refresh.Start();
             await Model.PollAsync();
+            if (Model.Ready && Model.Overview.Sources == 0 && !WorkspacePreferences.Active.WelcomeCompleted) await new WelcomeWindow(Model).ShowDialog(this);
         };
         Closed += (_, _) => refresh.Stop();
     }
@@ -58,8 +59,10 @@ internal sealed partial class MainWindow : Window
     private async void DescribeFolder(object? sender, RoutedEventArgs args)
     {
         if (Model.Descriptions is PhotoArchive.Infrastructure.Inventory.SqliteCatalogue store)
-            await new DescriptionWindow(store, Model.SelectedSource, Model.Semantic, Model.Ocr, Model.OcrAvailability, Model.Geocoder, Model.Faces, Model.FaceAvailability, Model.Facial, Model.FacialAvailability).ShowDialog(this);
+            await new DescriptionWindow(store, Model.SelectedSource, Model.Semantic, Model.Ocr, Model.OcrAvailability, Model.Geocoder, Model.Faces, Model.FaceAvailability, Model.Facial, Model.FacialAvailability, simple: !Model.AdvancedExperience).ShowDialog(this);
     }
+    private async void OpenSettings(object? sender, RoutedEventArgs args) => await new WorkspaceSettingsWindow(Model).ShowDialog(this);
+    private async void OpenWelcome(object? sender, RoutedEventArgs args) => await new WelcomeWindow(Model).ShowDialog(this);
     private async void OpenManagement(object? sender, RoutedEventArgs args)
     {
         if (Model.Descriptions is PhotoArchive.Infrastructure.Inventory.SqliteCatalogue store)

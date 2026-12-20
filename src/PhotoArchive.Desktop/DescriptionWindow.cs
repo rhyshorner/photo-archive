@@ -15,7 +15,7 @@ internal sealed class DescriptionWindow : Window
         PhotoArchive.Application.Ocr.IOcrProvider? ocrProvider = null,
         string ocrAvailability = "OCR unavailable: configure PHOTOARCHIVE_OCR_DATA and restart.",
         PhotoArchive.Application.Geography.IOfflineReverseGeocoder? geocoder = null,
-        PhotoArchive.Application.Faces.IFaceProvider? faceProvider = null,string faceAvailability="Face detection unavailable: configure PHOTOARCHIVE_FACE_MODEL after approval.",PhotoArchive.Application.Faces.IFacialProvider? facialProvider=null,string facialAvailability="Facial embeddings unavailable: configure PHOTOARCHIVE_FACIAL_MODEL after approval.")
+        PhotoArchive.Application.Faces.IFaceProvider? faceProvider = null,string faceAvailability="Face detection unavailable: configure PHOTOARCHIVE_FACE_MODEL after approval.",PhotoArchive.Application.Faces.IFacialProvider? facialProvider=null,string facialAvailability="Facial embeddings unavailable: configure PHOTOARCHIVE_FACIAL_MODEL after approval.", bool simple = false)
     {
         Title = "Process folder";
         Width = 700;
@@ -54,10 +54,10 @@ internal sealed class DescriptionWindow : Window
         Avalonia.Automation.AutomationProperties.SetName(sources, "Processing source");
         var register = new CheckBox { Content = "Explicitly register this new folder as a storage source" };
         var discover = new CheckBox { Content = "Discover new and changed images", IsChecked = true };
-        var metadata = new CheckBox { Content = "Extract existing metadata", IsChecked = true };
-        var binary = new CheckBox { Content = "Identify exact duplicates", IsChecked = true };
-        var visual = new CheckBox { Content = "Identify visual similarities", IsChecked = true };
-        var ai = new CheckBox { Content = "Generate AI descriptions", IsChecked = true };
+        var metadata = new CheckBox { Content = "Extract existing metadata", IsChecked = !simple || File.Exists(Environment.GetEnvironmentVariable("PHOTOARCHIVE_EXIFTOOL")) };
+        var binary = new CheckBox { Content = "Identify exact duplicates", IsChecked = !simple };
+        var visual = new CheckBox { Content = "Identify visual similarities", IsChecked = !simple };
+        var ai = new CheckBox { Content = "Generate AI descriptions", IsChecked = !simple };
         var embeddings = new CheckBox { Content = "Generate semantic embeddings", IsChecked = false };
         var ocr = new CheckBox { Content = "Recognise text (OCR)", IsChecked = false };
         var geography = new CheckBox { Content = "Enrich geography (offline pack)", IsChecked = false };

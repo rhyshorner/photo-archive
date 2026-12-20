@@ -6,7 +6,7 @@ public sealed partial class SqliteCatalogue
 {
     private const int SchemaVersion = 21;
 
-    private static void Migrate(SqliteConnection connection)
+    private static void Migrate(SqliteConnection connection, Action<long, int> backup)
     {
         using var transaction = connection.BeginTransaction(deferred: false);
         using var version = Command(transaction, "PRAGMA user_version");
@@ -15,6 +15,7 @@ public sealed partial class SqliteCatalogue
         {
             throw new InvalidDataException("The catalogue was created by a newer version of PhotoArchive.");
         }
+        if (current > 0 && current < SchemaVersion) backup(current, SchemaVersion);
 
         if (current == 0)
         {

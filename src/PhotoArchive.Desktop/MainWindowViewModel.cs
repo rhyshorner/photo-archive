@@ -69,6 +69,10 @@ internal sealed class MainWindowViewModel(InventoryService? service, string work
     public IReadOnlyList<string> VisualRelationships { get; } = ["Any visual relationship", "Canonical equivalent", "Has perceptual fingerprint"];
 
     public event PropertyChangedEventHandler? PropertyChanged;
+    public bool AdvancedExperience => WorkspacePreferences.Active.Mode != ExperienceMode.Simple;
+    public bool DeveloperExperience => WorkspacePreferences.Active.Mode == ExperienceMode.Developer;
+    public string ExperienceLabel => WorkspacePreferences.Active.Mode.ToString();
+    public void RefreshExperience() => Changed(nameof(AdvancedExperience), nameof(DeveloperExperience), nameof(ExperienceLabel));
     public string Workspace => service?.WorkspacePath ?? workspace;
     public string Status { get; private set; } = service is null
         ? "The local catalogue could not open. Check the workspace on the Settings tab." : "";

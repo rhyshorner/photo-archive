@@ -14,6 +14,7 @@ internal sealed partial class MetadataInspector : Window
         PhotoArchive.Infrastructure.Inventory.SqliteCatalogue? catalogue = null, Func<string?>? activePack = null)
     {
         InitializeComponent();
+        RawEvidenceTab.IsVisible = WorkspacePreferences.Active.Mode == ExperienceMode.Developer;
         var view = InspectorView.Build(row, record);
         if (suggestion is not null)
             view = view with

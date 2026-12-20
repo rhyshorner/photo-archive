@@ -176,3 +176,6 @@ The completion programme adds independent named-person review (schema 19), FTS5 
 
 
 Schema 21 adds private human description reviews and durable file-operation plans/steps/history. The archive operation service uses qualified fixed NTFS, explicit immutable plans, distinct backups, staged SHA-256 verification, directory/source handle pins, journalled file identity and same-directory no-replace rename. Completed new sidecars trigger scoped metadata invalidation/reindex. Recovery revalidates inputs and refuses ambiguous changes; no automatic source deletion. Existing sidecar/embedded editing remain separate qualification work.
+
+
+Workspace-specific preferences are private JSON alongside the catalogue. Existing environment overrides take precedence; optional dependencies are configured from installed local paths. The desktop exposes three experience presentations over shared services. Before any existing-schema upgrade, migration's immediate reservation excludes other catalogue writers while a separate read connection copies and verifies the old SQLite snapshot. Versioned framework-dependent application installation remains separate from workspace, photos, backups and supplied model assets.
