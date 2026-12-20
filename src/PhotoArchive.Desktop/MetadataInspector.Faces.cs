@@ -31,7 +31,7 @@ internal sealed partial class MetadataInspector
                 var evidence = await Task.Run(() => (store.ConfirmedPeople(row.Id), store.ReadIdentityDescription(row.Id)), cancel.Token);
                 if (cancel.IsCancellationRequested || DataContext is not InspectorView view) return;
                 var names = evidence.Item1.Count == 0 ? "No confirmed identities." : string.Join(", ", evidence.Item1.Select(p => p.Name));
-                var enriched = evidence.Item2 is { } derived ? $"\n\nPeople-enriched description ({(derived.Current ? "current" : "stale — review again")})\n{derived.Description.Text}" : "";
+                var enriched = evidence.Item2 is { } derived ? $"\n\nContext-enriched description ({(derived.Current ? "current" : "stale — review again")})\n{derived.Description.Text}" : "";
                 DataContext = view with { Sections = [..view.Sections, new("Human-confirmed people", names + enriched, true)] };
             }
             catch (OperationCanceledException) { }

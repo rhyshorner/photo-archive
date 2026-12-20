@@ -105,9 +105,13 @@ public sealed class GeographicTests(ITestOutputHelper output)
         using var fixture = new Fixture(preserve: true);
         var source = fixture.Service(new FakeArchive(fixture.Archive)).Register(fixture.Archive, "Geographic synthetic");
         Seed(fixture, source.Id, 130);
+        fixture.RemoveTemporalSchemaForLegacyTest();
         using (var connection = fixture.Connect()) using (var command = connection.CreateCommand())
         {
             command.CommandText = """
+                DROP TABLE saved_place_jobs;DROP TABLE saved_place_processed;DROP TABLE saved_place_associations;
+                DROP TABLE saved_place_aliases;DROP TABLE saved_place_spatial;DROP TABLE saved_places;DROP TABLE saved_place_generation;
+                DROP TABLE enrichment_current;DROP TABLE enrichment_runs;DROP TABLE enrichment_jobs;
                 DROP TRIGGER geographic_revision;DROP TRIGGER geographic_metadata;
                 DROP TABLE geographic_current;DROP TABLE geographic_spatial;PRAGMA user_version=9;
                 """; command.ExecuteNonQuery();
@@ -115,7 +119,7 @@ public sealed class GeographicTests(ITestOutputHelper output)
         using var migrated = new SqliteCatalogue(fixture.Catalogue, fixture.Clock);
         using (var connection = fixture.Connect()) using (var command = connection.CreateCommand())
         {
-            command.CommandText = "PRAGMA user_version"; Assert.Equal(10L, command.ExecuteScalar());
+            command.CommandText = "PRAGMA user_version"; Assert.Equal(23L, command.ExecuteScalar());
             command.CommandText = "SELECT COUNT(*) FROM metadata_runs"; Assert.Equal(130L, command.ExecuteScalar());
             command.CommandText = """
                 CREATE TRIGGER interrupt_geography BEFORE INSERT ON geographic_current WHEN new.occurrence_row>=65

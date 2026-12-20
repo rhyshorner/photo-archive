@@ -104,7 +104,7 @@ public sealed class ArchiveOperationService(SqliteCatalogue store, TimeProvider 
     }
 
     public ArchiveOperationPlan Preview(Guid photograph, ArchiveOperationKind kind, string backupPath, string? destinationPath = null,
-        OrganisationRule? rule = null, bool publishPeople = false, bool publishEvents = false, CancellationToken token = default)
+        OrganisationRule? rule = null, bool publishPeople = false, bool publishEvents = false, CancellationToken token = default, HashSet<string>? reservedTargets = null)
     {
         if (!Enum.IsDefined(kind)) throw new ArgumentException("Unsupported archive operation.");
         var (source, target) = store.OperationTarget(photograph); var original = Root(source.BoundPath);
@@ -129,26 +129,95 @@ public sealed class ArchiveOperationService(SqliteCatalogue store, TimeProvider 
             files.Add(new(stamp, HashFile(ArchivePaths.Resolve(original.Path, stamp.Path), token), path));
         }
         if (Observe(original, target).Key != inputs.Key) throw new InventoryPolicyException("Original or companions changed during preview.");
-        string? xml = null, sidecarPath = null; long? reviewVersion = null; IReadOnlyList<string> people = [], events = [];
+        var id = Guid.NewGuid();
+        string? xml = null, sidecarPath = null, retainedSidecarPath = null; long? reviewVersion = null; IReadOnlyList<string> people = [], events = [];
         if (kind == ArchiveOperationKind.Sidecar)
         {
             if (!new[] { ".jpg", ".jpeg" }.Contains(Path.GetExtension(target.FileName), StringComparer.OrdinalIgnoreCase) || metadata?.DetectedFormat != "JPEG") throw new InventoryPolicyException("New XMP publication is initially qualified for detected JPEG photographs on fixed NTFS.");
-            if (inputs.Companions.Count != 0) throw new InventoryPolicyException("An existing XMP companion needs a separately qualified merge. This operation creates a new full-name companion only.");
             if (metadataKey is null || metadata is null || metadata.Revision != target.Revision || metadata.Status is not (MetadataStatus.Complete or MetadataStatus.Partial)) throw new InventoryPolicyException("Extract current metadata before previewing publication.");
+            if (!metadata.Companions.SequenceEqual(inputs.Companions)) throw new InventoryPolicyException("Companion observations changed since metadata extraction. Re-extract before previewing.");
             var review = store.ReadReviewedDescription(photograph);
             if (review is null || review.Rejected || review.Revision != target.Revision) throw new InventoryPolicyException("Confirm current description fields before publishing.");
             reviewVersion = review.Version; people = publishPeople ? store.ConfirmedPeople(photograph).Select(p => p.Name).Distinct().Order().ToArray() : [];
             events = publishEvents ? store.ConfirmedEventNames(photograph) : [];
             var keywords = metadata.Assertions.Where(a => a.Field == "keyword").SelectMany(a => a.Value.ValueKind == System.Text.Json.JsonValueKind.Array ? a.Value.EnumerateArray().ToArray() : new[] { a.Value }).Where(v => v.ValueKind == System.Text.Json.JsonValueKind.String).Select(v => v.GetString()!).ToArray();
-            xml = PortableSidecar.Create(review, people, events, keywords); sidecarPath = target.RelativePath + ".xmp";
-            if (Exists(ArchivePaths.Resolve(original.Path, sidecarPath))) throw new InventoryPolicyException("The sidecar destination already exists.");
+            if (inputs.Companions.Count == 0)
+            {
+                xml = PortableSidecar.Create(review, people, events, keywords); sidecarPath = target.RelativePath + ".xmp";
+                if (Exists(ArchivePaths.Resolve(original.Path, sidecarPath))) throw new InventoryPolicyException("The sidecar destination already exists.");
+            }
+            else
+            {
+                var companion = inputs.Companions.Single(); sidecarPath = companion.Path;
+                using var pin = new WindowsMetadataFiles(archives).Pin(original.Evidence, companion.Stamp!);
+                using var read = OpenVerifiedRead(ArchivePaths.Resolve(original.Path, companion.Path));
+                if (Hash(read, token) != files[1].Digest) throw new InventoryPolicyException("Existing companion changed during preview.");
+                read.Position = 0; xml = PortableSidecar.Merge(read, review, people, events, keywords);
+                retainedSidecarPath = ArchivePaths.Append(Parent(sidecarPath), ".photoarchive-" + id.ToString("N") + ".previous-xmp");
+            }
         }
-        var id = Guid.NewGuid(); var plan = new ArchiveOperationPlan(id, kind, photograph, target.Revision, source.Id, source.Binding, original, destination, backup, files, sidecarPath, xml, xml is null ? null : HashText(xml), reviewVersion, people, events, time.GetUtcNow(), kind == ArchiveOperationKind.Sidecar ? metadataKey : null);
+        var plan = new ArchiveOperationPlan(id, kind, photograph, target.Revision, source.Id, source.Binding, original, destination, backup, files, sidecarPath, xml, xml is null ? null : HashText(xml), reviewVersion, people, events, time.GetUtcNow(), kind == ArchiveOperationKind.Sidecar ? metadataKey : null, retainedSidecarPath);
         var steps = new List<ArchiveOperationStep>();
         foreach (var file in files) steps.Add(new(steps.Count, "backup", ArchivePaths.Append(id.ToString("N"), Name(file.Source.Path)), file.Digest, null, false));
         if (kind == ArchiveOperationKind.Copy) foreach (var file in files) steps.Add(new(steps.Count, "copy", file.Destination!, file.Digest, null, false));
-        else steps.Add(new(steps.Count, "sidecar", sidecarPath!, plan.SidecarDigest!, null, false));
+        else
+        {
+            if (retainedSidecarPath is not null) steps.Add(new(steps.Count, "retain", retainedSidecarPath, files[1].Digest, null, false));
+            steps.Add(new(steps.Count, "sidecar", sidecarPath!, plan.SidecarDigest!, null, false));
+        }
+        if (reservedTargets is not null && kind == ArchiveOperationKind.Copy)
+        {
+            var outputs = files.Select(f => ArchivePaths.Resolve(destination.Path, f.Destination!)).ToArray();
+            if (outputs.Distinct(StringComparer.OrdinalIgnoreCase).Count() != outputs.Length || outputs.Any(reservedTargets.Contains)) throw new InventoryPolicyException("Copy destination collides with another photograph in the same preview batch.");
+            foreach(var outputPath in outputs)reservedTargets.Add(outputPath);
+        }
         store.SaveOperation(plan, steps); return plan;
+    }
+
+    private static bool VerifiedOutput(OperationRoot root, ArchiveOperationStep step, CancellationToken token)
+    {
+        var path = ArchivePaths.Resolve(root.Path, step.Destination);
+        return step.StagingIdentity is not null && Exists(path) && FileIdentity(path) == step.StagingIdentity && HashFile(path, token) == step.Digest;
+    }
+
+    private string PrepareStage(ArchiveOperationPlan plan, OperationRoot root, ArchiveOperationStep step, CancellationToken token, Action<ArchiveOperationBoundary,int>? checkpoint)
+    {
+        var stageRelative = step.StagingPath;
+        if (stageRelative is not null && File.Exists(ArchivePaths.Resolve(root.Path, stageRelative)) && HashFile(ArchivePaths.Resolve(root.Path, stageRelative), token) == step.Digest) return stageRelative;
+        stageRelative = ArchivePaths.Append(Parent(step.Destination), ".photoarchive-" + plan.Id.ToString("N") + "-" + Guid.NewGuid().ToString("N") + ".stage");
+        store.JournalStage(plan.Id, step.Index, stageRelative);
+        var stage = ArchivePaths.Resolve(root.Path, stageRelative);
+        using (var output = new FileStream(stage, FileMode.CreateNew, FileAccess.Write, FileShare.None, 128 * 1024, FileOptions.WriteThrough))
+        {
+            using var input = step.Role == "sidecar" ? new MemoryStream(Encoding.UTF8.GetBytes(plan.SidecarXml!)) : (Stream)OpenVerifiedRead(ArchivePaths.Resolve(plan.Original.Path, plan.Files[step.Role == "backup" ? step.Index : step.Index - plan.Files.Count].Source.Path));
+            if (Hash(input, token, output) != step.Digest) throw new InventoryPolicyException("Staged content differs from the approved digest.");
+            checkpoint?.Invoke(ArchiveOperationBoundary.StageWritten, step.Index); output.Flush(true);
+        }
+        if (HashFile(stage, token) != step.Digest) throw new InventoryPolicyException("Staging verification failed.");
+        return stageRelative;
+    }
+
+    private void RetainCompanion(ArchiveOperationPlan plan, ArchiveOperationStep step, CancellationToken token, Action<ArchiveOperationBoundary,int>? checkpoint)
+    {
+        var old = plan.Files[1]; var source = ArchivePaths.Resolve(plan.Original.Path, old.Source.Path);
+        var destination = ArchivePaths.Resolve(plan.Original.Path, step.Destination);
+        store.JournalStage(plan.Id, step.Index, old.Source.Path);
+        using (var handle = WindowsDirectoryHandles.OpenForPublication(source))
+        {
+            var info = WindowsDirectoryHandles.Information(handle); var identity = WindowsDirectoryHandles.Identity(handle, info);
+            if (identity != old.Source.Identity || info.Size != old.Source.Size || DateTime.FromFileTimeUtc(info.Modified).Ticks != old.Source.ModifiedTicks ||
+                ((FileAttributes)info.Attributes & (Unsafe | FileAttributes.Directory | FileAttributes.ReadOnly)) != 0 ||
+                !string.Equals(WindowsArchiveFileSystem.ReadDosPath(handle), source, StringComparison.OrdinalIgnoreCase)) throw new InventoryPolicyException("The existing companion changed or is read-only.");
+            using var read = new FileStream(handle,FileAccess.Read);
+            if (Hash(read,token) != old.Digest) throw new InventoryPolicyException("Existing companion bytes changed.");
+            store.JournalReady(plan.Id,step.Index,identity); checkpoint?.Invoke(ArchiveOperationBoundary.StageReady,step.Index);
+            token.ThrowIfCancellationRequested();
+            store.PublishOperationFile(plan,()=>WindowsDirectoryHandles.PublishNewFile(handle,destination));
+            if (!string.Equals(WindowsArchiveFileSystem.ReadDosPath(handle),destination,StringComparison.OrdinalIgnoreCase)) throw new InventoryPolicyException("Retained companion path is unexpected.");
+        }
+        checkpoint?.Invoke(ArchiveOperationBoundary.FileRenamed,step.Index);
+        if (HashFile(destination,token) != old.Digest) throw new InventoryPolicyException("Retained companion verification failed.");
+        store.JournalVerified(plan.Id,step.Index);
     }
 
     // Recovery accepts a final file only if a prior staged publication was journalled and the expected digest is verified.
@@ -174,15 +243,23 @@ public sealed class ArchiveOperationService(SqliteCatalogue store, TimeProvider 
             var observed = new[] { inputs.Image }.Concat(inputs.Companions.Select(c => c.Stamp!)).ToArray();
             var planned = plan.Files.Select(f => f.Source).ToArray();
             var sidecarStep = steps.Last();
-            if (plan.Kind == ArchiveOperationKind.Sidecar && sidecarStep.StagingPath is not null && observed.Length == planned.Length + 1 && observed[^1].Path == plan.SidecarPath && HashFile(ArchivePaths.Resolve(plan.Original.Path, plan.SidecarPath!), token) == plan.SidecarDigest)
-                observed = observed[..^1];
-            if (!observed.SequenceEqual(planned)) throw new InventoryPolicyException("Original or companion stamps changed since preview.");
+            var retainStep = steps.FirstOrDefault(s => s.Role == "retain");
+            var retained = retainStep is not null && VerifiedOutput(plan.Original, retainStep, token);
+            var published = plan.Kind == ArchiveOperationKind.Sidecar && VerifiedOutput(plan.Original, sidecarStep, token);
+            if (published || retained)
+            {
+                if (inputs.Image != planned[0] || inputs.Companions.Count > (published ? 1 : 0) || published && (inputs.Companions.Count != 1 || inputs.Companions[0].Path != plan.SidecarPath))
+                    throw new InventoryPolicyException("Unexpected companion state after interrupted publication.");
+            }
+            else if (!observed.SequenceEqual(planned)) throw new InventoryPolicyException("Original or companion stamps changed since preview.");
             var sourcePins = new List<IDisposable>();
             try
             {
                 foreach (var file in plan.Files)
                 {
-                    sourcePins.Add(new WindowsMetadataFiles(archives).Pin(plan.Original.Evidence, file.Source));
+                    var isOldSidecar = plan.RetainedSidecarPath is not null && file.Source.Path == plan.SidecarPath;
+                    if (isOldSidecar && retained) continue;
+                    if (!isOldSidecar) sourcePins.Add(new WindowsMetadataFiles(archives).Pin(plan.Original.Evidence, file.Source));
                     if (HashFile(ArchivePaths.Resolve(plan.Original.Path, file.Source.Path), token) != file.Digest) throw new InventoryPolicyException("Source content changed since preview.");
                 }
                 if (plan.Kind == ArchiveOperationKind.Sidecar)
@@ -192,9 +269,9 @@ public sealed class ArchiveOperationService(SqliteCatalogue store, TimeProvider 
                         plan.PublishedPeople.Count > 0 && !plan.PublishedPeople.SequenceEqual(store.ConfirmedPeople(plan.Photograph).Select(p => p.Name).Distinct().Order()) ||
                         plan.PublishedEvents.Count > 0 && !plan.PublishedEvents.SequenceEqual(store.ConfirmedEventNames(plan.Photograph))) throw new InventoryPolicyException("Human review changed since publication preview.");
                 }
-                foreach (var step in steps)
+                foreach (var savedStep in steps)
                 {
-                    token.ThrowIfCancellationRequested(); var root = step.Role == "backup" ? plan.Backup : plan.Destination; CheckRoot(root);
+                    token.ThrowIfCancellationRequested(); var step = savedStep.Role == "sidecar" ? store.OperationSteps(operation).Single(s => s.Role == "sidecar") : savedStep; var root = step.Role == "backup" ? plan.Backup : plan.Destination; CheckRoot(root);
                     var absolute = ArchivePaths.Resolve(root.Path, step.Destination); using var outputPins = new DirectoryPins(); outputPins.Pin(ArchivePaths.Resolve(root.Path, Parent(step.Destination)), true);
                     if (Exists(absolute))
                     {
@@ -205,21 +282,15 @@ public sealed class ArchiveOperationService(SqliteCatalogue store, TimeProvider 
                     if (step.Complete) throw new InventoryPolicyException("A previously verified output is missing. Inspect the journal.");
                     if (step.Role != "backup") foreach (var backup in store.OperationSteps(operation).Where(s => s.Role == "backup"))
                         if (!backup.Complete || HashFile(ArchivePaths.Resolve(plan.Backup.Path, backup.Destination), token) != backup.Digest) throw new InventoryPolicyException("Backup verification failed. Publication stopped.");
-                    var stageRelative = step.StagingPath;
-                    var reusable = stageRelative is not null && File.Exists(ArchivePaths.Resolve(root.Path, stageRelative)) && HashFile(ArchivePaths.Resolve(root.Path, stageRelative), token) == step.Digest;
-                    if (!reusable)
+                    if (step.Role == "retain")
                     {
-                        stageRelative = ArchivePaths.Append(Parent(step.Destination), ".photoarchive-" + operation.ToString("N") + "-" + Guid.NewGuid().ToString("N") + ".stage");
-                        store.JournalStage(operation, step.Index, stageRelative);
-                        var stage = ArchivePaths.Resolve(root.Path, stageRelative);
-                        using (var output = new FileStream(stage, FileMode.CreateNew, FileAccess.Write, FileShare.None, 128 * 1024, FileOptions.WriteThrough))
-                        {
-                            using var input = step.Role == "sidecar" ? new MemoryStream(Encoding.UTF8.GetBytes(plan.SidecarXml!)) : (Stream)OpenVerifiedRead(ArchivePaths.Resolve(plan.Original.Path, plan.Files[step.Role == "backup" ? step.Index : step.Index - plan.Files.Count].Source.Path));
-                            if (Hash(input, token, output) != step.Digest) throw new InventoryPolicyException("Staged content differs from the approved digest.");
-                            checkpoint?.Invoke(ArchiveOperationBoundary.StageWritten, step.Index);
-                            output.Flush(true);
-                        }
+                        // Stage and verify the replacement before removing the old companion from its bound filename.
+                        PrepareStage(plan, root, store.OperationSteps(operation).Single(s => s.Role == "sidecar"), token, checkpoint);
+                        RetainCompanion(plan, step, token, checkpoint);
+                        progress?.Invoke(step.Index + 1); continue;
                     }
+                    var stageRelative = PrepareStage(plan, root, step, token, checkpoint);
+
                     var stageAbsolute = ArchivePaths.Resolve(root.Path, stageRelative!);
                     using (var handle = WindowsDirectoryHandles.OpenForPublication(stageAbsolute))
                     {
@@ -238,7 +309,7 @@ public sealed class ArchiveOperationService(SqliteCatalogue store, TimeProvider 
                     if (HashFile(absolute, token) != step.Digest) throw new InventoryPolicyException("Published file verification failed.");
                     store.JournalVerified(operation, step.Index); progress?.Invoke(step.Index + 1);
                 }
-                foreach (var file in plan.Files) if (HashFile(ArchivePaths.Resolve(plan.Original.Path, file.Source.Path), token) != file.Digest) throw new InventoryPolicyException("Original content changed during execution.");
+                foreach (var file in plan.Files) if (HashFile(ArchivePaths.Resolve(plan.Original.Path, plan.RetainedSidecarPath is not null && file.Source.Path == plan.SidecarPath ? plan.RetainedSidecarPath : file.Source.Path), token) != file.Digest) throw new InventoryPolicyException("Original content changed during execution.");
                 foreach (var step in store.OperationSteps(operation))
                     if (!step.Complete || HashFile(ArchivePaths.Resolve(step.Role == "backup" ? plan.Backup.Path : plan.Destination.Path, step.Destination), token) != step.Digest) throw new InventoryPolicyException("Final output or backup verification failed.");
             }
@@ -255,5 +326,48 @@ public sealed class ArchiveOperationService(SqliteCatalogue store, TimeProvider 
             var issue = error is OperationCanceledException ? "Cancelled; resume the saved plan" : error is InventoryPolicyException ? error.Message : "File operation interrupted; inspect the saved journal and retry";
             store.ChangeOperation(operation, ArchiveOperationState.Attention, issue, ArchiveOperationState.Running); throw;
         }
+    }
+
+    public void RestoreRetainedCompanion(Guid operation, CancellationToken token = default)
+    {
+        var record = store.ReadOperation(operation); var plan = record.Plan;
+        if (record.State == ArchiveOperationState.RolledBack) return;
+        if (record.State is not (ArchiveOperationState.Attention or ArchiveOperationState.Running) || plan.RetainedSidecarPath is null || plan.SidecarPath is null)
+            throw new InventoryPolicyException("Only an interrupted existing-sidecar merge with retained evidence supports this restoration.");
+        using var workspace = new DirectoryPins(); workspace.Pin(store.WorkspacePath, false);
+        var lockPath = Path.Combine(store.WorkspacePath, "archive-operation.lock");
+        if (Exists(lockPath) && (File.GetAttributes(lockPath) & Unsafe) != 0) throw new InventoryPolicyException("Unsafe operation lock path.");
+        using var executionLock = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        CheckRoot(plan.Original); CheckRoot(plan.Backup);
+        using var pins = new DirectoryPins(); pins.Pin(ArchivePaths.Resolve(plan.Original.Path, Parent(plan.SidecarPath)), false); pins.Pin(plan.Backup.Path, false);
+        var old = plan.Files[1]; var original = ArchivePaths.Resolve(plan.Original.Path, plan.SidecarPath); var retained = ArchivePaths.Resolve(plan.Original.Path, plan.RetainedSidecarPath);
+        using var imagePin = new WindowsMetadataFiles(archives).Pin(plan.Original.Evidence, plan.Files[0].Source);
+        if (HashFile(ArchivePaths.Resolve(plan.Original.Path, plan.Files[0].Source.Path), token) != plan.Files[0].Digest) throw new InventoryPolicyException("Original photograph changed.");
+        foreach (var step in store.OperationSteps(operation).Where(s => s.Role == "backup"))
+            if (!step.Complete || !VerifiedOutput(plan.Backup, step, token)) throw new InventoryPolicyException("Independently verified backups are required for restoration.");
+        if (Exists(original))
+        {
+            if (!Exists(retained) && FileIdentity(original) == old.Source.Identity && HashFile(original, token) == old.Digest)
+            { store.RestoreOperationCompanion(plan, () => { }); return; }
+            throw new InventoryPolicyException("The original companion name is occupied. Resolve the collision without overwriting either file.");
+        }
+        var (_, target) = store.OperationTarget(plan.Photograph);
+        if (Observe(plan.Original, target).Companions.Count != 0) throw new InventoryPolicyException("Another companion appeared. Review it before restoring the retained original.");
+        using (var handle = WindowsDirectoryHandles.OpenForPublication(retained))
+        {
+            var info = WindowsDirectoryHandles.Information(handle);
+            if (WindowsDirectoryHandles.Identity(handle, info) != old.Source.Identity || ((FileAttributes)info.Attributes & (Unsafe | FileAttributes.Directory)) != 0 || !string.Equals(WindowsArchiveFileSystem.ReadDosPath(handle), retained, StringComparison.OrdinalIgnoreCase))
+                throw new InventoryPolicyException("Retained companion identity is unexpected.");
+            using var read = new FileStream(handle, FileAccess.Read);
+            if (Hash(read, token) != old.Digest) throw new InventoryPolicyException("Retained companion bytes changed.");
+            store.RestoreOperationCompanion(plan, () =>
+            {
+                token.ThrowIfCancellationRequested(); WindowsDirectoryHandles.PublishNewFile(handle, original);
+                if (!string.Equals(WindowsArchiveFileSystem.ReadDosPath(handle), original, StringComparison.OrdinalIgnoreCase)) throw new InventoryPolicyException("Restored path is unexpected.");
+                read.Position = 0;
+                if (Hash(read, token) != old.Digest) throw new InventoryPolicyException("Restored companion verification failed.");
+            });
+        }
+        if (HashFile(original, token) != old.Digest) throw new InventoryPolicyException("Restored companion verification failed.");
     }
 }

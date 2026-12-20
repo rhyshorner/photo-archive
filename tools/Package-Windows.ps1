@@ -69,5 +69,7 @@ $inventory | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $noti
 $manifest = Get-ChildItem -LiteralPath $package -Recurse -File | Sort-Object FullName | ForEach-Object {
     [pscustomobject]@{ Path=$_.FullName.Substring($package.Length+1).Replace('\','/'); SHA256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash; Bytes=$_.Length }
 }
-[pscustomobject]@{ Version=$Version; Platform='Windows x64'; Runtime='Framework-dependent .NET 10 x64'; Files=@($manifest) } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $package 'manifest.json') -Encoding UTF8
+$sourceCommit = (& git -C $repo rev-parse HEAD).Trim()
+$sourceDirty = [bool](& git -C $repo status --porcelain)
+[pscustomobject]@{ Version=$Version; Platform='Windows x64'; Runtime='Framework-dependent .NET 10 x64'; SourceCommit=$sourceCommit; SourceDirty=$sourceDirty; Files=@($manifest) } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $package 'manifest.json') -Encoding UTF8
 Write-Output "Local package prepared at $package"

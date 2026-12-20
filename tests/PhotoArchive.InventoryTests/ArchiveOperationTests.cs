@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Xml.Linq;
 using PhotoArchive.Application.Inventory;
 using PhotoArchive.Application.Discovery;
 using PhotoArchive.Application.Management;
@@ -104,6 +105,53 @@ public sealed class ArchiveOperationTests
     }
 
     [Fact]
+    public async Task Existing_companion_merge_preserves_unrelated_fields_languages_backup_and_restart_recovery()
+    {
+        using var f = new Fixture(); var (photo, original, backup, _) = await Seed(f, true);
+        var originalHash = Digest(original); var oldHash = Digest(original + ".xmp");
+        f.Store.SaveReviewedDescription(new(photo, 1, 0, "New title", "Reviewed description", ["reviewed", "fixture"], "human", f.Clock.GetUtcNow()));
+        var service = new ArchiveOperationService(f.Store, f.Clock); var plan = service.Preview(photo, ArchiveOperationKind.Sidecar, backup);
+        Assert.NotNull(plan.RetainedSidecarPath); f.Store.ApproveOperation(plan.Id);
+        var retain = Assert.Single(f.Store.OperationSteps(plan.Id), s => s.Role == "retain");
+        Assert.Throws<IOException>(() => service.Execute(plan.Id, checkpoint: (phase, step) => { if (phase == ArchiveOperationBoundary.FileRenamed && step == retain.Index) throw new IOException("simulated interruption after retaining companion"); }));
+        Assert.False(File.Exists(original + ".xmp")); Assert.Equal(oldHash, Digest(Path.Combine(f.Archive, plan.RetainedSidecarPath!)));
+        using (var reopened = new SqliteCatalogue(f.Catalogue, f.Clock)) new ArchiveOperationService(reopened, f.Clock).Execute(plan.Id);
+        Assert.Equal(ArchiveOperationState.Complete, f.Store.ReadOperation(plan.Id).State);
+        Assert.Equal(originalHash, Digest(original)); Assert.Equal(oldHash, Digest(Path.Combine(backup, plan.Id.ToString("N"), "fixture.jpg.xmp")));
+        var merged = System.Xml.Linq.XDocument.Load(original + ".xmp"); var old = System.Xml.Linq.XDocument.Parse(MetadataFixtures.Xmp);
+        System.Xml.Linq.XNamespace dc = "http://purl.org/dc/elements/1.1/"; System.Xml.Linq.XNamespace rdf = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
+        Assert.Contains(merged.Descendants(dc + "description").Elements(rdf + "Alt").Elements(rdf + "li"), e => (string?)e.Attribute(System.Xml.Linq.XNamespace.Xml + "lang") == "fr" && e.Value == "Château de test");
+        Assert.Contains(merged.Descendants(dc + "description").Elements(rdf + "Alt").Elements(rdf + "li"), e => e.Value == "Reviewed description");
+        foreach (var name in new[] { "rights", "Unfamiliar", "Regions", "PersonInImage", "LocationCreated" })
+            Assert.True(System.Xml.Linq.XNode.DeepEquals(old.Descendants().Single(e => e.Name.LocalName == name), merged.Descendants().Single(e => e.Name.LocalName == name)), name);
+        var keywords = merged.Descendants(dc + "subject").Elements(rdf + "Bag").Elements(rdf + "li").Select(e => e.Value).ToArray(); Assert.Contains("portrait", keywords); Assert.Contains("reviewed", keywords);
+    }
+
+    [Fact]
+    public async Task Existing_companion_interrupted_merge_can_restore_exact_original_without_overwriting_collision()
+    {
+        using var f = new Fixture(); var (photo, original, backup, _) = await Seed(f, true); var initial = Digest(original + ".xmp");
+        f.Store.SaveReviewedDescription(new(photo, 1, 0, "New title", "Reviewed description", [], "human", f.Clock.GetUtcNow()));
+        var service = new ArchiveOperationService(f.Store, f.Clock); var plan = service.Preview(photo, ArchiveOperationKind.Sidecar, backup); f.Store.ApproveOperation(plan.Id);
+        var retain = Assert.Single(f.Store.OperationSteps(plan.Id), s => s.Role == "retain");
+        Assert.Throws<IOException>(() => service.Execute(plan.Id, checkpoint: (phase, step) => { if (phase == ArchiveOperationBoundary.FileRenamed && step == retain.Index) throw new IOException("interrupted retain"); }));
+        File.WriteAllText(original + ".xmp", "external file"); Assert.Throws<InventoryPolicyException>(() => service.RestoreRetainedCompanion(plan.Id)); Assert.Equal("external file", File.ReadAllText(original + ".xmp"));
+        File.Move(original + ".xmp", Path.Combine(f.Base, "external-companion.txt"));
+        service.RestoreRetainedCompanion(plan.Id); service.RestoreRetainedCompanion(plan.Id); Assert.Equal(initial, Digest(original + ".xmp")); Assert.Equal(ArchiveOperationState.RolledBack, f.Store.ReadOperation(plan.Id).State);
+    }
+
+    [Fact]
+    public async Task Batch_preview_refuses_duplicate_proposed_destinations_before_second_plan()
+    {
+        using var f=new Fixture();var(photo,original,backup,destination)=await Seed(f);File.Copy(original,Path.Combine(f.Archive,"second.jpg"));
+        var source=f.Store.Sources()[0];f.Store.Enqueue(source.Id);while(await f.Worker(new WindowsArchiveFileSystem()).RunNextAsync()) { }
+        var second=Assert.Single(f.Store.GetInventory(new(FileName:"second.jpg")).Items);var service=new ArchiveOperationService(f.Store,f.Clock);var reserved=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var rule=new OrganisationRule("","same.jpg");service.Preview(photo,ArchiveOperationKind.Copy,backup,destination,rule,reservedTargets:reserved);
+        Assert.Throws<InventoryPolicyException>(()=>service.Preview(second.Id,ArchiveOperationKind.Copy,backup,destination,rule,reservedTargets:reserved));
+        Assert.Single(f.Store.ArchiveOperations());Assert.Empty(Directory.GetFileSystemEntries(destination));
+    }
+
+    [Fact]
     public async Task Opt_in_prepare_isolated_native_management_workspace()
     {
         if (Environment.GetEnvironmentVariable("PHOTOARCHIVE_MANAGEMENT_NATIVE") != "1") return;
@@ -113,5 +161,17 @@ public sealed class ArchiveOperationTests
         var output = Path.Combine(Path.GetDirectoryName(Fixture.FixtureRoot)!, "completion"); Directory.CreateDirectory(output);
         File.WriteAllText(Path.Combine(output, "management-native-workspace.txt"), f.Catalogue);
         File.WriteAllText(Path.Combine(output, "management-native-plan.json"), System.Text.Json.JsonSerializer.Serialize(new { plan.Id, Original = original, Hash = Digest(original), Destination = Path.Combine(destination, "native-fixture.jpg"), Companion = Digest(original + ".xmp") }));
+    }
+
+    [Fact]
+    public async Task Opt_in_prepare_native_sidecar_merge_workspace()
+    {
+        if (Environment.GetEnvironmentVariable("PHOTOARCHIVE_MERGE_NATIVE") != "1") return;
+        using var f=new Fixture(preserve:true); var(photo,original,backup,_)=await Seed(f,true);
+        f.Store.SaveReviewedDescription(new(photo,1,0,"Native reviewed title","Native reviewed description",["native fixture"],"human",f.Clock.GetUtcNow()));
+        var service=new ArchiveOperationService(f.Store,f.Clock);var plan=service.Preview(photo,ArchiveOperationKind.Sidecar,backup);
+        var output=Path.Combine(Path.GetDirectoryName(Fixture.FixtureRoot)!,"completion");Directory.CreateDirectory(output);
+        File.WriteAllText(Path.Combine(output,"merge-native-workspace.txt"),f.Catalogue);
+        File.WriteAllText(Path.Combine(output,"merge-native-plan.json"),System.Text.Json.JsonSerializer.Serialize(new{plan.Id,Original=original,Hash=Digest(original),Sidecar=original+".xmp",OldHash=Digest(original+".xmp"),Retained=Path.Combine(f.Archive,plan.RetainedSidecarPath!),plan.SidecarDigest}));
     }
 }

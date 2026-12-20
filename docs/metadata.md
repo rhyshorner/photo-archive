@@ -80,3 +80,6 @@ Phase 6C extends private biometric operational state with discovery scope/profil
 
 
 Completion programme initial writer profile: full-name JPEG companion on fixed local NTFS with no previous companion, `urn:photoarchive:metadata:1` established for the implemented subset. Approved title/description language alternatives, keywords merged with observed terms, optional confirmed person names and confirmed events, and field-level human-review provenance. Journal, original AI responses, identifiers and biometric evidence stay private. Embedded updates and existing-companion merge remain gated by qualification.
+
+
+The follow-up sidecar merge profile preserves unrelated and foreign properties, non-default language alternatives, prior keyword/name values and old bytes. Single compatible default RDF descriptions only; unsupported representations are refused. The journal retains the previous exact companion separately and verifies backup, stage and new file identities. Embedded JPEG replacement remains unavailable following a staged-only region preservation limitation.

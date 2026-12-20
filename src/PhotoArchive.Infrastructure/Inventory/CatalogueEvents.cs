@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
+using PhotoArchive.Application.Semantics;
 using Microsoft.Data.Sqlite;
 using PhotoArchive.Application.Discovery;
 using PhotoArchive.Application.Faces;
@@ -56,13 +58,22 @@ public sealed partial class SqliteCatalogue
     });
 
     private static PhotoHit ReadEventPhoto(SqliteDataReader r) => new(r.GetInt64(0), Guid.Parse(r.GetString(1)), Guid.Parse(r.GetString(2)), r.GetString(3), r.GetString(4), r.GetString(5), r.GetInt64(6), (FileAvailability)r.GetInt32(7), Text(r, 8), (MetadataStatus)r.GetInt32(9));
+    private const string EventInputKeySql = """
+        saved_place_snapshot(COALESCE(m.run_id,0)||':'||COALESCE(m.status,0)||':'||COALESCE(m.capture_date,'')||':'||COALESCE(m.camera,'')||':'||
+          COALESCE((SELECT record_json FROM geographic_current WHERE occurrence_id=i.id),'')||':'||
+          COALESCE((SELECT MAX(id) FROM description_suggestions WHERE occurrence_id=i.id),0)||':'||
+          COALESCE((SELECT run_id FROM ocr_current WHERE occurrence_id=i.id),0)||':'||
+          COALESCE((SELECT run_id FROM visual_current WHERE occurrence_id=i.id),0)||':'||
+          COALESCE((SELECT MAX(run_id) FROM semantic_current WHERE occurrence_id=i.id),0)||':'||
+          COALESCE((SELECT group_concat(review,',') FROM (SELECT review FROM identity_current WHERE occurrence=i.id AND revision=i.revision AND binding=i.binding ORDER BY review)),''))
+        """;
     private const string EventPhotoColumns = "i.row_id,i.id,i.source_id,s.name,i.file_name,i.relative_path,i.revision,(" + AvailabilitySql + "),m.capture_date,(" + MetadataStatusSql + ")";
 
     public IReadOnlyList<EventPhoto> EventPhotos(Guid eventId, int offset = 0)
     {
         using var c = Open(); using var q = Command(c, $"""
             SELECT {EventPhotoColumns},em.decision,em.version,em.evidence,
-            em.revision=i.revision AND em.binding=i.binding AND i.binding=s.binding AND i.last_job>=s.authoritative_job AND (em.decision<>0 OR em.metadata_run=m.run_id),
+            em.revision=i.revision AND em.binding=i.binding AND i.binding=s.binding AND i.last_job>=s.authoritative_job AND (em.decision<>0 OR em.metadata_run=m.run_id AND em.input_key=({EventInputKeySql})),
             (SELECT COUNT(*) FROM event_members other JOIN archive_events ae ON ae.id=other.event_id WHERE other.occurrence=i.id AND other.event_id<>em.event_id AND other.decision=0 AND other.revision=i.revision AND other.binding=i.binding AND other.metadata_run=m.run_id AND ae.archived=0)
             FROM event_members em JOIN occurrences i ON i.id=em.occurrence JOIN sources s ON s.id=i.source_id LEFT JOIN metadata_current m ON m.occurrence_id=i.id
             WHERE em.event_id=@id ORDER BY i.row_id LIMIT 100 OFFSET @offset
@@ -91,8 +102,8 @@ public sealed partial class SqliteCatalogue
     private void SetEventDecision(SqliteTransaction t, Guid eventId, Guid photo, long revision, long binding, EventDecision decision, string reason)
     {
         using var q = Command(t, """
-            INSERT INTO event_members VALUES(@event,@photo,@revision,@binding,NULL,@decision,1,@reason)
-            ON CONFLICT(event_id,occurrence) DO UPDATE SET revision=excluded.revision,binding=excluded.binding,decision=excluded.decision,version=event_members.version+1,evidence=excluded.evidence;
+            INSERT INTO event_members(event_id,occurrence,revision,binding,metadata_run,decision,version,evidence) VALUES(@event,@photo,@revision,@binding,NULL,@decision,1,@reason)
+            ON CONFLICT(event_id,occurrence) DO UPDATE SET revision=excluded.revision,binding=excluded.binding,decision=excluded.decision,version=event_members.version+1,evidence=excluded.evidence,input_key=NULL;
             INSERT INTO event_review_history(event_id,occurrence,revision,binding,decision,evidence,created_at) VALUES(@event,@photo,@revision,@binding,@decision,@reason,@now);
             """, ("event", Id(eventId)), ("photo", Id(photo)), ("revision", revision), ("binding", binding), ("decision", (int)decision), ("reason", reason), ("now", Now())); q.ExecuteNonQuery();
     }
@@ -106,7 +117,7 @@ public sealed partial class SqliteCatalogue
         using var conflict = Command(t, "SELECT 1 FROM event_members a JOIN event_members b ON a.occurrence=b.occurrence WHERE a.event_id=@source AND b.event_id=@target AND a.decision<>b.decision LIMIT 1", ("source", Id(source.Id)), ("target", Id(target.Id)));
         if (conflict.ExecuteScalar() is not null) throw new InventoryPolicyException("Resolve conflicting event membership decisions before merging.");
         using var q = Command(t, """
-            INSERT OR IGNORE INTO event_members SELECT @target,occurrence,revision,binding,metadata_run,decision,1,'explicit event merge: '||evidence FROM event_members WHERE event_id=@source;
+            INSERT OR IGNORE INTO event_members(event_id,occurrence,revision,binding,metadata_run,decision,version,evidence,input_key) SELECT @target,occurrence,revision,binding,metadata_run,decision,1,'explicit event merge: '||evidence,input_key FROM event_members WHERE event_id=@source;
             INSERT INTO event_review_history(event_id,occurrence,revision,binding,decision,evidence,created_at) SELECT @target,occurrence,revision,binding,decision,'explicit event merge',@now FROM event_members WHERE event_id=@source;
             UPDATE archive_events SET archived=1,version=version+1 WHERE id=@source;
             UPDATE archive_events SET version=version+1 WHERE id=@target;
@@ -151,7 +162,7 @@ public sealed partial class SqliteCatalogue
             throw new InventoryPolicyException("Choose a registered source and valid relative folder.");
     }
 
-    private static (List<EventObservation> Rows, Dictionary<Guid,long> Bindings,string Fingerprint) ReadEventInputs(SqliteTransaction t,PeopleScope scope,CancellationToken token)
+    private (List<EventObservation> Rows, Dictionary<Guid,long> Bindings,string Fingerprint) ReadEventInputs(SqliteTransaction t,PeopleScope scope,CancellationToken token)
     {
         ValidateEventScope(scope);
             using var q = Command(t, $"""
@@ -159,13 +170,21 @@ public sealed partial class SqliteCatalogue
                 CASE WHEN ({GeographicCurrentSql}) AND g.searchable=1 THEN g.longitude END,
                 (SELECT group_concat(DISTINCT ir.person) FROM identity_current ic JOIN identity_reviews ir ON ir.id=ic.review WHERE ic.occurrence=i.id AND ({ConfirmedIdentitySql})),
                 CASE WHEN d.revision=i.revision AND d.suspicious=0 THEN json_extract(d.output,'$.event') END,
-                (SELECT json_extract(j.value,'$.Value.offset') FROM json_each(mr.record_json,'$.Assertions') j WHERE json_extract(j.value,'$.Field')='date' AND json_extract(j.value,'$.Qualifier')='capture' LIMIT 1),m.camera,i.binding
+                (SELECT json_extract(j.value,'$.Value.offset') FROM json_each(mr.record_json,'$.Assertions') j WHERE json_extract(j.value,'$.Field')='date' AND json_extract(j.value,'$.Qualifier')='capture' LIMIT 1),m.camera,i.binding,({EventInputKeySql}),
+                CASE WHEN v.revision=i.revision AND v.status=1 AND v.protocol=@visualProtocol THEN v.perceptual END,v.protocol,
+                CASE WHEN o.revision=i.revision AND o.status=0 THEN substr(ot.text,1,1024) END,
+                CASE WHEN d.revision=i.revision AND d.suspicious=0 THEN substr(COALESCE(json_extract(d.output,'$.shortDescription'),'')||' '||COALESCE(json_extract(d.output,'$.keywords'),''),1,1024) END,
+                CASE WHEN sr.revision=i.revision THEN sr.space END,CASE WHEN sr.revision=i.revision AND si.dimensions<=512 THEN si.vector END,si.dimensions
                 FROM occurrences i JOIN sources s ON s.id=i.source_id JOIN metadata_current m ON m.occurrence_id=i.id JOIN metadata_runs mr ON mr.id=m.run_id
                 LEFT JOIN geographic_current g ON g.occurrence_id=i.id LEFT JOIN description_suggestions d ON d.id=(SELECT MAX(id) FROM description_suggestions WHERE occurrence_id=i.id)
+                LEFT JOIN visual_current vc ON vc.occurrence_id=i.id LEFT JOIN visual_runs v ON v.id=vc.run_id
+                LEFT JOIN ocr_current oc ON oc.occurrence_id=i.id LEFT JOIN ocr_runs o ON o.id=oc.run_id LEFT JOIN ocr_text ot ON ot.rowid=o.id
+                LEFT JOIN semantic_runs sr ON sr.id=(SELECT MAX(run_id) FROM semantic_current WHERE occurrence_id=i.id)
+                LEFT JOIN semantic_inputs si ON si.space=sr.space AND si.input_identity=sr.input_identity
                 WHERE ({MetadataStatusSql}) IN(1,2) AND m.capture_date IS NOT NULL AND i.binding=s.binding AND i.last_job>=s.authoritative_job AND ({GeographicScopeSql})
                     AND NOT EXISTS(SELECT 1 FROM json_each(mr.record_json,'$.Conflicts') conflict WHERE filename_contains(conflict.value,'date'))
                 ORDER BY i.row_id LIMIT 100001
-                """, ("source", Id(scope.Source!.Value)), ("folder", scope.Folder), ("recursive", scope.Recursive));
+                """, ("source", Id(scope.Source!.Value)), ("folder", scope.Folder), ("recursive", scope.Recursive),("visualProtocol",VisualPolicy.Key));
             var rows = new List<EventObservation>(); var bindings = new Dictionary<Guid, long>(); var examined = 0;
             using (var r = q.ExecuteReader()) while (r.Read())
             {
@@ -174,7 +193,10 @@ public sealed partial class SqliteCatalogue
                 if (zone is null && string.IsNullOrEmpty(camera)) continue;
                 var date = photo.CaptureDate + zone;
                 var people = (Text(r, 13) ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Select(Guid.Parse).ToArray();
-                rows.Add(new(photo, date, r.GetInt64(10), r.IsDBNull(11) ? null : r.GetDouble(11), r.IsDBNull(12) ? null : r.GetDouble(12), people, Text(r, 14), camera)); bindings[photo.Id] = r.GetInt64(17);
+                var text = (Text(r,21) ?? "") + " " + (Text(r,22) ?? "") + " " + Path.GetFileNameWithoutExtension(photo.Name);
+                var terms=Regex.Matches(text.ToLowerInvariant(),@"[\p{L}]{4,32}").Select(m=>m.Value).Distinct(StringComparer.Ordinal).Take(32).Order(StringComparer.Ordinal).ToArray();
+                var vector = examined <= 10000 && !r.IsDBNull(24) ? SemanticVectors.Decode((byte[])r[24],r.GetInt32(25)) : null;
+                rows.Add(new(photo, date, r.GetInt64(10), r.IsDBNull(11) ? null : r.GetDouble(11), r.IsDBNull(12) ? null : r.GetDouble(12), people, Text(r, 14), camera,r.GetString(18),r.IsDBNull(19)?null:unchecked((ulong)r.GetInt64(19)),Text(r,20),terms,Text(r,23),vector)); bindings[photo.Id] = r.GetInt64(17);
             }
         var key = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(rows.Select(r => r with { People = r.People.Order().ToArray() }))));
         return (rows,bindings,key);
@@ -186,13 +208,13 @@ public sealed partial class SqliteCatalogue
             foreach (var proposal in proposals)
             {
                 token.ThrowIfCancellationRequested();
-                var key = string.Join(";", proposal.Members.Select(m => $"{m.Photo.Id:N}:{m.Photo.Revision}:{m.MetadataRun}"));
-                var id = new Guid(SHA256.HashData(Encoding.UTF8.GetBytes("event-v1:" + key))[..16]);
+                var key = string.Join(";", proposal.Members.Select(m => $"{m.Photo.Id:N}:{m.Photo.Revision}:{m.MetadataRun}:{m.InputKey}"));
+                var id = new Guid(SHA256.HashData(Encoding.UTF8.GetBytes("event-v2:" + key))[..16]);
                 using var add = Command(t, "INSERT OR IGNORE INTO archive_events VALUES(@id,@name,@type,NULL,0,0,1,@evidence,@now)", ("id", Id(id)), ("name", "Suggested occasion " + proposal.Members[0].Photo.CaptureDate![..10]), ("type", proposal.Type), ("evidence", proposal.Evidence), ("now", Now()));
                 if (add.ExecuteNonQuery() == 0) continue; created++;
                 foreach (var member in proposal.Members)
                 {
-                    token.ThrowIfCancellationRequested(); using var insert = Command(t, "INSERT INTO event_members VALUES(@event,@photo,@revision,@binding,@run,0,1,@evidence)", ("event", Id(id)), ("photo", Id(member.Photo.Id)), ("revision", member.Photo.Revision), ("binding", bindings[member.Photo.Id]), ("run", member.MetadataRun), ("evidence", proposal.Evidence)); insert.ExecuteNonQuery();
+                    token.ThrowIfCancellationRequested(); using var insert = Command(t, "INSERT INTO event_members(event_id,occurrence,revision,binding,metadata_run,decision,version,evidence,input_key) VALUES(@event,@photo,@revision,@binding,@run,0,1,@evidence,@key)", ("event", Id(id)), ("photo", Id(member.Photo.Id)), ("revision", member.Photo.Revision), ("binding", bindings[member.Photo.Id]), ("run", member.MetadataRun), ("evidence", proposal.Evidence),("key",member.InputKey)); insert.ExecuteNonQuery();
                 }
             }
         return created;

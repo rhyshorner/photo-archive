@@ -73,6 +73,10 @@ internal sealed partial class MainWindow : Window
         if (Model.Descriptions is PhotoArchive.Infrastructure.Inventory.SqliteCatalogue store)
             await new PhotoExplorerWindow(store, Model.Semantic).ShowDialog(this);
     }
+    private async void OpenAlbums(object? sender, RoutedEventArgs args)
+    {
+        if(Model.Descriptions is PhotoArchive.Infrastructure.Inventory.SqliteCatalogue store) await new AlbumsWindow(store).ShowDialog(this);
+    }
     private async void OpenEvents(object? sender, RoutedEventArgs args)
     {
         if (Model.Descriptions is PhotoArchive.Infrastructure.Inventory.SqliteCatalogue store)

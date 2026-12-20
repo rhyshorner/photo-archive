@@ -79,6 +79,7 @@ public sealed partial class SqliteCatalogue
         }
         if (query.Place is { } place) Predicate($"EXISTS(SELECT 1 FROM saved_place_associations a JOIN saved_places p ON p.id=a.place_id WHERE a.occurrence_id=i.id AND a.place_id=@place AND p.archived=0 AND ({AssociationStateSql})=1)", "place", Id(place));
         if (query.Event is { } eventId) Predicate($"EXISTS(SELECT 1 FROM event_members em JOIN archive_events ae ON ae.id=em.event_id WHERE em.occurrence=i.id AND em.event_id=@event AND ae.archived=0 AND ae.confirmed=1 AND em.decision=1 AND em.revision=i.revision AND em.binding=i.binding AND ({present}))", "event", Id(eventId));
+        if (query.Album is { } album) Predicate($"EXISTS(SELECT 1 FROM album_members am WHERE am.occurrence=i.id AND am.album_id=@album AND am.revision=i.revision AND am.binding=i.binding AND ({present}))", "album", Id(album));
         if (query.Bounds is { } bounds)
         {
             conditions.Add($"({GeographicCurrentSql}) AND g.searchable=1 AND i.row_id IN (SELECT id FROM geographic_spatial WHERE max_lat>=@south AND min_lat<=@north AND (" +

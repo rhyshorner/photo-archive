@@ -7,14 +7,14 @@ public sealed record ReviewedDescription(Guid Photograph, long Revision, long Ve
     string[] Keywords, string Provenance, DateTimeOffset ReviewedAt, bool Rejected = false);
 
 public enum ArchiveOperationKind { Sidecar, Copy }
-public enum ArchiveOperationState { Draft, Approved, Running, Attention, Complete }
+public enum ArchiveOperationState { Draft, Approved, Running, Attention, Complete, RolledBack }
 public enum ArchiveOperationBoundary { StageWritten, StageReady, FileRenamed }
 public sealed record OperationRoot(string Path, RootEvidence Evidence);
 public sealed record OperationFile(FileStamp Source, string Digest, string? Destination);
 public sealed record ArchiveOperationPlan(Guid Id, ArchiveOperationKind Kind, Guid Photograph, long Revision, Guid Source,
     int Binding, OperationRoot Original, OperationRoot Destination, OperationRoot Backup, IReadOnlyList<OperationFile> Files,
     string? SidecarPath, string? SidecarXml, string? SidecarDigest, long? ReviewVersion, IReadOnlyList<string> PublishedPeople,
-    IReadOnlyList<string> PublishedEvents, DateTimeOffset CreatedAt, string? MetadataKey = null);
+    IReadOnlyList<string> PublishedEvents, DateTimeOffset CreatedAt, string? MetadataKey = null, string? RetainedSidecarPath = null);
 public sealed record ArchiveOperationRecord(ArchiveOperationPlan Plan, ArchiveOperationState State, string? Issue);
 public sealed record ArchiveOperationStep(int Index, string Role, string Destination, string Digest, string? StagingPath, bool Complete, string? StagingIdentity = null);
 

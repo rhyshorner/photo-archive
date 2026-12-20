@@ -139,3 +139,6 @@ Milestone B first block: explicit private description review, new JPEG XMP sidec
 
 
 Initial C/D block: simplified library home, guided setup, configurable local component paths, appearance/experience preferences and local capability summary implemented. Local Windows x64 framework-dependent package installed with manifest verification; native first-run and schema-20?21 upgrade passed with verified private migration backup. Comprehensive UX/accessibility, independent human acceptance, remaining core archive features, signing and full production qualification remain in the [programme checkpoint](programme.md).
+
+
+Follow-up archive/discovery block: existing compatible JPEG sidecar merge with retained original companion/recovery, virtual albums and multi-photo copy preview, event context/freshness and event-aware enrichment, and 100k combined search measurement implemented and verified. The embedded JPEG spike has an untouched region-structure limitation; no original replacement has been enabled. See the [programme checkpoint](programme.md) for remaining work.

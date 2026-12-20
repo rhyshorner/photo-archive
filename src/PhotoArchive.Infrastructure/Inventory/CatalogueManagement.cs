@@ -130,6 +130,18 @@ public sealed partial class SqliteCatalogue
         using var done = Command(t, "UPDATE archive_operations SET state=4,issue=NULL,updated_at=@now WHERE id=@id;INSERT INTO archive_operation_history(operation,state,issue,created_at) VALUES(@id,4,NULL,@now)", ("id", Id(plan.Id)), ("now", Now())); done.ExecuteNonQuery(); return true;
     });
 
+    internal void RestoreOperationCompanion(ArchiveOperationPlan plan, Action restore) => Write(t =>
+    {
+        using var check = Command(t, """
+            SELECT 1 FROM occurrences i JOIN sources s ON s.id=i.source_id JOIN archive_operations op ON op.id=@operation
+            WHERE i.id=@photo AND i.revision=@revision AND i.binding=@binding AND i.binding=s.binding AND i.source_id=@source AND s.bound_path=@path
+            AND i.last_job>=s.authoritative_job AND op.state IN(2,3) AND NOT EXISTS(SELECT 1 FROM jobs WHERE source_id=@source AND kind IN(0,1) AND state<4)
+            """, ("operation", Id(plan.Id)), ("photo", Id(plan.Photograph)), ("revision", plan.Revision), ("binding", plan.Binding), ("source", Id(plan.Source)), ("path", plan.Original.Path));
+        if (check.ExecuteScalar() is null) throw new InventoryPolicyException("Source or operation changed. Resolve active jobs and review recovery evidence.");
+        restore();
+        using var done = Command(t, "UPDATE archive_operations SET state=5,issue='Original companion restored',updated_at=@now WHERE id=@id;INSERT INTO archive_operation_history(operation,state,issue,created_at) VALUES(@id,5,'Original companion restored',@now)", ("now", Now()), ("id", Id(plan.Id))); done.ExecuteNonQuery(); return true;
+    });
+
     public ArchiveOperationRecord ReadOperation(Guid id)
     {
         using var c = Open(); using var q = Command(c, "SELECT plan,state,issue FROM archive_operations WHERE id=@id", ("id", Id(id))); using var r = q.ExecuteReader();

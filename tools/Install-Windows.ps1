@@ -12,14 +12,23 @@ function Confirm-SafeDirectory([string]$Path) {
 }
 function Confirm-Manifest([string]$Root) {
     $prefix = $Root.TrimEnd('\') + '\'
+    $expected = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
     foreach ($file in $manifest.Files) {
         if ($file.Path -match '(^/|:|\\|(^|/)\.\.?(/|$))') { throw 'Unsafe package path.' }
+        if (-not $expected.Add($file.Path) -or $file.Path -eq 'manifest.json') { throw 'Duplicate or reserved package path.' }
         $path = [IO.Path]::GetFullPath((Join-Path $Root $file.Path))
         if (-not $path.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)) { throw 'Package path escapes its directory.' }
         [void](Confirm-SafeDirectory (Split-Path -Parent $path))
         $item = Get-Item -LiteralPath $path
         if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $item.Length -ne $file.Bytes -or (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $file.SHA256) { throw 'Package file verification failed.' }
     }
+    $extra = Get-ChildItem -LiteralPath $Root -Recurse -Force | Where-Object {
+        if ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) { return $true }
+        if ($_.PSIsContainer) { return $false }
+        $relative = $_.FullName.Substring($prefix.Length).Replace('\','/')
+        return $relative -ne 'manifest.json' -and -not $expected.Contains($relative)
+    }
+    if ($extra) { throw 'Unexpected files or redirected paths in the package or installation.' }
 }
 if (-not [Environment]::Is64BitOperatingSystem) { throw 'Windows x64 is required.' }
 $runtime = Get-Command dotnet -ErrorAction SilentlyContinue

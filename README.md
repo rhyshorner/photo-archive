@@ -4,7 +4,7 @@ PhotoArchive is a local-first desktop application for cataloguing and searching 
 
 PhotoArchive is undergoing the owner-authorised autonomous completion programme. The desktop provides a photo explorer with combined lexical and semantic search, inventory, offline geographic browsing, duplicate review, local descriptions/OCR, recurring-person review, named people and event management. Basic discovery works without optional model weights. The guided first-run flow and Workspace settings support choosing local sources and configuring installed capabilities.
 
-The initial archive management profile supports reviewed new JPEG XMP sidecars and copy-only organised output with explicit saved-plan approval and verified backups on local fixed NTFS. Existing companion merging and embedded writes need further qualification. Read the [Windows local qualification guide](docs/release.md) and [programme checkpoint](docs/programme.md) for current capabilities, outstanding work, setup and limitations.
+The initial archive management profile supports reviewed JPEG XMP creation and compatible existing-companion merges, virtual albums and copy-only organised output with explicit saved-plan approval and verified backups on local fixed NTFS. Embedded writes and additional format/storage combinations need further qualification. Read the [Windows local qualification guide](docs/release.md) and [programme checkpoint](docs/programme.md) for current capabilities, outstanding work, setup and limitations.
 
 ## Build and run
 

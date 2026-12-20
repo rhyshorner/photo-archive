@@ -24,4 +24,5 @@ public sealed record IdentityFace(long Face, Guid Photograph, long Revision, str
 
 public sealed record IdentityChoice(long Face, long ExpectedVersion);
 public sealed record IdentityDescription(Guid Photograph, long Revision, string? Original, string Text,
-    IReadOnlyList<NamedPerson> ConfirmedPeople, long? OriginalRun, DateTimeOffset DerivedAt);
+    IReadOnlyList<NamedPerson> ConfirmedPeople, long? OriginalRun, DateTimeOffset DerivedAt,
+    IReadOnlyList<string>? ConfirmedEvents = null, bool IncludesPeople = true);

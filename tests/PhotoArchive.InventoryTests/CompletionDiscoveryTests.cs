@@ -1,4 +1,7 @@
 using System.Text.Json;
+using System.Diagnostics;
+using Microsoft.Data.Sqlite;
+using PhotoArchive.Application.Semantics;
 using PhotoArchive.Application.Discovery;
 using PhotoArchive.Application.Faces;
 using PhotoArchive.Application.Inventory;
@@ -73,6 +76,9 @@ public sealed class CompletionDiscoveryTests
         Assert.Equal(2, store.SearchPhotos(new(Text: "red bicycle")).Items.Count);
         var hit = Assert.Single(store.SearchPhotos(new(Text: "red bicycle", From: new(2026, 1, 1), Through: new(2026, 1, 31), Source: source, Camera: "synthetic")).Items); Assert.Equal(photos[0].Id, hit.Id);
         var page = store.SearchPhotos(new(Text: "bicycle", Size: 1, Sort: PhotoSort.Name)); Assert.True(page.More); Assert.NotEqual(page.Items[0].Id, store.SearchPhotos(new(Text: "bicycle", Size: 1, Offset: 1, Sort: PhotoSort.Name)).Items[0].Id);
+        var album=store.SaveAlbum(new VirtualAlbum(Guid.NewGuid(),"Fixture album"));store.AddToAlbum(album.Id,[photos[0],photos[1]]);
+        Assert.Single(store.SearchPhotos(new(Album:album.Id,Text:"red bicycle")).Items);Assert.Equal(2,store.AlbumPhotos(album.Id).Count);
+        store.RemoveFromAlbum(album.Id,[photos[1].Id]);Assert.Single(store.SearchPhotos(new(Album:album.Id)).Items);
         Assert.Empty(store.SearchPhotos(new(Text: "bicycle OR red")).Items);
         var worker = new ScanWorker(store, files, f.Clock, events: new EventWorker(store));
         var job = store.EnqueueEventDiscovery(new(source)); store.Control(job,JobAction.Pause); Assert.False(await worker.RunNextAsync()); store.Control(job,JobAction.Resume); var expired = store.Claim(ScanWorker.LeaseDuration)!; f.Clock.Advance(TimeSpan.FromMinutes(1)); store.RunEventDiscovery(expired, default); Assert.Empty(store.ArchiveEvents()); while (await worker.RunNextAsync()) { } Assert.Equal(1, store.Job(job).Candidates);
@@ -82,6 +88,7 @@ public sealed class CompletionDiscoveryTests
         candidate = store.SaveArchiveEvent(candidate with { Name = "Fixture outing", Confirmed = true });
         store.ReviewEvent(candidate.Id, members.Select(m => new EventChoice(m.Photo.Id, m.Photo.Revision, m.Version)).ToArray(), EventDecision.Confirmed);
         Assert.Equal(2, store.SearchPhotos(new(Event: candidate.Id)).Items.Count);
+        var enriched=store.EnrichWithConfirmedPeople(members[0].Photo.Id,includePeople:false,includeEvents:true);Assert.Contains(candidate.Name,enriched.Text);Assert.True(store.ReadIdentityDescription(members[0].Photo.Id)!.Value.Current);
         Assert.Throws<InventoryPolicyException>(() => store.ReviewEvent(candidate.Id, [new(members[0].Photo.Id, members[0].Photo.Revision, members[0].Version)], EventDecision.Rejected));
         var child = store.SaveArchiveEvent(new(Guid.NewGuid(), "Subevent", "Activity", candidate.Id, true));
         Assert.Throws<InventoryPolicyException>(() => store.SaveArchiveEvent(candidate with { Parent = child.Id }));
@@ -89,5 +96,38 @@ public sealed class CompletionDiscoveryTests
         Assert.Single(store.SearchPhotos(new(Event: candidate.Id)).Items);
         using (var c = f.Connect()) using (var q = c.CreateCommand()) { q.CommandText = "UPDATE occurrences SET revision=2"; q.ExecuteNonQuery(); }
         Assert.Empty(store.SearchPhotos(new(Event: candidate.Id)).Items); Assert.Empty(store.SearchPhotos(new(Text: "bicycle")).Items); Assert.All(store.EventPhotos(candidate.Id), m => Assert.False(m.Current));
+    }
+
+    [Fact]
+    public void Contextual_event_evidence_requires_compatible_visual_and_text_support_for_cross_folder_proposals()
+    {
+        var source = Guid.NewGuid();
+        EventObservation Row(int n, string folder, string[] terms, float[]? vector = null) => new(new(n, Guid.NewGuid(), source,"fixture","image.jpg",folder+"/image.jpg",1,FileAvailability.Present,"2026-03-01",Application.Metadata.MetadataStatus.Complete),
+            $"2026-03-01T10:{n:00}:00+10:00", n, null, null, [], "occasion", "camera", TextTokens: terms, SemanticSpace: "test", Semantic: vector);
+        var a = Row(1,"one",["market","silver"],[1,0]); var b = Row(2,"two",["market","silver"],[1,0]);
+        Assert.Single(EventDiscovery.Suggest([a,b],default));
+        Assert.Empty(EventDiscovery.Suggest([a,b with { TextTokens=["market"] }],default));
+        Assert.Empty(EventDiscovery.Suggest([a,b with { SemanticSpace="incompatible" }],default));
+        Assert.Empty(EventDiscovery.Suggest([a with { Latitude=0,Longitude=0 },b with { Latitude=0,Longitude=10 }],default));
+    }
+
+    [Fact]
+    public void Opt_in_combined_search_on_retained_100k_synthetic_vectors_and_ocr()
+    {
+        var prior=Environment.GetEnvironmentVariable("PHOTOARCHIVE_COMPLETION_SCALE"); if(string.IsNullOrWhiteSpace(prior))return;
+        prior=Path.GetFullPath(prior); Assert.StartsWith(Fixture.FixtureRoot+Path.DirectorySeparatorChar,prior,StringComparison.OrdinalIgnoreCase);
+        using var fixture=new Fixture();
+        using(var input=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=prior,Mode=SqliteOpenMode.ReadOnly,Pooling=false}.ToString()))
+        using(var dest=fixture.Connect()){input.Open();input.BackupDatabase(dest);}
+        using var store=new SqliteCatalogue(fixture.Catalogue,fixture.Clock);
+        var space=new EmbeddingSpace("synthetic-random","1","none","synthetic",512); var vector=Enumerable.Repeat(1f,512).ToArray();
+        var source=store.Sources()[0].Id; var stopwatch=Stopwatch.StartNew();
+        var page=store.SearchPhotos(new(Ocr:"SILVER WILLOW",Source:source,Size:50));var lexicalMs=stopwatch.Elapsed.TotalMilliseconds;Assert.Equal(50,page.Items.Count);Assert.True(page.More);
+        stopwatch.Restart(); var next=store.SearchPhotos(new(Ocr:"SILVER WILLOW",Source:source,Offset:50,Size:50));var pagingMs=stopwatch.Elapsed.TotalMilliseconds;Assert.Empty(page.Items.Select(p=>p.Id).Intersect(next.Items.Select(p=>p.Id)));
+        stopwatch.Restart();var ranked=store.SearchPhotos(new(Ocr:"SILVER WILLOW",Source:source,Size:30),new(space,vector));var semanticMs=stopwatch.Elapsed.TotalMilliseconds;
+        var reference=store.SearchSemantic(space,vector,source,limit:30);Assert.Equal(reference.Select(x=>x.Occurrence),ranked.Items.Select(x=>x.Id));
+        var filtered=store.SearchPhotos(new(Path:"image-1",Ocr:"SILVER WILLOW",Source:source,Size:30),new(space,vector));Assert.All(filtered.Items,p=>Assert.Contains("image-1",p.Path));
+        var process=Process.GetCurrentProcess();process.Refresh();
+        File.WriteAllText(Path.Combine(Path.GetDirectoryName(Fixture.FixtureRoot)!,"completion","combined-search-scale.json"),JsonSerializer.Serialize(new{Count=store.GetOverview().Candidates,LexicalMs=lexicalMs,PagingMs=pagingMs,SemanticMs=semanticMs,ReferenceAgreement=true,PeakWorkingSet=process.PeakWorkingSet64},new JsonSerializerOptions{WriteIndented=true}));
     }
 }

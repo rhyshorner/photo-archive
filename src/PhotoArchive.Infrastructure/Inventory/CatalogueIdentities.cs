@@ -193,7 +193,7 @@ public sealed partial class SqliteCatalogue
         using var r = q.ExecuteReader(); var people = new List<NamedPerson>(); while (r.Read()) people.Add(ReadNamedPerson(r)); return people;
     }
 
-    public IdentityDescription EnrichWithConfirmedPeople(Guid photograph) => Write(t =>
+    public IdentityDescription EnrichWithConfirmedPeople(Guid photograph, bool includePeople = true, bool includeEvents = false) => Write(t =>
     {
         using var q = Command(t, """
             SELECT i.revision,a.id,CASE WHEN a.revision=i.revision AND a.suspicious=0 THEN a.output ELSE NULL END
@@ -202,11 +202,15 @@ public sealed partial class SqliteCatalogue
             """, ("photo", Id(photograph)));
         long revision; long? originalRun; string? original;
         using (var r = q.ExecuteReader()) { if (!r.Read()) throw new InventoryPolicyException("Photograph needs current catalogue evidence."); revision = r.GetInt64(0); originalRun = r.IsDBNull(1) ? null : r.GetInt64(1); original = Text(r, 2); }
-        var people = ConfirmedPeople(t, photograph); if (people.Count == 0) throw new InventoryPolicyException("Confirm a person before enriching the description.");
+        var people = includePeople ? ConfirmedPeople(t, photograph) : [];
+        var events = includeEvents ? ConfirmedEventNames(t, photograph) : null;
+        if (people.Count == 0 && (events?.Count ?? 0) == 0) throw new InventoryPolicyException("Confirm a person or event membership before enriching the description.");
         var description = original is null ? null : Application.AiExperiments.DescriptionContract.Validate(original).Description;
         var body = description?.DetailedDescription ?? description?.ShortDescription ?? description?.Title ?? "";
-        var text = (body.Length == 0 ? "" : body + "\n\n") + "People confirmed by the archive owner: " + string.Join(", ", people.Select(p => p.Name)) + ".";
-        var result = new IdentityDescription(photograph, revision, original, text, people, originalRun, Time(Now()));
+        var clauses = new List<string>(); if (body.Length > 0) clauses.Add(body);
+        if (people.Count > 0) clauses.Add("People confirmed by the archive owner: " + string.Join(", ", people.Select(p => p.Name)) + ".");
+        if (events is { Count: > 0 }) clauses.Add("Confirmed event membership: " + string.Join(", ", events) + ".");
+        var result = new IdentityDescription(photograph, revision, original, string.Join("\n\n", clauses), people, originalRun, Time(Now()), events, includePeople);
         using var add = Command(t, "INSERT INTO identity_descriptions(occurrence,revision,description_run,record_json,created_at) VALUES(@photo,@rev,@run,@json,@now)", ("photo", Id(photograph)), ("rev", revision), ("run", originalRun), ("json", JsonSerializer.Serialize(result)), ("now", Now())); add.ExecuteNonQuery(); return result;
     });
 
@@ -220,7 +224,8 @@ public sealed partial class SqliteCatalogue
         IdentityDescription description; bool current;
         using (var r = q.ExecuteReader()) { if (!r.Read()) return null; description = JsonSerializer.Deserialize<IdentityDescription>(r.GetString(0))!; current = r.GetBoolean(1); }
         var people = ConfirmedPeople(t, photograph);
-        current &= people.Select(p => (p.Id, p.Name)).SequenceEqual(description.ConfirmedPeople.Select(p => (p.Id, p.Name)));
+        current &= !description.IncludesPeople || people.Select(p => (p.Id, p.Name)).SequenceEqual(description.ConfirmedPeople.Select(p => (p.Id, p.Name)));
+        current &= description.ConfirmedEvents is null || description.ConfirmedEvents.SequenceEqual(ConfirmedEventNames(t, photograph));
         return (description, current);
     }
 }

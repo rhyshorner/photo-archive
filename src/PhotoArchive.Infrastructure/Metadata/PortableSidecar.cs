@@ -1,6 +1,8 @@
 using System.Text;
+using System.Xml;
 using System.Xml.Linq;
 using PhotoArchive.Application.Management;
+using PhotoArchive.Application.Inventory;
 using PhotoArchive.Application.Metadata;
 
 namespace PhotoArchive.Infrastructure.Metadata;
@@ -46,6 +48,64 @@ internal static class PortableSidecar
         if (!string.IsNullOrEmpty(reviewed.Title) && !parsed.Tags.Any(t => t.Tag.Equals("title", StringComparison.OrdinalIgnoreCase) && t.Raw.GetString() == reviewed.Title) ||
             !string.IsNullOrEmpty(reviewed.Description) && !parsed.Tags.Any(t => t.Tag.Equals("description", StringComparison.OrdinalIgnoreCase) && t.Raw.GetString() == reviewed.Description))
             throw new InvalidDataException("Sidecar language alternative round-trip failed.");
+        return xml;
+    }
+
+    public static string Merge(Stream existing, ReviewedDescription reviewed, IReadOnlyList<string> people,
+        IReadOnlyList<string> events, IReadOnlyList<string> observedKeywords)
+    {
+        if (existing.Length > XmpReader.InputLimit) throw new InvalidDataException("Existing XMP exceeds qualified limits.");
+        using var reader = XmlReader.Create(existing, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersInDocument = XmpReader.InputLimit, MaxCharactersFromEntities = 0 });
+        var document = XDocument.Load(reader, LoadOptions.PreserveWhitespace);
+        var graphs = document.Descendants(Rdf + "RDF").ToArray();
+        if (graphs.Length != 1 || graphs[0].Elements().Count() != 1 || graphs[0].Elements().First().Name != Rdf + "Description")
+            throw new InventoryPolicyException("Existing XMP requires a single unambiguous RDF description for this merge profile.");
+        var target = graphs[0].Elements().Single();
+        if (target.Attribute(Rdf + "about") is { Value.Length: > 0 }) throw new InventoryPolicyException("External or non-default XMP subjects require separate review.");
+        var existingVersion = target.Element(Pa + "SchemaVersion")?.Value;
+        if (existingVersion is not null && existingVersion != "1") throw new InventoryPolicyException("Existing PhotoArchive XMP schema is incompatible.");
+        var proposed = XDocument.Parse(Create(reviewed, people, events, observedKeywords)).Descendants(Rdf + "Description").Single();
+        foreach (var property in proposed.Elements())
+        {
+            var old = target.Elements(property.Name).ToArray();
+            if (old.Length > 1 || target.Attribute(property.Name) is not null) throw new InventoryPolicyException("Existing property encoding is ambiguous for the qualified merge profile.");
+            if (old.Length == 0) { target.Add(new XElement(property)); continue; }
+            var current = old[0];
+            if (property.Name == Pa + "SchemaVersion") continue;
+            if (property.Element(Rdf + "Alt") is { } alternative)
+            {
+                var prior = current.Element(Rdf + "Alt");
+                if (prior is null || current.Elements().Count() != 1 || prior.Elements().Any(e => e.Name != Rdf + "li" || e.HasElements || e.Attribute(XNamespace.Xml + "lang") is null) ||
+                    prior.Elements().GroupBy(e => (string?)e.Attribute(XNamespace.Xml + "lang"), StringComparer.OrdinalIgnoreCase).Any(g => g.Count() > 1))
+                    throw new InventoryPolicyException("Existing language alternatives need a separate merge review.");
+                var replacement = new XElement(alternative.Elements().Single());
+                var defaultText = prior.Elements().SingleOrDefault(e => string.Equals((string?)e.Attribute(XNamespace.Xml + "lang"), "x-default", StringComparison.OrdinalIgnoreCase));
+                if (defaultText is null) prior.Add(replacement);
+                else defaultText.Value = replacement.Value;
+            }
+            else if (property.Element(Rdf + "Bag") is { } bag)
+            {
+                var prior = current.Element(Rdf + "Bag");
+                if (prior is null || current.Elements().Count() != 1 || prior.Elements().Any(e => e.Name != Rdf + "li")) throw new InventoryPolicyException("Existing XMP list needs a separate merge review.");
+                if (property.Name == Pa + "FieldProvenance")
+                {
+                    foreach (var entry in bag.Elements()) prior.Add(new XElement(entry));
+                }
+                else
+                {
+                    if (prior.Elements().Any(e => e.HasElements || e.Attributes().Any(a => !a.IsNamespaceDeclaration))) throw new InventoryPolicyException("Structured existing XMP list needs a separate merge review.");
+                    var values = prior.Elements().Select(e => e.Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    foreach (var entry in bag.Elements()) if (values.Add(entry.Value)) prior.Add(new XElement(entry));
+                }
+            }
+            else if (current.Value != property.Value || current.HasElements || current.Attributes().Any(a => !a.IsNamespaceDeclaration))
+                throw new InventoryPolicyException("An existing scalar event or schema value conflicts with the proposed publication.");
+        }
+        var xml = document.ToString(SaveOptions.DisableFormatting);
+        var bytes = Encoding.UTF8.GetBytes(xml);
+        if (bytes.Length > XmpReader.InputLimit) throw new InvalidDataException("Merged XMP exceeds qualified reader limits.");
+        using var verify = new MemoryStream(bytes); var decoded = XmpReader.Read(verify);
+        if (decoded.Failed || decoded.Issue is not null) throw new InvalidDataException("Merged XMP round-trip failed.");
         return xml;
     }
 }

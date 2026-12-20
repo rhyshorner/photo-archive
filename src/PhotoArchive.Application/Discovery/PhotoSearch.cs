@@ -11,7 +11,7 @@ public sealed record PhotoQuery(string Text = "", string Path = "", string Ocr =
     DateOnly? From = null, DateOnly? Through = null, string Camera = "", Guid[]? People = null, Guid? Place = null,
     Guid? Event = null, GeographicBox? Bounds = null, bool ExactDuplicates = false, FileAvailability? Availability = null,
     MetadataStatus? Metadata = null, PhotoSort Sort = PhotoSort.Catalogue, int Offset = 0, int Size = 50,
-    DescriptionReviewState? Review = null);
+    DescriptionReviewState? Review = null, Guid? Album = null);
 public sealed record PhotoHit(long Row, Guid Id, Guid SourceId, string Source, string Name, string Path, long Revision,
     FileAvailability Availability, string? CaptureDate, MetadataStatus Metadata, double? Score = null);
 public sealed record PhotoPage(IReadOnlyList<PhotoHit> Items, bool More);

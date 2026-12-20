@@ -30,6 +30,7 @@ internal sealed class EventsWindow : Window
         photos.ItemTemplate = new FuncDataTemplate<EventPhoto>((p, _) => new TextBlock { Text = p is null ? "" : $"{p.Photo.Name} · {p.Decision}\n{p.Photo.CaptureDate ?? "Unknown date"} · {(p.Current ? p.Evidence : "Stale evidence; review again")}{(p.CompetingProposals > 0 ? $" ? {p.CompetingProposals} competing proposals" : "")}", TextWrapping = TextWrapping.Wrap });
         var preview = new Image { Height = 140, Stretch = Stretch.Uniform }; var previous = new Button { Content = "Previous photographs" }; var next = new Button { Content = "Next photographs" };
         var accept = new Button { Content = "Confirm selected memberships" }; var reject = new Button { Content = "Reject selected memberships" }; var add = new Button { Content = "Add selected explorer photograph", IsVisible = photograph is not null };
+        var enrich = new Button { Content = "Create event-enriched description" };
         var browse = new Button { Content = "Browse confirmed event photographs" }; var inspect = new Button { Content = "Inspect photograph" };
         var status = new TextBlock { Text = "Suggested occasions use observed capture times and shared contextual evidence. Confirm events and photograph membership separately.", TextWrapping = TextWrapping.Wrap };
         var lifetime = new CancellationTokenSource(); var token = lifetime.Token; CancellationTokenSource? discovery = null; var thumbs = new MapThumbnails(store); Bitmap? bitmap = null; var generation = 0; var offset = 0; var eventOffset = 0; bool busy = false;
@@ -77,6 +78,7 @@ internal sealed class EventsWindow : Window
         accept.Click += async (_, _) => await Safe(() => Review(EventDecision.Confirmed)); reject.Click += async (_, _) => await Safe(() => Review(EventDecision.Rejected));
         add.Click += async (_, _) => await Safe(async () => { if (Selected() is not { } e || photograph is not { } h) return; await Task.Run(() => store.ReviewEvent(e.Id, [new(h.Id, h.Revision, 0)], EventDecision.Confirmed), token); await LoadPhotos(); status.Text = "Photograph associated with event."; });
         previous.Click += async (_, _) => await Safe(async () => { offset = Math.Max(0, offset - 100); await LoadPhotos(); }); next.Click += async (_, _) => await Safe(async () => { offset += 100; await LoadPhotos(); });
+        enrich.Click += async (_, _) => await Safe(async () => { if (SelectedPhotos().FirstOrDefault() is not { } p) return; var result=await Task.Run(()=>store.EnrichWithConfirmedPeople(p.Photo.Id,includePeople:false,includeEvents:true),token);status.Text=result.Text; });
         browse.Click += async (_, _) => { if (Selected() is { Confirmed: true } e) await new PhotoExplorerWindow(store, eventId: e.Id).ShowDialog(this); else status.Text = "Confirm the event before browsing confirmed memberships."; };
         photos.SelectionChanged += async (_, _) =>
         {
@@ -100,7 +102,7 @@ internal sealed class EventsWindow : Window
         var timer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         timer.Tick += async (_,_) => { if(discoveryJob is not { } id || token.IsCancellationRequested)return; await Safe(async()=>{var job=await Task.Run(()=>store.Job(id),token);status.Text=ProcessingFeedback.Stage(job);if(job.State>=JobState.Completed){discoveryJob=null;cancel.IsEnabled=false;await Refresh();}}); };
         var left = new StackPanel { Spacing = 7, Children = { source, folder, recursive, new WrapPanel { Children = { discover, pause, resume, cancel } }, search, archived, new WrapPanel { Children = { find, first, more } }, events, title, type, parent, clearParent, confirmed, new WrapPanel { Children = { create, save, archive } }, mergeTarget, approveMerge, merge, split } };
-        var right = new StackPanel { Spacing = 7, Children = { photos, new WrapPanel { Children = { previous, next } }, preview, new WrapPanel { Children = { accept, reject, add, inspect, browse } }, status } };
+        var right = new StackPanel { Spacing = 7, Children = { photos, new WrapPanel { Children = { previous, next } }, preview, new WrapPanel { Children = { accept, reject, add, inspect, browse, enrich } }, status } };
         var root = new Grid { Margin = new Thickness(15), ColumnDefinitions = new ColumnDefinitions("400,*"), ColumnSpacing = 15, Children = { new ScrollViewer { Content = left }, new ScrollViewer { Content = right } } }; Grid.SetColumn(root.Children[1], 1); Content = root;
         Opened += async (_, _) => { timer.Start(); await Safe(() => Refresh()); }; Closed += (_, _) => { timer.Stop(); lifetime.Cancel(); discovery?.Cancel(); bitmap?.Dispose(); thumbs.Clear(); };
     }

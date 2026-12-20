@@ -14,7 +14,7 @@ For upgrade, close all PhotoArchive instances using the affected workspace and b
 2. Discovery is read-only. Open Photo explorer while processing continues. Use filename, text, date, confirmed people, saved place and event filters. The catalogue remains browsable when a source disconnects.
 3. Process folder offers independent optional operations. Local model installation is optional; configure approved existing paths in Settings. Current ONNX models run on CPU. Use small scopes and review actual resource use before processing large collections.
 4. Use recurring people suggestions and manually confirm named people, then browse reviewed memberships. Use Events to discover cached candidate occasions and confirm event memberships. Suggestions are experimental.
-5. Review description fields privately before preparing a portable publication or organised copy. Select an independent backup directory, preview exact paths/content and explicitly approve. Incomplete operations remain in saved plans for review and recovery. The qualified initial writer is a new full-name XMP companion for a detected JPEG on fixed local NTFS without an existing companion. Copy-only organisation preserves original files and supports unambiguous XMP companions.
+5. Review description fields privately before preparing a portable publication or organised copy. Select an independent backup directory, preview exact paths/content and explicitly approve. Incomplete operations remain in saved plans for review and recovery. The qualified writer creates full-name XMP for detected JPEG on fixed local NTFS and merges a single compatible unambiguous existing companion. Existing bytes are backed up and retained under a journalled name. Copy-only organisation supports multi-selection, templates and unambiguous XMP companions. Virtual albums are private reviewed selections.
 
 ## Privacy, backup and troubleshooting
 
@@ -22,7 +22,7 @@ The catalogue includes private paths, metadata, descriptions, OCR, face observat
 
 ## Release acceptance still required
 
-- Complete remaining programme work and integrated journeys, including existing XMP merges, embedded JPEG qualification, companion/backup recovery under physical failure conditions, fuller event/description evidence and large combined search checks.
+- Complete remaining programme work and integrated journeys, including embedded JPEG replacement qualification, additional portable fields and review workflows, companion/backup recovery under physical failure conditions and fuller integrated event/description workflows. The staged-only ExifTool spike preserved the encoded JPEG scan but changed the structure of an untouched region property, so embedded replacement remains unavailable.
 - Verify keyboard/focus, display scaling, contrast and beginner usability with independent participants. Automated native desktop smoke tests do not establish human acceptance.
 - Complete Windows dependency installation validation, licensing review of every redistributed component, signing and release approval. The package's `third-party/packages.json` enumerates resolved dependencies and retained licence/notice material. Missing full notices require review before external distribution.
 - Preserve the independent YuNet/SFace redistribution restrictions, other model/data acquisition and licensing boundaries. No public product release is authorised by this local package.
