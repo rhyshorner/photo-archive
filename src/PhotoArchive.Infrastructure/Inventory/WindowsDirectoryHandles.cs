@@ -19,6 +19,27 @@ internal static class WindowsDirectoryHandles
 
     internal static SafeFileHandle OpenRead(string path) => Open(path, 0x80000000, 1);
     internal static SafeFileHandle OpenBinary(string path) => Open(path, 0x80000000, 1, 0x40000000 | 0x08000000);
+    internal static SafeFileHandle PinDirectory(string path) => Open(path, ReadAttributes, 3);
+    internal static SafeFileHandle OpenForPublication(string path) => Open(path, 0x80010000, 1);
+
+    // FILE_RENAME_INFO, Windows x64 layout. Rename the verified open file, with replacement disabled.
+    internal static void PublishNewFile(SafeFileHandle handle, string destination)
+    {
+        if (IntPtr.Size != 8) throw new PlatformNotSupportedException("Archive publication requires Windows x64.");
+        var name = Encoding.Unicode.GetBytes(destination);
+        var size = 22 + name.Length;
+        var buffer = Marshal.AllocHGlobal(size);
+        try
+        {
+            Marshal.WriteInt64(buffer, 0, 0);
+            Marshal.WriteIntPtr(buffer, 8, IntPtr.Zero);
+            Marshal.WriteInt32(buffer, 16, name.Length);
+            Marshal.Copy(name, 0, IntPtr.Add(buffer, 20), name.Length);
+            Marshal.WriteInt16(buffer, 20 + name.Length, 0);
+            if (!SetFileInformationByHandle(handle, 3, buffer, (uint)size)) throw new Win32Exception(Marshal.GetLastWin32Error());
+        }
+        finally { Marshal.FreeHGlobal(buffer); }
+    }
 
     private static SafeFileHandle Open(string path, uint access, uint share, uint extraFlags = 0)
     {
@@ -129,6 +150,9 @@ internal static class WindowsDirectoryHandles
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GetFileInformationByHandle(SafeFileHandle handle, out FileInformation information);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool SetFileInformationByHandle(SafeFileHandle handle, int informationClass, nint information, uint size);
 
     [DllImport("kernel32.dll", EntryPoint = "GetFileInformationByHandleEx", SetLastError = true)]
     private static extern bool ReadFileId(SafeFileHandle handle, int kind, out ExtendedFileId id, uint size);

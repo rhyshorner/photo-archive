@@ -1,0 +1,167 @@
+using System.Text.Json;
+using Microsoft.Data.Sqlite;
+using PhotoArchive.Application.Inventory;
+using PhotoArchive.Application.Management;
+using PhotoArchive.Application.Metadata;
+
+namespace PhotoArchive.Infrastructure.Inventory;
+
+public sealed partial class SqliteCatalogue
+{
+    private const string ManagementTables = """
+        CREATE TABLE description_reviews(id INTEGER PRIMARY KEY AUTOINCREMENT,occurrence TEXT NOT NULL REFERENCES occurrences(id),revision INTEGER NOT NULL,binding INTEGER NOT NULL,
+            title TEXT,description TEXT,keywords TEXT NOT NULL,provenance TEXT NOT NULL,rejected INTEGER NOT NULL,created_at INTEGER NOT NULL);
+        CREATE INDEX description_review_photo ON description_reviews(occurrence,id DESC);
+        CREATE VIRTUAL TABLE reviewed_description_text USING fts5(text,tokenize='unicode61');
+        CREATE TRIGGER reviewed_description_insert AFTER INSERT ON description_reviews WHEN new.rejected=0 BEGIN
+            INSERT INTO reviewed_description_text(rowid,text) VALUES(new.id,COALESCE(new.title,'')||' '||COALESCE(new.description,'')||' '||new.keywords); END;
+        CREATE TABLE archive_operations(id TEXT PRIMARY KEY,plan TEXT NOT NULL,state INTEGER NOT NULL,issue TEXT,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL);
+        CREATE INDEX archive_operation_review ON archive_operations(json_extract(plan,'$.ReviewVersion'),state) WHERE json_extract(plan,'$.Kind')=0;
+        CREATE TABLE archive_operation_steps(operation TEXT NOT NULL REFERENCES archive_operations(id),step INTEGER NOT NULL,role TEXT NOT NULL,destination TEXT NOT NULL,digest TEXT NOT NULL,
+            stage TEXT,stage_identity TEXT,complete INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(operation,step));
+        CREATE TABLE archive_operation_history(id INTEGER PRIMARY KEY,operation TEXT NOT NULL REFERENCES archive_operations(id),state INTEGER NOT NULL,issue TEXT,created_at INTEGER NOT NULL);
+        """;
+
+    private const string ReviewedSelect = "SELECT r.occurrence,r.revision,r.id,r.title,r.description,r.keywords,r.provenance,r.created_at,r.rejected FROM description_reviews r";
+    private static ReviewedDescription ReadReviewed(SqliteDataReader r) => new(Guid.Parse(r.GetString(0)), r.GetInt64(1), r.GetInt64(2), Text(r, 3), Text(r, 4), JsonSerializer.Deserialize<string[]>(r.GetString(5))!, r.GetString(6), Time(r.GetInt64(7)), r.GetBoolean(8));
+    public ReviewedDescription? ReadReviewedDescription(Guid photograph)
+    {
+        using var c = Open(); using var q = Command(c, ReviewedSelect + " WHERE occurrence=@photo ORDER BY id DESC LIMIT 1", ("photo", Id(photograph))); using var r = q.ExecuteReader(); return r.Read() ? ReadReviewed(r) : null;
+    }
+    public ReviewedDescription SaveReviewedDescription(ReviewedDescription review)
+    {
+        var title = review.Title?.Trim(); var description = review.Description?.Trim();
+        var keywords = review.Keywords.Select(k => k.Trim()).Where(k => k.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        if (title?.Length > 500 || description?.Length > 10_000 || keywords.Length > 100 || keywords.Any(k => k.Length > 200) || review.Provenance.Length > 200)
+            throw new InventoryPolicyException("Review text exceeds the supported field limits.");
+        return Write(t =>
+        {
+            using var check = Command(t, """
+                SELECT i.binding FROM occurrences i JOIN sources s ON s.id=i.source_id WHERE i.id=@photo AND i.revision=@revision AND i.binding=s.binding AND i.last_job>=s.authoritative_job
+                AND COALESCE((SELECT MAX(id) FROM description_reviews WHERE occurrence=i.id),0)=@version
+                """, ("photo", Id(review.Photograph)), ("revision", review.Revision), ("version", review.Version));
+            if (check.ExecuteScalar() is not long binding) throw new InventoryPolicyException("Photograph or review has changed. Refresh before saving.");
+            using var add = Command(t, "INSERT INTO description_reviews(occurrence,revision,binding,title,description,keywords,provenance,rejected,created_at) VALUES(@photo,@revision,@binding,@title,@description,@keywords,@provenance,@rejected,@now) RETURNING id",
+                ("photo", Id(review.Photograph)), ("revision", review.Revision), ("binding", binding), ("title", title), ("description", description), ("keywords", JsonSerializer.Serialize(keywords)), ("provenance", review.Provenance), ("rejected", review.Rejected), ("now", Now()));
+            return review with { Version = (long)add.ExecuteScalar()!, Title = title, Description = description, Keywords = keywords, ReviewedAt = Time(Now()) };
+        });
+    }
+
+    public (StorageSource Source, MetadataTarget Target) OperationTarget(Guid photograph)
+    {
+        using var c = Open(); using var t = c.BeginTransaction(deferred: true);
+        using var q = Command(t, "SELECT i.row_id,i.source_id,i.relative_path,i.file_name,i.format,i.size,i.created_ticks,i.modified_ticks,i.attributes,i.revision FROM occurrences i JOIN sources s ON s.id=i.source_id WHERE i.id=@photo AND i.binding=s.binding AND i.last_job>=s.authoritative_job", ("photo", Id(photograph)));
+        Guid source; MetadataTarget target;
+        using (var r = q.ExecuteReader())
+        {
+            if (!r.Read()) throw new InventoryPolicyException("Photograph is missing or belongs to a previous binding.");
+            source = Guid.Parse(r.GetString(1)); target = new(r.GetInt64(0), photograph, r.GetString(2), r.GetString(3), r.GetString(4), r.GetInt64(5), r.IsDBNull(6) ? null : Utc(r.GetInt64(6)), Utc(r.GetInt64(7)), (FileAttributes)r.GetInt32(8), r.GetInt64(9), false, null, null, null, null);
+        }
+        return (ReadSource(c, t, source), target);
+    }
+
+    public IReadOnlyList<string> ConfirmedEventNames(Guid photo)
+    {
+        using var c = Open(); using var t = c.BeginTransaction(deferred: true); return ConfirmedEventNames(t, photo);
+    }
+    private static IReadOnlyList<string> ConfirmedEventNames(SqliteTransaction t, Guid photo)
+    {
+        using var q = Command(t, """
+            SELECT DISTINCT e.name FROM event_members em JOIN archive_events e ON e.id=em.event_id JOIN occurrences i ON i.id=em.occurrence JOIN sources s ON s.id=i.source_id
+            WHERE em.occurrence=@photo AND em.decision=1 AND e.confirmed=1 AND e.archived=0 AND em.binding=i.binding AND em.revision=i.revision AND i.binding=s.binding AND i.last_job>=s.authoritative_job ORDER BY e.name
+            """, ("photo", Id(photo))); using var r = q.ExecuteReader(); var list = new List<string>(); while (r.Read()) list.Add(r.GetString(0)); return list;
+    }
+
+    internal void SaveOperation(ArchiveOperationPlan plan, IReadOnlyList<ArchiveOperationStep> steps) => Write(t =>
+    {
+        using var add = Command(t, "INSERT INTO archive_operations VALUES(@id,@plan,0,NULL,@now,@now)", ("id", Id(plan.Id)), ("plan", JsonSerializer.Serialize(plan)), ("now", Now())); add.ExecuteNonQuery();
+        foreach (var step in steps)
+        {
+            using var q = Command(t, "INSERT INTO archive_operation_steps VALUES(@id,@step,@role,@dest,@digest,NULL,NULL,0)", ("id", Id(plan.Id)), ("step", step.Index), ("role", step.Role), ("dest", step.Destination), ("digest", step.Digest)); q.ExecuteNonQuery();
+        }
+        return true;
+    });
+
+    internal string? OperationMetadataKey(Guid photograph)
+    {
+        using var c = Open(); using var t = c.BeginTransaction(deferred: true); return OperationMetadataKey(t, photograph);
+    }
+    private static string? OperationMetadataKey(SqliteTransaction t, Guid photograph)
+    {
+        using var q = Command(t, """
+            SELECT r.record_json FROM metadata_current m JOIN metadata_runs r ON r.id=m.run_id JOIN occurrences i ON i.id=m.occurrence_id JOIN sources s ON s.id=i.source_id
+            WHERE i.id=@photo AND m.status IN(1,2) AND m.revision=i.revision AND i.binding=s.binding AND i.last_job>=s.authoritative_job
+            """, ("photo", Id(photograph)));
+        return q.ExecuteScalar() is string json ? Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(json))) : null;
+    }
+    private static void ValidateOperationFence(SqliteTransaction t, ArchiveOperationPlan plan)
+    {
+        using var check = Command(t, """
+            SELECT 1 FROM occurrences i JOIN sources s ON s.id=i.source_id JOIN archive_operations op ON op.id=@operation
+            WHERE i.id=@photo AND i.revision=@revision AND i.binding=@binding AND i.binding=s.binding AND i.source_id=@source AND s.bound_path=@path AND i.last_job>=s.authoritative_job AND op.state=2
+            """, ("operation", Id(plan.Id)), ("photo", Id(plan.Photograph)), ("revision", plan.Revision), ("binding", plan.Binding), ("source", Id(plan.Source)), ("path", plan.Original.Path));
+        if (check.ExecuteScalar() is null) throw new InventoryPolicyException("The approved operation or photograph changed.");
+        if (plan.Kind != ArchiveOperationKind.Sidecar) return;
+        using var review = Command(t, "SELECT 1 FROM description_reviews WHERE id=@id AND occurrence=@photo AND revision=@revision AND binding=@binding AND rejected=0 AND id=(SELECT MAX(id) FROM description_reviews WHERE occurrence=@photo)", ("id", plan.ReviewVersion), ("photo", Id(plan.Photograph)), ("revision", plan.Revision), ("binding", plan.Binding));
+        if (review.ExecuteScalar() is null || OperationMetadataKey(t, plan.Photograph) != plan.MetadataKey ||
+            plan.PublishedPeople.Count > 0 && !plan.PublishedPeople.SequenceEqual(ConfirmedPeople(t, plan.Photograph).Select(p => p.Name).Distinct().Order()) ||
+            plan.PublishedEvents.Count > 0 && !plan.PublishedEvents.SequenceEqual(ConfirmedEventNames(t, plan.Photograph)))
+            throw new InventoryPolicyException("Reviewed or observed metadata changed after approval. Prepare a fresh plan.");
+        using var active = Command(t, "SELECT 1 FROM jobs WHERE source_id=@source AND kind IN(0,1) AND state<4", ("source", Id(plan.Source)));
+        if (active.ExecuteScalar() is not null) throw new InventoryPolicyException("Finish active inventory or metadata processing before publishing the approved sidecar.");
+    }
+    internal void PublishOperationFile(ArchiveOperationPlan plan, Action publish) => Write(t =>
+    {
+        ValidateOperationFence(t, plan); publish(); return true;
+    });
+    internal void CompleteArchiveOperation(ArchiveOperationPlan plan) => Write(t =>
+    {
+        ValidateOperationFence(t, plan);
+        using var unfinished = Command(t, "SELECT 1 FROM archive_operation_steps WHERE operation=@id AND complete=0", ("id", Id(plan.Id)));
+        if (unfinished.ExecuteScalar() is not null) throw new InventoryPolicyException("Operation contains unverified outputs.");
+        if (plan.Kind == ArchiveOperationKind.Sidecar)
+        {
+            using var queue = Command(t, """
+                UPDATE metadata_current SET status=4,issue='PublishedSidecarNeedsReindex' WHERE occurrence_id=@photo;
+                INSERT INTO jobs(source_id,binding,state,created_at,kind,metadata_cursor,metadata_upper,metadata_force)
+                    SELECT source_id,binding,0,@now,1,row_id-1,row_id,1 FROM occurrences WHERE id=@photo;
+                """, ("photo", Id(plan.Photograph)), ("now", Now())); queue.ExecuteNonQuery();
+        }
+        using var done = Command(t, "UPDATE archive_operations SET state=4,issue=NULL,updated_at=@now WHERE id=@id;INSERT INTO archive_operation_history(operation,state,issue,created_at) VALUES(@id,4,NULL,@now)", ("id", Id(plan.Id)), ("now", Now())); done.ExecuteNonQuery(); return true;
+    });
+
+    public ArchiveOperationRecord ReadOperation(Guid id)
+    {
+        using var c = Open(); using var q = Command(c, "SELECT plan,state,issue FROM archive_operations WHERE id=@id", ("id", Id(id))); using var r = q.ExecuteReader();
+        if (!r.Read()) throw new InventoryPolicyException("Operation plan is unavailable."); return new(JsonSerializer.Deserialize<ArchiveOperationPlan>(r.GetString(0))!, (ArchiveOperationState)r.GetInt32(1), Text(r, 2));
+    }
+    public IReadOnlyList<ArchiveOperationRecord> ArchiveOperations()
+    {
+        using var c = Open(); using var q = Command(c, "SELECT plan,state,issue FROM archive_operations ORDER BY CASE WHEN state IN(1,2,3) THEN 0 ELSE 1 END,created_at DESC LIMIT 100"); using var r = q.ExecuteReader(); var result = new List<ArchiveOperationRecord>();
+        while (r.Read()) result.Add(new(JsonSerializer.Deserialize<ArchiveOperationPlan>(r.GetString(0))!, (ArchiveOperationState)r.GetInt32(1), Text(r, 2))); return result;
+    }
+    public IReadOnlyList<ArchiveOperationStep> OperationSteps(Guid id)
+    {
+        using var c = Open(); using var q = Command(c, "SELECT step,role,destination,digest,stage,complete,stage_identity FROM archive_operation_steps WHERE operation=@id ORDER BY step", ("id", Id(id))); using var r = q.ExecuteReader(); var result = new List<ArchiveOperationStep>();
+        while (r.Read()) result.Add(new(r.GetInt32(0), r.GetString(1), r.GetString(2), r.GetString(3), Text(r, 4), r.GetBoolean(5), Text(r, 6))); return result;
+    }
+    public void ApproveOperation(Guid id) => ChangeOperation(id, ArchiveOperationState.Approved, null, ArchiveOperationState.Draft);
+    internal void ChangeOperation(Guid id, ArchiveOperationState state, string? issue, params ArchiveOperationState[] allowed) => Write(t =>
+    {
+        using var read = Command(t, "SELECT state FROM archive_operations WHERE id=@id", ("id", Id(id)));
+        if (read.ExecuteScalar() is not long current || !allowed.Contains((ArchiveOperationState)current)) throw new InventoryPolicyException("Operation state changed. Review the saved plan again.");
+        using var q = Command(t, "UPDATE archive_operations SET state=@state,issue=@issue,updated_at=@now WHERE id=@id;INSERT INTO archive_operation_history(operation,state,issue,created_at) VALUES(@id,@state,@issue,@now)", ("id", Id(id)), ("state", (int)state), ("issue", issue), ("now", Now())); q.ExecuteNonQuery(); return true;
+    });
+    internal void JournalStage(Guid id, int step, string stage) => Write(t =>
+    {
+        using var q = Command(t, "UPDATE archive_operation_steps SET stage=@stage,stage_identity=NULL WHERE operation=@id AND step=@step AND complete=0", ("stage", stage), ("id", Id(id)), ("step", step)); if (q.ExecuteNonQuery() != 1) throw new InventoryPolicyException("Operation step changed."); return true;
+    });
+    internal void JournalReady(Guid id, int step, string identity) => Write(t =>
+    {
+        using var q = Command(t, "UPDATE archive_operation_steps SET stage_identity=@identity WHERE operation=@id AND step=@step AND complete=0 AND stage IS NOT NULL", ("identity", identity), ("id", Id(id)), ("step", step)); if (q.ExecuteNonQuery() != 1) throw new InventoryPolicyException("Operation stage changed."); return true;
+    });
+    internal void JournalVerified(Guid id, int step) => Write(t =>
+    {
+        using var q = Command(t, "UPDATE archive_operation_steps SET complete=1 WHERE operation=@id AND step=@step", ("id", Id(id)), ("step", step)); if (q.ExecuteNonQuery() != 1) throw new InventoryPolicyException("Operation step changed."); return true;
+    });
+}

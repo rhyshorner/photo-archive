@@ -49,6 +49,13 @@ public sealed partial class SqliteCatalogue
         if (query.Path.Trim().Length > 0) Predicate("filename_contains(i.relative_path,@path)", "path", query.Path.Trim());
         if (query.Availability is { } availability) Predicate($"({AvailabilitySql})=@availability", "availability", (int)availability);
         if (query.Metadata is { } status) Predicate($"({MetadataStatusSql})=@status", "status", (int)status);
+        if (query.Review is { } review)
+        {
+            Predicate($"""
+                (CASE WHEN dr.id IS NULL THEN 0 WHEN dr.revision<>i.revision OR dr.binding<>i.binding OR NOT ({present}) THEN 3
+                    WHEN dr.rejected=1 THEN 2 WHEN EXISTS(SELECT 1 FROM archive_operations op WHERE op.state=4 AND json_extract(op.plan,'$.Kind')=0 AND json_extract(op.plan,'$.ReviewVersion')=dr.id) THEN 4 ELSE 1 END)=@review
+                """, "review", (int)review);
+        }
         if (query.Camera.Trim().Length > 0) Predicate($"{metadataCurrent} AND filename_contains(m.camera,@camera)", "camera", query.Camera.Trim());
         if (query.From is { } from) Predicate($"{metadataCurrent} AND length(m.capture_date)>=10 AND substr(m.capture_date,1,10)>=@from", "from", from.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
         if (query.Through is { } through) Predicate($"{metadataCurrent} AND length(m.capture_date)>=10 AND substr(m.capture_date,1,10)<=@through", "through", through.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
@@ -57,6 +64,7 @@ public sealed partial class SqliteCatalogue
         {
             Predicate($"""
                 (filename_contains(i.relative_path,@literal) OR ({metadataCurrent} AND m.run_id IN (SELECT rowid FROM observation_text WHERE observation_text MATCH @text))
+                 OR ({present} AND EXISTS(SELECT 1 FROM description_reviews dr WHERE dr.id=(SELECT MAX(id) FROM description_reviews WHERE occurrence=i.id) AND dr.revision=i.revision AND dr.binding=i.binding AND dr.rejected=0 AND dr.id IN(SELECT rowid FROM reviewed_description_text WHERE reviewed_description_text MATCH @text)))
                  OR ({present} AND EXISTS(SELECT 1 FROM description_suggestions d WHERE d.id=(SELECT MAX(id) FROM description_suggestions WHERE occurrence_id=i.id)
                     AND d.revision=i.revision AND d.suspicious=0 AND d.id IN(SELECT rowid FROM description_text WHERE description_text MATCH @text)))
                  OR ({present} AND EXISTS(SELECT 1 FROM ocr_current oc JOIN ocr_runs o ON o.id=oc.run_id WHERE oc.occurrence_id=i.id AND o.revision=i.revision AND o.status=0 AND o.id IN(SELECT rowid FROM ocr_text WHERE ocr_text MATCH @text))))
@@ -94,7 +102,7 @@ public sealed partial class SqliteCatalogue
             CASE WHEN {metadataCurrent} THEN m.capture_date END,({MetadataStatusSql}){(semantic is null ? "" : ",si.vector")}
             FROM occurrences i JOIN sources s ON s.id=i.source_id LEFT JOIN metadata_current m ON m.occurrence_id=i.id
             LEFT JOIN geographic_current g ON g.occurrence_id=i.id LEFT JOIN binary_current p ON p.occurrence_id=i.id
-            LEFT JOIN binary_attempts b ON b.id=p.attempt_id {semanticJoins}
+            LEFT JOIN binary_attempts b ON b.id=p.attempt_id LEFT JOIN description_reviews dr ON dr.id=(SELECT MAX(id) FROM description_reviews WHERE occurrence=i.id) {semanticJoins}
             WHERE {string.Join(" AND ", conditions)} ORDER BY {(semantic is null ? order + " LIMIT @limit OFFSET @offset" : "i.row_id")}
             """, args.ToArray());
         using var registration = cancellation.Register(q.Cancel);

@@ -60,6 +60,11 @@ internal sealed partial class MainWindow : Window
         if (Model.Descriptions is PhotoArchive.Infrastructure.Inventory.SqliteCatalogue store)
             await new DescriptionWindow(store, Model.SelectedSource, Model.Semantic, Model.Ocr, Model.OcrAvailability, Model.Geocoder, Model.Faces, Model.FaceAvailability, Model.Facial, Model.FacialAvailability).ShowDialog(this);
     }
+    private async void OpenManagement(object? sender, RoutedEventArgs args)
+    {
+        if (Model.Descriptions is PhotoArchive.Infrastructure.Inventory.SqliteCatalogue store)
+            await new ArchiveManagementWindow(store).ShowDialog(this);
+    }
     private async void OpenPhotoExplorer(object? sender, RoutedEventArgs args)
     {
         if (Model.Descriptions is PhotoArchive.Infrastructure.Inventory.SqliteCatalogue store)

@@ -64,7 +64,8 @@
             <Border Classes="panel">
               <StackPanel Spacing="6">
                 <Button Content="Process folder" Click="DescribeFolder" IsEnabled="{Binding Ready}" />
-<Button Content="Photo explorer" Click="OpenPhotoExplorer" IsEnabled="{Binding Ready}" />
+<Button Content="Review and archive management" Click="OpenManagement" IsEnabled="{Binding Ready}" />
+                <Button Content="Photo explorer" Click="OpenPhotoExplorer" IsEnabled="{Binding Ready}" />
                 <Button Content="Events" Click="OpenEvents" IsEnabled="{Binding Ready}" />
                 <Button Content="Named people" Click="OpenNamedPeople" IsEnabled="{Binding Ready}" />
                 <Button Content="Recurring people" Click="OpenPeople" IsEnabled="{Binding Ready}" />

@@ -173,3 +173,6 @@ Application owns deterministic conservative grouping and versioned profiles: rep
 
 
 The completion programme adds independent named-person review (schema 19), FTS5 observation and description indexes and event review/durable candidate jobs (schema 20). Human decisions use occurrence revision, binding and optimistic version checks; automatic proposals retain independent provenance. Combined search applies structured predicates before bounded compatible vector ranking. Existing private/portable separation and local-only processing remain.
+
+
+Schema 21 adds private human description reviews and durable file-operation plans/steps/history. The archive operation service uses qualified fixed NTFS, explicit immutable plans, distinct backups, staged SHA-256 verification, directory/source handle pins, journalled file identity and same-directory no-replace rename. Completed new sidecars trigger scoped metadata invalidation/reindex. Recovery revalidates inputs and refuses ambiguous changes; no automatic source deletion. Existing sidecar/embedded editing remain separate qualification work.

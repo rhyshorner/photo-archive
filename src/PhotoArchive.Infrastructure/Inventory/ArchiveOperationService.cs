@@ -1,0 +1,259 @@
+using System.Buffers;
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.Win32.SafeHandles;
+using PhotoArchive.Application.Inventory;
+using PhotoArchive.Application.Management;
+using PhotoArchive.Application.Metadata;
+using PhotoArchive.Infrastructure.Metadata;
+
+namespace PhotoArchive.Infrastructure.Inventory;
+
+/// <summary>Explicit fixed-NTFS plans. Every output is a new file, with verified backup and journalled staging.</summary>
+public sealed class ArchiveOperationService(SqliteCatalogue store, TimeProvider time)
+{
+    private readonly WindowsArchiveFileSystem archives = new();
+    private const FileAttributes Unsafe = FileAttributes.ReparsePoint | FileAttributes.Offline | (FileAttributes)0x440000;
+    private OperationRoot Root(string path)
+    {
+        path = ArchivePaths.NormalizeRoot(path); var probe = archives.Probe(path);
+        if (probe is not { Availability: SourceAvailability.Available, Evidence: { Kind: SourceKind.Fixed, FileSystem: "NTFS" } evidence })
+            throw new InventoryPolicyException("Select an available fixed local NTFS directory.");
+        return new(path, evidence);
+    }
+    private void CheckRoot(OperationRoot root)
+    {
+        var current = Root(root.Path);
+        if (current.Evidence.Identity != root.Evidence.Identity) throw new InventoryPolicyException("A planned storage root changed. Reconcile the plan before proceeding.");
+    }
+
+    private static string Parent(string relative) => relative.Contains('/') ? relative[..relative.LastIndexOf('/')] : "";
+    private static string Name(string relative) => relative[(relative.LastIndexOf('/') + 1)..];
+
+    private sealed class DirectoryPins : IDisposable
+    {
+        private readonly List<SafeFileHandle> handles = [];
+        public void Pin(string absolute, bool create)
+        {
+            var path = Path.GetPathRoot(absolute)!;
+            Open(path);
+            foreach (var part in absolute[path.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+            {
+                path = Path.Combine(path, part);
+                if (create && !Directory.Exists(path)) Directory.CreateDirectory(path);
+                Open(path);
+            }
+        }
+        private void Open(string path)
+        {
+            var handle = WindowsDirectoryHandles.PinDirectory(path);
+            try
+            {
+                var attributes = (FileAttributes)WindowsDirectoryHandles.Information(handle).Attributes;
+                if ((attributes & (Unsafe | FileAttributes.Directory)) != FileAttributes.Directory ||
+                    !string.Equals(WindowsArchiveFileSystem.ReadDosPath(handle), Path.TrimEndingDirectorySeparator(path), StringComparison.OrdinalIgnoreCase))
+                    throw new InventoryPolicyException("A destination or source directory is redirected or unavailable.");
+                handles.Add(handle);
+            }
+            catch { handle.Dispose(); throw; }
+        }
+        public void Dispose() { foreach (var h in handles.AsEnumerable().Reverse()) h.Dispose(); }
+    }
+
+    private static FileStream OpenVerifiedRead(string path)
+    {
+        var handle = WindowsDirectoryHandles.OpenRead(path);
+        try
+        {
+            var attributes = (FileAttributes)WindowsDirectoryHandles.Information(handle).Attributes;
+            if ((attributes & (Unsafe | FileAttributes.Directory)) != 0 || !string.Equals(WindowsArchiveFileSystem.ReadDosPath(handle), path, StringComparison.OrdinalIgnoreCase))
+                throw new InventoryPolicyException("A file is redirected, offline or unavailable.");
+            return new FileStream(handle, FileAccess.Read);
+        }
+        catch { handle.Dispose(); throw; }
+    }
+
+    private static string Hash(Stream input, CancellationToken token, Stream? output = null)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256); var buffer = ArrayPool<byte>.Shared.Rent(128 * 1024);
+        try
+        {
+            int read; while ((read = input.Read(buffer, 0, buffer.Length)) > 0) { token.ThrowIfCancellationRequested(); hash.AppendData(buffer, 0, read); output?.Write(buffer, 0, read); }
+            token.ThrowIfCancellationRequested(); return Convert.ToHexString(hash.GetHashAndReset());
+        }
+        finally { ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
+    }
+    private static string HashFile(string path, CancellationToken token) { using var read = OpenVerifiedRead(path); return Hash(read, token); }
+    private static string FileIdentity(string path) { using var handle = WindowsDirectoryHandles.Open(path); var info=WindowsDirectoryHandles.Information(handle); if (((FileAttributes)info.Attributes & (Unsafe | FileAttributes.Directory)) != 0 || !string.Equals(WindowsArchiveFileSystem.ReadDosPath(handle), path, StringComparison.OrdinalIgnoreCase)) throw new InventoryPolicyException("Unsafe output file."); return WindowsDirectoryHandles.Identity(handle, info); }
+    private static string HashText(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+    private static bool Exists(string path) => File.Exists(path) || Directory.Exists(path);
+
+    private void ExternalRoot(OperationRoot root)
+    {
+        if (ArchivePaths.Overlaps(root.Path, store.WorkspacePath) || store.Sources().Any(s => ArchivePaths.Overlaps(root.Path, s.BoundPath)))
+            throw new InventoryPolicyException("Choose backup and copy destinations separate from the workspace and registered archives.");
+    }
+    private MetadataInputs Observe(OperationRoot original, MetadataTarget target)
+    {
+        var inputs = new WindowsMetadataFiles(archives).Observe(original.Evidence, target);
+        if (inputs.Image.Size != target.Size || inputs.Image.ModifiedTicks != target.ModifiedAt.UtcTicks || inputs.Image.CreatedTicks != target.CreatedAt?.UtcTicks || inputs.Image.Attributes != target.Attributes || (inputs.Image.Attributes & Unsafe) != 0)
+            throw new InventoryPolicyException("Photo changed since inventory. Refresh before previewing or executing.");
+        if (inputs.Companions.Any(c => c.Binding is CompanionBinding.Ambiguous or CompanionBinding.Unsafe || c.Stamp is null || (c.Stamp.Attributes & Unsafe) != 0))
+            throw new InventoryPolicyException("Resolve ambiguous or unsafe companion files before proceeding.");
+        return inputs;
+    }
+
+    public ArchiveOperationPlan Preview(Guid photograph, ArchiveOperationKind kind, string backupPath, string? destinationPath = null,
+        OrganisationRule? rule = null, bool publishPeople = false, bool publishEvents = false, CancellationToken token = default)
+    {
+        if (!Enum.IsDefined(kind)) throw new ArgumentException("Unsupported archive operation.");
+        var (source, target) = store.OperationTarget(photograph); var original = Root(source.BoundPath);
+        if (InventoryService.Assess(source, new(SourceAvailability.Available, original.Evidence)).Availability != SourceAvailability.Available) throw new InventoryPolicyException("Source binding needs reconciliation.");
+        var backup = Root(backupPath); ExternalRoot(backup);
+        var destination = kind == ArchiveOperationKind.Copy ? Root(destinationPath ?? "") : original;
+        if (kind == ArchiveOperationKind.Copy) { ExternalRoot(destination); if (ArchivePaths.Overlaps(backup.Path, destination.Path)) throw new InventoryPolicyException("Backup and copy destination must be separate directories."); }
+        using var pins = new DirectoryPins(); pins.Pin(ArchivePaths.Resolve(original.Path, Parent(target.RelativePath)), false); pins.Pin(backup.Path, false); pins.Pin(destination.Path, false);
+        var inputs = Observe(original, target); var files = new List<OperationFile>();
+        var metadataKey = store.OperationMetadataKey(photograph); var metadata = store.ReadMetadata(photograph);
+        string? output = kind == ArchiveOperationKind.Copy ? (rule ?? new OrganisationRule("", "{name}{ext}")).Destination(target.FileName, metadata is { Revision: var rev } && rev == target.Revision ? metadata.Projection.CaptureDate : null) : null;
+        foreach (var stamp in new[] { inputs.Image }.Concat(inputs.Companions.Select(c => c.Stamp!)))
+        {
+            token.ThrowIfCancellationRequested(); using var pin = new WindowsMetadataFiles(archives).Pin(original.Evidence, stamp);
+            string? path = output;
+            if (path is not null && stamp != inputs.Image)
+            {
+                var full = Name(stamp.Path).Equals(target.FileName + ".xmp", StringComparison.OrdinalIgnoreCase);
+                path = ArchivePaths.Append(Parent(output!), (full ? Name(output!) : Path.GetFileNameWithoutExtension(Name(output!))) + ".xmp");
+            }
+            if (path is not null && Exists(ArchivePaths.Resolve(destination.Path, path))) throw new InventoryPolicyException("A proposed destination already exists. Choose another rule or destination.");
+            files.Add(new(stamp, HashFile(ArchivePaths.Resolve(original.Path, stamp.Path), token), path));
+        }
+        if (Observe(original, target).Key != inputs.Key) throw new InventoryPolicyException("Original or companions changed during preview.");
+        string? xml = null, sidecarPath = null; long? reviewVersion = null; IReadOnlyList<string> people = [], events = [];
+        if (kind == ArchiveOperationKind.Sidecar)
+        {
+            if (!new[] { ".jpg", ".jpeg" }.Contains(Path.GetExtension(target.FileName), StringComparer.OrdinalIgnoreCase) || metadata?.DetectedFormat != "JPEG") throw new InventoryPolicyException("New XMP publication is initially qualified for detected JPEG photographs on fixed NTFS.");
+            if (inputs.Companions.Count != 0) throw new InventoryPolicyException("An existing XMP companion needs a separately qualified merge. This operation creates a new full-name companion only.");
+            if (metadataKey is null || metadata is null || metadata.Revision != target.Revision || metadata.Status is not (MetadataStatus.Complete or MetadataStatus.Partial)) throw new InventoryPolicyException("Extract current metadata before previewing publication.");
+            var review = store.ReadReviewedDescription(photograph);
+            if (review is null || review.Rejected || review.Revision != target.Revision) throw new InventoryPolicyException("Confirm current description fields before publishing.");
+            reviewVersion = review.Version; people = publishPeople ? store.ConfirmedPeople(photograph).Select(p => p.Name).Distinct().Order().ToArray() : [];
+            events = publishEvents ? store.ConfirmedEventNames(photograph) : [];
+            var keywords = metadata.Assertions.Where(a => a.Field == "keyword").SelectMany(a => a.Value.ValueKind == System.Text.Json.JsonValueKind.Array ? a.Value.EnumerateArray().ToArray() : new[] { a.Value }).Where(v => v.ValueKind == System.Text.Json.JsonValueKind.String).Select(v => v.GetString()!).ToArray();
+            xml = PortableSidecar.Create(review, people, events, keywords); sidecarPath = target.RelativePath + ".xmp";
+            if (Exists(ArchivePaths.Resolve(original.Path, sidecarPath))) throw new InventoryPolicyException("The sidecar destination already exists.");
+        }
+        var id = Guid.NewGuid(); var plan = new ArchiveOperationPlan(id, kind, photograph, target.Revision, source.Id, source.Binding, original, destination, backup, files, sidecarPath, xml, xml is null ? null : HashText(xml), reviewVersion, people, events, time.GetUtcNow(), kind == ArchiveOperationKind.Sidecar ? metadataKey : null);
+        var steps = new List<ArchiveOperationStep>();
+        foreach (var file in files) steps.Add(new(steps.Count, "backup", ArchivePaths.Append(id.ToString("N"), Name(file.Source.Path)), file.Digest, null, false));
+        if (kind == ArchiveOperationKind.Copy) foreach (var file in files) steps.Add(new(steps.Count, "copy", file.Destination!, file.Digest, null, false));
+        else steps.Add(new(steps.Count, "sidecar", sidecarPath!, plan.SidecarDigest!, null, false));
+        store.SaveOperation(plan, steps); return plan;
+    }
+
+    // Recovery accepts a final file only if a prior staged publication was journalled and the expected digest is verified.
+    public void Execute(Guid operation, CancellationToken token = default, Action<int>? progress = null,
+        Action<ArchiveOperationBoundary, int>? checkpoint = null)
+    {
+        var lockPath = Path.Combine(store.WorkspacePath, "archive-operation.lock");
+        using var workspacePins = new DirectoryPins(); workspacePins.Pin(store.WorkspacePath, false);
+        if (Exists(lockPath) && (File.GetAttributes(lockPath) & Unsafe) != 0) throw new InventoryPolicyException("Unsafe operation lock path.");
+        using var executionLock = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        var record = store.ReadOperation(operation); var plan = record.Plan;
+        if (record.State == ArchiveOperationState.Complete) return;
+        store.ChangeOperation(operation, ArchiveOperationState.Running, null, ArchiveOperationState.Approved, ArchiveOperationState.Running, ArchiveOperationState.Attention);
+        try
+        {
+            CheckRoot(plan.Original); CheckRoot(plan.Backup); CheckRoot(plan.Destination); ExternalRoot(plan.Backup); if (plan.Kind == ArchiveOperationKind.Copy) ExternalRoot(plan.Destination);
+            var (source, target) = store.OperationTarget(plan.Photograph);
+            if (source.Id != plan.Source || source.Binding != plan.Binding || target.Revision != plan.Revision || source.BoundPath != plan.Original.Path) throw new InventoryPolicyException("The planned photograph revision or source binding changed.");
+            using var pins = new DirectoryPins(); pins.Pin(ArchivePaths.Resolve(plan.Original.Path, Parent(target.RelativePath)), false); pins.Pin(plan.Backup.Path, false); pins.Pin(plan.Destination.Path, false);
+            CheckRoot(plan.Original); CheckRoot(plan.Backup); CheckRoot(plan.Destination);
+            var inputs = Observe(plan.Original, target); var steps = store.OperationSteps(operation);
+            // A recovered sidecar may now be visible as a companion; it must match our prior journalled output.
+            var observed = new[] { inputs.Image }.Concat(inputs.Companions.Select(c => c.Stamp!)).ToArray();
+            var planned = plan.Files.Select(f => f.Source).ToArray();
+            var sidecarStep = steps.Last();
+            if (plan.Kind == ArchiveOperationKind.Sidecar && sidecarStep.StagingPath is not null && observed.Length == planned.Length + 1 && observed[^1].Path == plan.SidecarPath && HashFile(ArchivePaths.Resolve(plan.Original.Path, plan.SidecarPath!), token) == plan.SidecarDigest)
+                observed = observed[..^1];
+            if (!observed.SequenceEqual(planned)) throw new InventoryPolicyException("Original or companion stamps changed since preview.");
+            var sourcePins = new List<IDisposable>();
+            try
+            {
+                foreach (var file in plan.Files)
+                {
+                    sourcePins.Add(new WindowsMetadataFiles(archives).Pin(plan.Original.Evidence, file.Source));
+                    if (HashFile(ArchivePaths.Resolve(plan.Original.Path, file.Source.Path), token) != file.Digest) throw new InventoryPolicyException("Source content changed since preview.");
+                }
+                if (plan.Kind == ArchiveOperationKind.Sidecar)
+                {
+                    var review = store.ReadReviewedDescription(plan.Photograph);
+                    if (review is null || review.Version != plan.ReviewVersion || review.Rejected || review.Revision != plan.Revision ||
+                        plan.PublishedPeople.Count > 0 && !plan.PublishedPeople.SequenceEqual(store.ConfirmedPeople(plan.Photograph).Select(p => p.Name).Distinct().Order()) ||
+                        plan.PublishedEvents.Count > 0 && !plan.PublishedEvents.SequenceEqual(store.ConfirmedEventNames(plan.Photograph))) throw new InventoryPolicyException("Human review changed since publication preview.");
+                }
+                foreach (var step in steps)
+                {
+                    token.ThrowIfCancellationRequested(); var root = step.Role == "backup" ? plan.Backup : plan.Destination; CheckRoot(root);
+                    var absolute = ArchivePaths.Resolve(root.Path, step.Destination); using var outputPins = new DirectoryPins(); outputPins.Pin(ArchivePaths.Resolve(root.Path, Parent(step.Destination)), true);
+                    if (Exists(absolute))
+                    {
+                        if (step.StagingIdentity is not null && FileIdentity(absolute) == step.StagingIdentity && HashFile(absolute, token) == step.Digest)
+                        { if (!step.Complete) store.JournalVerified(operation, step.Index); progress?.Invoke(step.Index + 1); continue; }
+                        throw new InventoryPolicyException("Destination collision or unexpected external modification. Preserve the files and inspect the journal.");
+                    }
+                    if (step.Complete) throw new InventoryPolicyException("A previously verified output is missing. Inspect the journal.");
+                    if (step.Role != "backup") foreach (var backup in store.OperationSteps(operation).Where(s => s.Role == "backup"))
+                        if (!backup.Complete || HashFile(ArchivePaths.Resolve(plan.Backup.Path, backup.Destination), token) != backup.Digest) throw new InventoryPolicyException("Backup verification failed. Publication stopped.");
+                    var stageRelative = step.StagingPath;
+                    var reusable = stageRelative is not null && File.Exists(ArchivePaths.Resolve(root.Path, stageRelative)) && HashFile(ArchivePaths.Resolve(root.Path, stageRelative), token) == step.Digest;
+                    if (!reusable)
+                    {
+                        stageRelative = ArchivePaths.Append(Parent(step.Destination), ".photoarchive-" + operation.ToString("N") + "-" + Guid.NewGuid().ToString("N") + ".stage");
+                        store.JournalStage(operation, step.Index, stageRelative);
+                        var stage = ArchivePaths.Resolve(root.Path, stageRelative);
+                        using (var output = new FileStream(stage, FileMode.CreateNew, FileAccess.Write, FileShare.None, 128 * 1024, FileOptions.WriteThrough))
+                        {
+                            using var input = step.Role == "sidecar" ? new MemoryStream(Encoding.UTF8.GetBytes(plan.SidecarXml!)) : (Stream)OpenVerifiedRead(ArchivePaths.Resolve(plan.Original.Path, plan.Files[step.Role == "backup" ? step.Index : step.Index - plan.Files.Count].Source.Path));
+                            if (Hash(input, token, output) != step.Digest) throw new InventoryPolicyException("Staged content differs from the approved digest.");
+                            checkpoint?.Invoke(ArchiveOperationBoundary.StageWritten, step.Index);
+                            output.Flush(true);
+                        }
+                    }
+                    var stageAbsolute = ArchivePaths.Resolve(root.Path, stageRelative!);
+                    using (var handle = WindowsDirectoryHandles.OpenForPublication(stageAbsolute))
+                    {
+                        var info = WindowsDirectoryHandles.Information(handle);
+                        if (((FileAttributes)info.Attributes & (Unsafe | FileAttributes.Directory)) != 0 || !string.Equals(WindowsArchiveFileSystem.ReadDosPath(handle), stageAbsolute, StringComparison.OrdinalIgnoreCase)) throw new InventoryPolicyException("Unsafe staged file.");
+                        var identity = WindowsDirectoryHandles.Identity(handle, info);
+                        using var read = new FileStream(handle, FileAccess.Read);
+                        if (identity.Length == 0 || Hash(read, token) != step.Digest) throw new InventoryPolicyException("Staging verification failed.");
+                        store.JournalReady(operation, step.Index, identity);
+                        checkpoint?.Invoke(ArchiveOperationBoundary.StageReady, step.Index);
+                        token.ThrowIfCancellationRequested(); CheckRoot(root);
+                        store.PublishOperationFile(plan, () => WindowsDirectoryHandles.PublishNewFile(handle, absolute));
+                        if (!string.Equals(WindowsArchiveFileSystem.ReadDosPath(handle), absolute, StringComparison.OrdinalIgnoreCase)) throw new InventoryPolicyException("Published handle path is unexpected.");
+                    }
+                    checkpoint?.Invoke(ArchiveOperationBoundary.FileRenamed, step.Index);
+                    if (HashFile(absolute, token) != step.Digest) throw new InventoryPolicyException("Published file verification failed.");
+                    store.JournalVerified(operation, step.Index); progress?.Invoke(step.Index + 1);
+                }
+                foreach (var file in plan.Files) if (HashFile(ArchivePaths.Resolve(plan.Original.Path, file.Source.Path), token) != file.Digest) throw new InventoryPolicyException("Original content changed during execution.");
+                foreach (var step in store.OperationSteps(operation))
+                    if (!step.Complete || HashFile(ArchivePaths.Resolve(step.Role == "backup" ? plan.Backup.Path : plan.Destination.Path, step.Destination), token) != step.Digest) throw new InventoryPolicyException("Final output or backup verification failed.");
+            }
+            finally { foreach (var pin in sourcePins) pin.Dispose(); }
+            if(plan.Kind==ArchiveOperationKind.Sidecar)
+            {
+                var latest=Observe(plan.Original,target);
+                if(latest.Companions.Count!=1 || latest.Companions[0].Path!=plan.SidecarPath)throw new InventoryPolicyException("Companion binding changed after publication; inspect the journal.");
+            }
+            store.CompleteArchiveOperation(plan);
+        }
+        catch (Exception error)
+        {
+            var issue = error is OperationCanceledException ? "Cancelled; resume the saved plan" : error is InventoryPolicyException ? error.Message : "File operation interrupted; inspect the saved journal and retry";
+            store.ChangeOperation(operation, ArchiveOperationState.Attention, issue, ArchiveOperationState.Running); throw;
+        }
+    }
+}

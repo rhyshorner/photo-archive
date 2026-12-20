@@ -133,3 +133,6 @@ On 21 December 2026 the owner accepted Phase 6C at `654d6a0`, deferred manual ac
 
 
 Milestone A implementation block: named people, private manual confirmation/correction, combined explorer and event discovery/review are available. The durable [programme checkpoint](programme.md) tracks remaining integration and qualification, including event contextual evidence and event-aware enrichment.
+
+
+Milestone B first block: explicit private description review, new JPEG XMP sidecars and copy-only archive organisation with templates, verified backups, no-replace publication and restart recovery are implemented for fixed local NTFS. Existing-sidecar merge, embedded-write qualification, wider portable fields, batch/virtual albums and comprehensive failure qualification remain. See [programme checkpoint](programme.md).
