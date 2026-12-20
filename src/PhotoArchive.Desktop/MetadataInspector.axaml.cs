@@ -74,6 +74,7 @@ internal sealed partial class MetadataInspector : Window
         DataContext = view;
         ConfigureTemporalReview(temporal, catalogue, activePack);
         ConfigureFaces(row,catalogue);
+        ConfigureFacial(row,catalogue);
     }
 
     private void CloseInspector(object? sender, RoutedEventArgs args) => Close();

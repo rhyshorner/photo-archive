@@ -14,6 +14,12 @@ public static class ProcessingFeedback
 
     public static string Explain(string issue) => issue switch
     {
+        "FacialProviderUnavailable" => "Configure the approved local SFace embedding model with PHOTOARCHIVE_FACIAL_MODEL and restart. Other operations remain available.",
+        "FacialConfigurationChanged" => "The embedding profile changed. Cancel this job and explicitly start a compatible workflow.",
+        "FacialDetectionsMissingOrIncompatible" => "Current compatible face detections are required. Explicitly select Detect faces if detection is intended.",
+        "FacialInputChanged" or "FacialDetectionsChanged" => "The photograph or face detections changed. Refresh and explicitly reprocess before comparison.",
+        "FacialOutputOrRuntimeFailure" => "Local embedding inference failed or returned invalid output. No vector from that attempt was accepted.",
+        "FacialLandmarksOrSizeUnsuitable" or "FacialEyeGeometryUnsuitable" or "FacialLandmarkGeometryUnsuitable" or "FacialAlignmentUnsuitable" or "FacialCropCoverageUnsuitable" => "This face lacks suitable size, landmarks or image coverage for qualified alignment. No unaligned fallback was used.",
         "FaceProviderUnavailable" or "FaceWorkerUnavailable" => "Configure the owner-approved local face model with PHOTOARCHIVE_FACE_MODEL and restart; other processing operations remain available.",
         "FaceConfigurationChanged" => "The configured face model or policy differs from the saved job. Cancel that job and explicitly start a compatible workflow.",
         "FaceInputChanged" => "The photograph or source changed during face processing; refresh the inventory and retry without using stale coordinates.",

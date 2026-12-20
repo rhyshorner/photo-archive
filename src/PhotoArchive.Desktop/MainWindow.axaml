@@ -194,6 +194,7 @@
             <ComboBox Width="160" ItemsSource="{Binding VisualStatuses}" SelectedIndex="{Binding VisualStatusIndex, Mode=TwoWay}" AutomationProperties.Name="Filter by visual state" />
             <ComboBox Width="196" ItemsSource="{Binding VisualRelationships}" SelectedIndex="{Binding VisualRelationshipIndex, Mode=TwoWay}" AutomationProperties.Name="Filter by visual relationship" />
             <ComboBox Width="175" ItemsSource="{Binding FaceStatuses}" SelectedIndex="{Binding FaceStatusIndex, Mode=TwoWay}" AutomationProperties.Name="Filter by face processing status" />
+            <ComboBox Width="185" ItemsSource="{Binding FacialStatuses}" SelectedIndex="{Binding FacialStatusIndex, Mode=TwoWay}" AutomationProperties.Name="Filter by facial embedding status" />
             <ComboBox Width="175" ItemsSource="{Binding FacePresence}" SelectedIndex="{Binding FacePresenceIndex, Mode=TwoWay}" AutomationProperties.Name="Filter by detected face presence" />
             <Button Content="Apply filters" Click="ApplyFilters" IsEnabled="{Binding Ready}" />
           </WrapPanel>

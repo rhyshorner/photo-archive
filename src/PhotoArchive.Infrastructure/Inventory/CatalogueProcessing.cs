@@ -37,14 +37,15 @@ public sealed partial class SqliteCatalogue
         bool ocr = false, PhotoArchive.Application.Ocr.OcrProfile? ocrProfile = null,
         bool geography = false, string? geographicPackIdentity = null, bool savedPlaces = false,
         bool temporalLocation = false, PhotoArchive.Application.Geography.TemporalLocationPolicy? temporalPolicy = null,
-        bool faces = false, PhotoArchive.Application.Faces.FaceProfile? faceProfile = null)
+        bool faces = false, PhotoArchive.Application.Faces.FaceProfile? faceProfile = null, bool facial = false, PhotoArchive.Application.Faces.FacialProfile? facialProfile = null)
         => Write(transaction =>
     {
         if (geography && string.IsNullOrWhiteSpace(geographicPackIdentity))
             throw new InventoryPolicyException("Install a valid geographic pack before enrichment.");
         if (temporalLocation) (temporalPolicy ?? new()).Validate();
+        if(facial){if(facialProfile is null)throw new InventoryPolicyException("Configure a verified local facial embedding model first.");facialProfile.Validate();}
         if(faces){if(faceProfile is null)throw new InventoryPolicyException("Configure a verified local face model first.");faceProfile.Validate();}
-        if (!discover && !metadata && !binary && !visual && !ai && !embeddings && !ocr && !geography && !savedPlaces && !temporalLocation && !faces)
+        if (!discover && !metadata && !binary && !visual && !ai && !embeddings && !ocr && !geography && !savedPlaces && !temporalLocation && !faces && !facial)
             throw new InventoryPolicyException("Select at least one processing operation.");
         if (embeddings && semanticSpace is null)
             throw new InventoryPolicyException("Configure the qualified local semantic model before processing.");
@@ -61,7 +62,7 @@ public sealed partial class SqliteCatalogue
             .Concat(visual ? [JobKind.Visual] : []).Concat(ai ? [JobKind.Description] : [])
             .Concat(embeddings ? [JobKind.Semantic] : []).Concat(ocr ? [JobKind.Ocr] : [])
             .Concat(geography ? [JobKind.GeographicEnrichment] : []).Concat(savedPlaces ? [JobKind.SavedPlaces] : [])
-            .Concat(temporalLocation ? [JobKind.TemporalLocation] : []).Concat(faces ? [JobKind.FaceDetection] : []))
+            .Concat(temporalLocation ? [JobKind.TemporalLocation] : []).Concat(faces ? [JobKind.FaceDetection] : []).Concat(facial ? [JobKind.FacialEmbeddings] : []))
         {
             using var insert = Command(transaction, """
                 INSERT INTO jobs(source_id,binding,state,created_at,kind,metadata_upper,metadata_force,
@@ -101,6 +102,10 @@ public sealed partial class SqliteCatalogue
                 using var settings = Command(transaction, "INSERT INTO temporal_settings VALUES(@source,@policy) ON CONFLICT(source_id) DO UPDATE SET policy=excluded.policy",
                     ("source", Id(sourceId)), ("policy", (temporalPolicy ?? new()).Key));
                 settings.ExecuteNonQuery();
+            }
+            if(kind==JobKind.FacialEmbeddings)
+            {
+                using var facialJob=Command(transaction,"INSERT INTO facial_jobs(job_id,configuration,profile) VALUES(@id,@config,@profile);INSERT INTO facial_settings VALUES(1,@profile) ON CONFLICT(id) DO UPDATE SET profile=excluded.profile;",("id",id),("config",JsonSerializer.Serialize(scope)),("profile",facialProfile!.Key));facialJob.ExecuteNonQuery();
             }
             if(kind==JobKind.FaceDetection)
             {

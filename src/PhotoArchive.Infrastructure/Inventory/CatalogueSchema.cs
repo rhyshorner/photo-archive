@@ -4,7 +4,7 @@ namespace PhotoArchive.Infrastructure.Inventory;
 
 public sealed partial class SqliteCatalogue
 {
-    private const int SchemaVersion = 16;
+    private const int SchemaVersion = 17;
 
     private static void Migrate(SqliteConnection connection)
     {
@@ -299,6 +299,25 @@ public sealed partial class SqliteCatalogue
                 CREATE TABLE face_settings(id INTEGER PRIMARY KEY CHECK(id=1),profile TEXT NOT NULL);
                 PRAGMA user_version=16;
                 """);faces.ExecuteNonQuery();
+        }
+        if(current<17)
+        {
+            using var facial=Command(transaction,"""
+                DROP INDEX active_source_kind;
+                ALTER TABLE jobs RENAME COLUMN kind TO previous_kind;
+                ALTER TABLE jobs ADD COLUMN kind INTEGER NOT NULL DEFAULT 0 CHECK(kind BETWEEN 0 AND 11);
+                UPDATE jobs SET kind=previous_kind;
+                ALTER TABLE jobs DROP COLUMN previous_kind;
+                CREATE UNIQUE INDEX active_source_kind ON jobs(source_id,kind) WHERE state<4;
+                CREATE TABLE facial_jobs(job_id INTEGER PRIMARY KEY REFERENCES jobs(id),configuration TEXT NOT NULL,profile TEXT NOT NULL,cursor INTEGER NOT NULL DEFAULT 0);
+                CREATE TABLE facial_runs(id INTEGER PRIMARY KEY,job_id INTEGER NOT NULL REFERENCES jobs(id),occurrence_id TEXT NOT NULL REFERENCES occurrences(id),revision INTEGER NOT NULL,detection_run INTEGER REFERENCES face_runs(id),profile TEXT NOT NULL,status INTEGER NOT NULL CHECK(status BETWEEN 0 AND 5),results TEXT NOT NULL,issue TEXT,created_at INTEGER NOT NULL);
+                CREATE TABLE facial_current(occurrence_id TEXT PRIMARY KEY REFERENCES occurrences(id),run_id INTEGER NOT NULL REFERENCES facial_runs(id));
+                CREATE TABLE facial_vectors(id INTEGER PRIMARY KEY,run_id INTEGER NOT NULL REFERENCES facial_runs(id),face_id INTEGER NOT NULL REFERENCES face_detections(id),input_identity TEXT NOT NULL,status INTEGER NOT NULL CHECK(status IN(0,2,4)),dimensions INTEGER NOT NULL CHECK(dimensions BETWEEN 1 AND 4096),representation TEXT NOT NULL,vector BLOB,CHECK((status=0 AND vector IS NOT NULL AND length(vector)=dimensions*4) OR (status<>0 AND vector IS NULL)),UNIQUE(run_id,face_id));
+                CREATE INDEX facial_reuse ON facial_vectors(input_identity,id DESC) WHERE status=0;
+                CREATE INDEX facial_profile ON facial_runs(profile,id);
+                CREATE TABLE facial_settings(id INTEGER PRIMARY KEY CHECK(id=1),profile TEXT NOT NULL);
+                PRAGMA user_version=17;
+                """);facial.ExecuteNonQuery();
         }
         transaction.Commit();
     }

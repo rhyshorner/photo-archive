@@ -30,11 +30,16 @@
           <TextBlock x:Name="FaceSummary" TextWrapping="Wrap" />
           <Grid Grid.Row="1" ColumnDefinitions="*,180">
             <local:FaceOverlay x:Name="FacePhotograph" />
-            <StackPanel Grid.Column="1" Spacing="6" Margin="8,0,0,0">
+            <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto"><StackPanel Spacing="6" Margin="8,0,0,0">
               <ListBox x:Name="FaceChoices" Height="130" AutomationProperties.Name="Detected faces" />
               <Image x:Name="SelectedFacePreview" Height="140" Stretch="Uniform" AutomationProperties.Name="Selected face preview" />
               <TextBlock Text="Select a box or a detected face. Preview is temporary; no face crop is saved." TextWrapping="Wrap" />
-            </StackPanel>
+              <TextBlock x:Name="FacialSummary" TextWrapping="Wrap" AutomationProperties.Name="Facial embedding status" />
+              <Button x:Name="FindSimilarFaces" Content="Find similar faces" IsEnabled="False" />
+              <TextBlock Text="Similar-face candidates require review. Scores do not confirm identity." TextWrapping="Wrap" />
+              <ListBox x:Name="SimilarFaces" Height="150" AutomationProperties.Name="Similar-face candidates" />
+              <Button x:Name="InspectSimilarFace" Content="Inspect candidate photograph" IsEnabled="False" />
+            </StackPanel></ScrollViewer>
           </Grid>
         </Grid>
       </TabItem>

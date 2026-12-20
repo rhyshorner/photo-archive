@@ -26,6 +26,7 @@ internal static class Program
         PhotoArchive.Infrastructure.AiExperiments.OllamaDescriptionProvider? descriptionProvider = null;
         PhotoArchive.Infrastructure.AiExperiments.ClipSemanticProvider? semanticProvider = null;
         PhotoArchive.Infrastructure.AiExperiments.YuNetFaceProvider? faceProvider=null;
+        PhotoArchive.Infrastructure.AiExperiments.SFaceProvider? facialProvider=null;
         Task? worker = null;
         using var worldwideGeocoder = new PhotoArchive.Infrastructure.Geography.LocalReverseGeocoder(Environment.GetEnvironmentVariable("PHOTOARCHIVE_GEO_PACK"));
         using var australianGeocoder = new PhotoArchive.Infrastructure.Geography.LocalReverseGeocoder(Environment.GetEnvironmentVariable("PHOTOARCHIVE_AU_GEO_PACK"), australian: true);
@@ -61,9 +62,16 @@ internal static class Program
                 var faceAvailability="Face detection unavailable: configure PHOTOARCHIVE_FACE_MODEL after approved acquisition. No automatic downloads.";
                 if(Environment.GetEnvironmentVariable("PHOTOARCHIVE_FACE_MODEL") is {Length:>0} faceFile)
                 {
-                    try{faceProvider=new(faceFile);faceAvailability="Local YuNet detector available; photographic qualification must be recorded separately. Detection only, no identity recognition.";}
+                    try{faceProvider=new(faceFile);faceAvailability="Local YuNet detector available. Detection only, no identity recognition.";}
                     catch(Exception error)when(error is IOException or UnauthorizedAccessException or Microsoft.ML.OnnxRuntime.OnnxRuntimeException){faceAvailability="Face detection unavailable: local model missing, invalid or incompatible.";}
                 }
+                var facialAvailability="Facial embeddings unavailable: configure PHOTOARCHIVE_FACIAL_MODEL after approved acquisition. No automatic downloads.";
+                if(Environment.GetEnvironmentVariable("PHOTOARCHIVE_FACIAL_MODEL") is {Length:>0} facialFile)
+                {
+                    try{facialProvider=new(facialFile);facialAvailability="Local SFace embedding model available. Similarity candidates require human review; no identity confirmation.";}
+                    catch(Exception error)when(error is IOException or UnauthorizedAccessException or Microsoft.ML.OnnxRuntime.OnnxRuntimeException){facialAvailability="Facial embeddings unavailable: local model missing, invalid or incompatible.";}
+                }
+                var facialWorker=new PhotoArchive.Infrastructure.AiExperiments.FacialWorker(catalogue,files,observedFiles,facialProvider);
                 var faceWorker=new PhotoArchive.Infrastructure.AiExperiments.FaceWorker(catalogue,files,observedFiles,faceProvider);
                 var semantic = new PhotoArchive.Infrastructure.AiExperiments.SemanticWorker(catalogue, files, observedFiles, semanticProvider);
                 var ocrProvider = PhotoArchive.Infrastructure.AiExperiments.TesseractOcrProvider.OpenConfigured(
@@ -71,10 +79,10 @@ internal static class Program
                 var ocr = new PhotoArchive.Infrastructure.AiExperiments.OcrWorker(catalogue, files, observedFiles, ocrProvider);
                 var geographicWorker = new PhotoArchive.Infrastructure.Geography.GeographicEnrichmentWorker(catalogue, geocoder);
                 var scanner = new ScanWorker(catalogue, files, TimeProvider.System, log.Write, extractor, hasher, visual, descriptions, semantic, ocr, geographicWorker, new PhotoArchive.Infrastructure.Places.SavedPlaceWorker(catalogue),
-                    new PhotoArchive.Infrastructure.Geography.TemporalLocationWorker(catalogue),faceWorker);
+                    new PhotoArchive.Infrastructure.Geography.TemporalLocationWorker(catalogue),faceWorker,facialWorker);
                 viewModel = new MainWindowViewModel(new InventoryService(catalogue, files, TimeProvider.System),
                     workspace, catalogue, !string.IsNullOrWhiteSpace(executable), catalogue, width, catalogue, catalogue, semanticProvider, ocrProvider,
-                    ocrAvailability, geocoder,faceProvider,faceAvailability);
+                    ocrAvailability, geocoder,faceProvider,faceAvailability,facialProvider,facialAvailability);
                 worker = Task.Run(() => scanner.RunAsync(shutdown.Token));
             }
             catch (Exception exception)
@@ -104,6 +112,7 @@ internal static class Program
                     descriptionProvider?.Dispose();
                     semanticProvider?.Dispose();
                     faceProvider?.Dispose();
+                    facialProvider?.Dispose();
                     catalogue?.Dispose();
                 }
             }

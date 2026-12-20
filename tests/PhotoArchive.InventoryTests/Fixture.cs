@@ -48,8 +48,13 @@ internal sealed class Fixture : IDisposable
         q.CommandText = "DROP TABLE contextual_keys;DROP TABLE temporal_decisions;DROP TABLE temporal_current;DROP TABLE temporal_runs;DROP TABLE temporal_jobs;DROP TABLE temporal_inputs;DROP TABLE temporal_settings;ALTER TABLE sources DROP COLUMN temporal_generation;";
         q.ExecuteNonQuery();
     }
+    internal void RemoveFacialSchemaForLegacyTest()
+    {
+        using var c=Connect();using var q=c.CreateCommand();q.CommandText="DROP TABLE facial_vectors;DROP TABLE facial_current;DROP TABLE facial_runs;DROP TABLE facial_jobs;DROP TABLE facial_settings;";q.ExecuteNonQuery();
+    }
     internal void RemoveFaceSchemaForLegacyTest()
     {
+        RemoveFacialSchemaForLegacyTest();
         using var c=Connect();using var q=c.CreateCommand();q.CommandText="DROP TABLE face_detections;DROP TABLE face_current;DROP TABLE face_runs;DROP TABLE face_jobs;DROP TABLE face_settings;";q.ExecuteNonQuery();
     }
 

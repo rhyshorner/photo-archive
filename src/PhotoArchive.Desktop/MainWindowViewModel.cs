@@ -15,7 +15,7 @@ internal sealed class MainWindowViewModel(InventoryService? service, string work
     PhotoArchive.Application.Ocr.IOcrProvider? ocr = null,
     string ocrAvailability = "OCR unavailable: configure PHOTOARCHIVE_OCR_DATA and restart.",
     PhotoArchive.Application.Geography.IOfflineReverseGeocoder? geocoder = null,
-    PhotoArchive.Application.Faces.IFaceProvider? faces = null,string faceAvailability = "Face detection unavailable: configure PHOTOARCHIVE_FACE_MODEL after approval.") : INotifyPropertyChanged
+    PhotoArchive.Application.Faces.IFaceProvider? faces = null,string faceAvailability = "Face detection unavailable: configure PHOTOARCHIVE_FACE_MODEL after approval.",PhotoArchive.Application.Faces.IFacialProvider? facial=null,string facialAvailability="Facial embeddings unavailable: configure PHOTOARCHIVE_FACIAL_MODEL after approval.") : INotifyPropertyChanged
 {
     public PhotoArchive.Application.Geography.IOfflineReverseGeocoder? Geocoder => geocoder;
     public PhotoArchive.Application.AiExperiments.IDescriptionCatalogue? Descriptions => descriptions;
@@ -24,6 +24,10 @@ internal sealed class MainWindowViewModel(InventoryService? service, string work
     public string OcrAvailability => ocrAvailability;
     public PhotoArchive.Application.Faces.IFaceProvider? Faces => faces;
     public string FaceAvailability => faceAvailability;
+    public PhotoArchive.Application.Faces.IFacialProvider? Facial=>facial;
+    public string FacialAvailability=>facialAvailability;
+    public int FacialStatusIndex {get;set;}
+    public IReadOnlyList<string> FacialStatuses {get;}=["Any facial embedding status","Available","No detected faces","Unsuitable faces","Missing compatible detections","Failed","Unsupported","Stale/incompatible","Not processed"];
     public int FaceStatusIndex {get;set;}
     public int FacePresenceIndex {get;set;}
     public IReadOnlyList<string> FaceStatuses {get;}=["Any face processing status","Detected","No faces detected","Unsupported","Failed","Stale/incompatible","Not processed"];
@@ -318,7 +322,7 @@ internal sealed class MainWindowViewModel(InventoryService? service, string work
             new VisualFilter(VisualStatusIndex > 0 ? (VisualStatus)(VisualStatusIndex - 1) : null,
                 VisualRelationshipIndex == 2 ? true : null, VisualRelationshipIndex == 1),
             new PhotoArchive.Application.Geography.GeographicFilter(GeographicStatusIndex > 0
-                ? (PhotoArchive.Application.Geography.GeographicState)(GeographicStatusIndex - 1) : null, Flag(GeographicAvailableIndex)),new PhotoArchive.Application.Faces.FaceFilter(FaceStatusIndex>0?(PhotoArchive.Application.Faces.FaceStatus)(FaceStatusIndex-1):null,Flag(FacePresenceIndex)));
+                ? (PhotoArchive.Application.Geography.GeographicState)(GeographicStatusIndex - 1) : null, Flag(GeographicAvailableIndex)),new PhotoArchive.Application.Faces.FaceFilter(FaceStatusIndex>0?(PhotoArchive.Application.Faces.FaceStatus)(FaceStatusIndex-1):null,Flag(FacePresenceIndex)),FacialStatusIndex>0?(PhotoArchive.Application.Faces.FacialStatus)(FacialStatusIndex-1):null);
         previous.Clear();
         cursor = null;
         await LoadPage(inventory);
@@ -584,7 +588,7 @@ internal sealed class MainWindowViewModel(InventoryService? service, string work
         var segments = new[] { $"Metadata: {item.MetadataState}", projection?.Format, projection?.CaptureDate,
             projection?.Width is int width && projection.Height is int height ? $"{width} × {height}" : null,
             projection?.Camera, item.SpatiallySearchable ? "GPS: eligible WGS84 observation" :
-                projection?.HasGps == true ? "GPS recorded; spatial evidence unavailable" : projection is null ? null : "No GPS observations", item.TemporalLocation, item.FaceState==PhotoArchive.Application.Faces.FaceStatus.Complete?$"Faces: {item.FaceCount} detected":$"Faces: {item.FaceState}" };
+                projection?.HasGps == true ? "GPS recorded; spatial evidence unavailable" : projection is null ? null : "No GPS observations", item.TemporalLocation, item.FaceState==PhotoArchive.Application.Faces.FaceStatus.Complete?$"Faces: {item.FaceCount} detected":$"Faces: {item.FaceState}",$"Facial embeddings: {item.FacialState}" };
         return string.Join(" · ", segments.Where(value => !string.IsNullOrWhiteSpace(value)));
     }
 
