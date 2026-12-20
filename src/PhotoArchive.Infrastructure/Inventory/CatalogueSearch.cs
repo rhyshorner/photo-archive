@@ -1,0 +1,116 @@
+using System.Globalization;
+using Microsoft.Data.Sqlite;
+using PhotoArchive.Application.Discovery;
+using PhotoArchive.Application.Geography;
+using PhotoArchive.Application.Inventory;
+using PhotoArchive.Application.Metadata;
+using PhotoArchive.Application.Semantics;
+
+namespace PhotoArchive.Infrastructure.Inventory;
+
+public sealed partial class SqliteCatalogue
+{
+    // Index only selected observation and validated description fields. Current pointers are checked at query time.
+    private const string SearchTables = """
+        CREATE VIRTUAL TABLE description_text USING fts5(text,tokenize='unicode61');
+        CREATE VIRTUAL TABLE observation_text USING fts5(text,tokenize='unicode61');
+        
+        CREATE INDEX metadata_capture ON metadata_current(capture_date);
+        CREATE TRIGGER description_text_insert AFTER INSERT ON description_suggestions WHEN new.output IS NOT NULL AND new.suspicious=0 BEGIN
+            INSERT INTO description_text(rowid,text) SELECT new.id,group_concat(value,' ') FROM json_each(new.output)
+            WHERE key IN ('title','shortDescription','detailedDescription','scene','environment','event','activities','objects','animals','clothing','keywords'); END;
+        CREATE TRIGGER observation_text_insert AFTER INSERT ON metadata_runs WHEN json_valid(new.record_json) BEGIN
+            INSERT INTO observation_text(rowid,text) SELECT new.id,group_concat(json_extract(value,'$.Value'),' ') FROM json_each(new.record_json,'$.Assertions')
+            WHERE json_extract(value,'$.Field') IN ('title','description','caption','keyword','keywords','location','person','people','event','creator','copyright'); END;
+        CREATE TRIGGER observation_text_update AFTER UPDATE OF record_json ON metadata_runs BEGIN
+            DELETE FROM observation_text WHERE rowid=new.id;
+            INSERT INTO observation_text(rowid,text) SELECT new.id,group_concat(json_extract(value,'$.Value'),' ') FROM json_each(new.record_json,'$.Assertions') WHERE json_extract(value,'$.Field') IN ('title','description','caption','keyword','keywords','location','person','people','event','creator','copyright'); END;
+        INSERT INTO description_text(rowid,text) SELECT d.id,group_concat(j.value,' ') FROM description_suggestions d,json_each(d.output) j
+            WHERE d.output IS NOT NULL AND d.suspicious=0 AND j.key IN ('title','shortDescription','detailedDescription','scene','environment','event','activities','objects','animals','clothing','keywords') GROUP BY d.id;
+        INSERT INTO observation_text(rowid,text) SELECT m.id,group_concat(json_extract(j.value,'$.Value'),' ') FROM metadata_runs m,json_each(m.record_json,'$.Assertions') j
+            WHERE json_extract(j.value,'$.Field') IN ('title','description','caption','keyword','keywords','location','person','people','event','creator','copyright') GROUP BY m.id;
+        """;
+
+    public PhotoPage SearchPhotos(PhotoQuery query, SemanticQuery? semantic = null, CancellationToken cancellation = default)
+    {
+        if (query.Size is < 1 or > 100 || query.Offset < 0 || query.Offset > 1_000_000 ||
+            new[] { query.Text, query.Path, query.Ocr, query.Camera }.Any(x => x.Length > 512) ||
+            query.From > query.Through || query.People?.Length > 20 || !Enum.IsDefined(query.Sort))
+            throw new ArgumentException("Invalid photo search criteria.");
+        if (query.Bounds is { } box) GeographicMath.ValidateBox(box);
+        cancellation.ThrowIfCancellationRequested();
+        var conditions = new List<string> { "1=1" };
+        var args = new List<(string, object?)>();
+        void Predicate(string sql, string key, object? value) { conditions.Add(sql); args.Add((key, value)); }
+        string Phrase(string value) => "\"" + value.Trim().Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
+        const string present = "i.binding=s.binding AND i.last_job>=s.authoritative_job";
+        var metadataCurrent = $"({MetadataStatusSql}) IN (1,2) AND ({present})";
+        if (query.Source is { } source) Predicate("i.source_id=@source", "source", Id(source));
+        if (query.Path.Trim().Length > 0) Predicate("filename_contains(i.relative_path,@path)", "path", query.Path.Trim());
+        if (query.Availability is { } availability) Predicate($"({AvailabilitySql})=@availability", "availability", (int)availability);
+        if (query.Metadata is { } status) Predicate($"({MetadataStatusSql})=@status", "status", (int)status);
+        if (query.Camera.Trim().Length > 0) Predicate($"{metadataCurrent} AND filename_contains(m.camera,@camera)", "camera", query.Camera.Trim());
+        if (query.From is { } from) Predicate($"{metadataCurrent} AND length(m.capture_date)>=10 AND substr(m.capture_date,1,10)>=@from", "from", from.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        if (query.Through is { } through) Predicate($"{metadataCurrent} AND length(m.capture_date)>=10 AND substr(m.capture_date,1,10)<=@through", "through", through.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        if (query.ExactDuplicates) conditions.Add($"({BinaryStatusSql})=1 AND ({KnownBinaryMembers})>=2");
+        if (query.Text.Trim().Length > 0)
+        {
+            Predicate($"""
+                (filename_contains(i.relative_path,@literal) OR ({metadataCurrent} AND m.run_id IN (SELECT rowid FROM observation_text WHERE observation_text MATCH @text))
+                 OR ({present} AND EXISTS(SELECT 1 FROM description_suggestions d WHERE d.id=(SELECT MAX(id) FROM description_suggestions WHERE occurrence_id=i.id)
+                    AND d.revision=i.revision AND d.suspicious=0 AND d.id IN(SELECT rowid FROM description_text WHERE description_text MATCH @text)))
+                 OR ({present} AND EXISTS(SELECT 1 FROM ocr_current oc JOIN ocr_runs o ON o.id=oc.run_id WHERE oc.occurrence_id=i.id AND o.revision=i.revision AND o.status=0 AND o.id IN(SELECT rowid FROM ocr_text WHERE ocr_text MATCH @text))))
+                """, "text", Phrase(query.Text)); args.Add(("literal", query.Text.Trim()));
+        }
+        if (query.Ocr.Trim().Length > 0) Predicate($"{present} AND EXISTS(SELECT 1 FROM ocr_current oc JOIN ocr_runs o ON o.id=oc.run_id WHERE oc.occurrence_id=i.id AND o.revision=i.revision AND o.status=0 AND o.id IN(SELECT rowid FROM ocr_text WHERE ocr_text MATCH @ocr))", "ocr", Phrase(query.Ocr));
+        var personIndex = 0;
+        foreach (var person in (query.People ?? []).Distinct())
+        {
+            var key = "person" + personIndex++;
+            Predicate($"EXISTS(SELECT 1 FROM identity_current ic JOIN identity_reviews ir ON ir.id=ic.review WHERE ic.occurrence=i.id AND ir.person=@{key} AND ({ConfirmedIdentitySql}))", key, Id(person));
+        }
+        if (query.Place is { } place) Predicate($"EXISTS(SELECT 1 FROM saved_place_associations a JOIN saved_places p ON p.id=a.place_id WHERE a.occurrence_id=i.id AND a.place_id=@place AND p.archived=0 AND ({AssociationStateSql})=1)", "place", Id(place));
+        if (query.Event is { } eventId) Predicate($"EXISTS(SELECT 1 FROM event_members em JOIN archive_events ae ON ae.id=em.event_id WHERE em.occurrence=i.id AND em.event_id=@event AND ae.archived=0 AND ae.confirmed=1 AND em.decision=1 AND em.revision=i.revision AND em.binding=i.binding AND ({present}))", "event", Id(eventId));
+        if (query.Bounds is { } bounds)
+        {
+            conditions.Add($"({GeographicCurrentSql}) AND g.searchable=1 AND i.row_id IN (SELECT id FROM geographic_spatial WHERE max_lat>=@south AND min_lat<=@north AND (" +
+                (bounds.West <= bounds.East ? "max_lon>=@west AND min_lon<=@east" : "max_lon>=@west OR min_lon<=@east") + ")) AND g.latitude BETWEEN @south AND @north AND (" +
+                (bounds.West <= bounds.East ? "g.longitude BETWEEN @west AND @east" : "g.longitude>=@west OR g.longitude<=@east") + ")");
+            args.AddRange([("south", bounds.South), ("north", bounds.North), ("west", bounds.West), ("east", bounds.East)]);
+        }
+        var order = query.Sort switch { PhotoSort.Name => "i.file_name COLLATE NOCASE,i.row_id", PhotoSort.CaptureDateDescending => "CASE WHEN " + metadataCurrent + " THEN m.capture_date END DESC,i.row_id", _ => "i.row_id" };
+        var semanticJoins = ""; float[]? vector = null;
+        if (semantic is not null)
+        {
+            if (query.Offset + query.Size > 100) throw new ArgumentException("Semantic ranking returns the best 100 matching photographs.");
+            vector = SemanticVectors.Normalise(semantic.Vector, semantic.Space.Dimensions);
+            semanticJoins = "JOIN semantic_current sc ON sc.occurrence_id=i.id JOIN semantic_runs sr ON sr.id=sc.run_id JOIN semantic_inputs si ON si.space=sr.space AND si.input_identity=sr.input_identity";
+            Predicate($"sc.space=@space AND sr.revision=i.revision AND ({present})", "space", semantic.Space.Key);
+            if (semantic.Exclude is { } exclude) Predicate("i.id<>@exclude", "exclude", Id(exclude));
+        }
+        args.Add(("limit", query.Size + 1)); args.Add(("offset", query.Offset));
+        using var c = Open(); using var q = Command(c, $"""
+            SELECT i.row_id,i.id,i.source_id,s.name,i.file_name,i.relative_path,i.revision,({AvailabilitySql}),
+            CASE WHEN {metadataCurrent} THEN m.capture_date END,({MetadataStatusSql}){(semantic is null ? "" : ",si.vector")}
+            FROM occurrences i JOIN sources s ON s.id=i.source_id LEFT JOIN metadata_current m ON m.occurrence_id=i.id
+            LEFT JOIN geographic_current g ON g.occurrence_id=i.id LEFT JOIN binary_current p ON p.occurrence_id=i.id
+            LEFT JOIN binary_attempts b ON b.id=p.attempt_id {semanticJoins}
+            WHERE {string.Join(" AND ", conditions)} ORDER BY {(semantic is null ? order + " LIMIT @limit OFFSET @offset" : "i.row_id")}
+            """, args.ToArray());
+        using var registration = cancellation.Register(q.Cancel);
+        using var reader = q.ExecuteReader(); var hits = new List<PhotoHit>(); var top = new PriorityQueue<PhotoHit, (double, long)>();
+        while (reader.Read())
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var hit = new PhotoHit(reader.GetInt64(0), Guid.Parse(reader.GetString(1)), Guid.Parse(reader.GetString(2)), reader.GetString(3), reader.GetString(4), reader.GetString(5), reader.GetInt64(6), (FileAvailability)reader.GetInt32(7), Text(reader, 8), (MetadataStatus)reader.GetInt32(9));
+            if (semantic is null) hits.Add(hit);
+            else
+            {
+                var score = SemanticVectors.Cosine(vector!, SemanticVectors.Decode((byte[])reader[10], semantic.Space.Dimensions));
+                top.Enqueue(hit with { Score = score }, (score, -hit.Row)); if (top.Count > Math.Min(100, query.Size + query.Offset + 1)) top.Dequeue();
+            }
+        }
+        if (semantic is not null) hits = top.UnorderedItems.Select(x => x.Element).OrderByDescending(h => h.Score).ThenBy(h => h.Row).Skip(query.Offset).ToList();
+        var more = hits.Count > query.Size; return new(hits.Take(query.Size).ToArray(), more);
+    }
+}

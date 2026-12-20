@@ -1,0 +1,113 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Templates;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using PhotoArchive.Application.Discovery;
+using PhotoArchive.Application.Faces;
+using PhotoArchive.Application.Geography;
+using PhotoArchive.Application.Inventory;
+using PhotoArchive.Application.Metadata;
+using PhotoArchive.Application.Semantics;
+using PhotoArchive.Infrastructure.Inventory;
+
+namespace PhotoArchive.Desktop;
+
+internal sealed class PhotoExplorerWindow : Window
+{
+    private sealed record Card(PhotoHit Photo, Bitmap? Image);
+    public PhotoExplorerWindow(SqliteCatalogue store, ISemanticProvider? provider = null, Guid? person = null, Guid? eventId = null)
+    {
+        Title = "Photo explorer"; Width = 1150; Height = 800;
+        var sources = store.Sources(); var source = new ComboBox { ItemsSource = new[] { "All sources" }.Concat(sources.Select(s => s.Name)).ToArray(), SelectedIndex = 0 };
+        TextBox Field(string label) { var box = new TextBox { PlaceholderText = label }; Avalonia.Automation.AutomationProperties.SetName(box, label); return box; }
+        var text = Field("Search filename, metadata, descriptions or text"); var path = Field("Filename or relative path contains"); var ocr = Field("Recognised text phrase");
+        var camera = Field("Camera"); var from = new DatePicker(); var through = new DatePicker(); var semantic = Field("Find by visual meaning (optional local AI)"); semantic.IsEnabled = provider is not null;
+        var sort = new ComboBox { ItemsSource = new[] { "Catalogue order", "Filename", "Newest capture first" }, SelectedIndex = 0 };
+        var availability = new ComboBox { ItemsSource = new[] { "Any availability" }.Concat(Enum.GetNames<FileAvailability>()).ToArray(), SelectedIndex = 0 };
+        var metadata = new ComboBox { ItemsSource = new[] { "Any metadata status" }.Concat(Enum.GetNames<MetadataStatus>()).ToArray(), SelectedIndex = 0 };
+        var duplicates = new CheckBox { Content = "Exact duplicate photographs" };
+        var people = new ListBox { Height = 100, SelectionMode = SelectionMode.Multiple, ItemsSource = store.NamedPeople(archived: true) };
+        Avalonia.Automation.AutomationProperties.SetName(people, "Confirmed people (all selected people must appear)");
+        if (person is { } id) people.SelectedItem = ((IEnumerable<NamedPerson>)people.ItemsSource!).FirstOrDefault(p => p.Id == id);
+        var places = store.Places(); var place = new ComboBox { ItemsSource = new[] { "Any saved place" }.Concat(places.Select(p => p.Name)).ToArray(), SelectedIndex = 0 };
+        var events = store.ArchiveEvents().Where(e => e.Confirmed).ToArray(); var eventSelect = new ComboBox { ItemsSource = new[] { "Any confirmed event" }.Concat(events.Select(e => e.Name)).ToArray(), SelectedIndex = eventId is null ? 0 : Math.Max(0, Array.FindIndex(events, e => e.Id == eventId) + 1) };
+        var bounds = Field("GPS bounds (south, west, north, east; optional)");
+        var search = new Button { Content = "Search photos" }; var cancel = new Button { Content = "Cancel", IsEnabled = false };
+        var previous = new Button { Content = "Previous page", IsEnabled = false }; var next = new Button { Content = "Next page", IsEnabled = false };
+        var inspect = new Button { Content = "Inspect photograph", IsEnabled = false }; var identity = new Button { Content = "Review people", IsEnabled = false }; var eventButton = new Button { Content = "Add to event", IsEnabled = false };
+        var summary = new TextBlock { Text = "Combine filters. Confirmed people and events use reviewed associations. Cached photographs remain searchable when storage is disconnected.", TextWrapping = TextWrapping.Wrap };
+        var cards = new ListBox(); cards.ItemsPanel = new FuncTemplate<Panel?>(() => new WrapPanel());
+        cards.ItemTemplate = new FuncDataTemplate<Card>((card, _) => new Border { Width = 180, Padding = new Thickness(6), Child = new StackPanel { Spacing = 5, Children = {
+            new Image { Source = card?.Image, Height = 110, Stretch = Stretch.Uniform }, new TextBlock { Text = card?.Photo.Name, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap },
+            new TextBlock { Text = card is null ? "" : $"{card.Photo.CaptureDate ?? "Date unknown"}\n{card.Photo.Source} · {card.Photo.Availability}" + (card.Photo.Score is { } score ? $"\nSimilarity {score:F3}" : ""), TextWrapping = TextWrapping.Wrap } } } });
+        var thumbs = new MapThumbnails(store); var bitmaps = new List<Bitmap>(); CancellationTokenSource? request = null; PhotoQuery? last = null; SemanticQuery? similarity = null; int sequence = 0;
+        var pageSize = 30;
+        PhotoQuery ReadQuery()
+        {
+            GeographicBox? box = null;
+            if (!string.IsNullOrWhiteSpace(bounds.Text))
+            {
+                var values = bounds.Text.Split(',').Select(v => double.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+                if (values.Length != 4) throw new ArgumentException("Enter four coordinate bounds."); box = new(values[0], values[1], values[2], values[3]);
+            }
+            return new(text.Text ?? "", path.Text ?? "", ocr.Text ?? "", source.SelectedIndex > 0 ? sources[source.SelectedIndex - 1].Id : null,
+                from.SelectedDate is { } f ? DateOnly.FromDateTime(f.Date) : null, through.SelectedDate is { } t ? DateOnly.FromDateTime(t.Date) : null, camera.Text ?? "",
+                people.SelectedItems!.OfType<NamedPerson>().Select(p => p.Id).ToArray(), place.SelectedIndex > 0 ? places[place.SelectedIndex - 1].Id : null,
+                eventSelect.SelectedIndex > 0 ? events[eventSelect.SelectedIndex - 1].Id : null, box, duplicates.IsChecked == true,
+                availability.SelectedIndex > 0 ? (FileAvailability)(availability.SelectedIndex - 1) : null,
+                metadata.SelectedIndex > 0 ? (MetadataStatus)(metadata.SelectedIndex - 1) : null, (PhotoSort)sort.SelectedIndex, Size: pageSize);
+        }
+        async Task Load(int direction)
+        {
+            request?.Cancel(); request?.Dispose(); request = new(); var token = request.Token; var current = ++sequence;
+            search.IsEnabled = previous.IsEnabled = next.IsEnabled = false; cancel.IsEnabled = true; cards.ItemsSource = null;
+            foreach (var bitmap in bitmaps) bitmap.Dispose(); bitmaps.Clear(); summary.Text = "Searching cached catalogue…";
+            try
+            {
+                if (direction == 0 || last is null)
+                {
+                    last = ReadQuery(); similarity = null;
+                    if (!string.IsNullOrWhiteSpace(semantic.Text) && provider is not null)
+                    {
+                        var query = semantic.Text.Trim(); var vector = await Task.Run(() => provider.TextAsync(query, token), token); similarity = new(provider.Space, vector);
+                    }
+                }
+                else last = last with { Offset = Math.Max(0, last.Offset + direction * pageSize) };
+                var querySnapshot = last; var semanticSnapshot = similarity;
+                if (semanticSnapshot is not null) querySnapshot = querySnapshot with { Size = Math.Min(pageSize, 100 - querySnapshot.Offset) };
+                var page = await Task.Run(() => store.SearchPhotos(querySnapshot, semanticSnapshot, token), token);
+                if (token.IsCancellationRequested || current != sequence) return;
+                var visible = new System.Collections.ObjectModel.ObservableCollection<Card>(); cards.ItemsSource = visible;
+                foreach (var hit in page.Items)
+                {
+                    token.ThrowIfCancellationRequested(); Bitmap? bitmap = null;
+                    if (hit.Availability == FileAvailability.Present)
+                    {
+                        try { var bytes = await thumbs.Read(new(hit.Row, hit.Id, hit.SourceId, hit.Name, hit.Path, ""), token); if (token.IsCancellationRequested || current != sequence) return; using var stream = new MemoryStream(bytes); bitmap = new Bitmap(stream); bitmaps.Add(bitmap); }
+                        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InventoryPolicyException) { }
+                    }
+                    visible.Add(new(hit, bitmap));
+                }
+                summary.Text = page.Items.Count == 0 ? "No photographs match these filters." : $"Showing {querySnapshot.Offset + 1}–{querySnapshot.Offset + page.Items.Count}" + (semanticSnapshot is not null ? " · best 100 compatible semantic matches" : "");
+                previous.IsEnabled = querySnapshot.Offset > 0; next.IsEnabled = page.More;
+            }
+            catch (OperationCanceledException) { if (current == sequence) summary.Text = "Search cancelled."; }
+            catch (Exception e) when (e is ArgumentException or FormatException or InventoryPolicyException or IOException or Microsoft.Data.Sqlite.SqliteException) { if (current == sequence) summary.Text = "Search unavailable. Check the filter values and try again."; }
+            finally { if (current == sequence) { search.IsEnabled = true; cancel.IsEnabled = false; } }
+        }
+        search.Click += async (_, _) => await Load(0); previous.Click += async (_, _) => await Load(-1); next.Click += async (_, _) => await Load(1); cancel.Click += (_, _) => request?.Cancel();
+        cards.SelectionChanged += (_, _) => inspect.IsEnabled = identity.IsEnabled = eventButton.IsEnabled = cards.SelectedItem is Card;
+        inspect.Click += async (_, _) => { if (cards.SelectedItem is not Card card) return; var h = card.Photo; await new MetadataInspector(new(h.Id, h.Name, h.Path, h.Source, "", "", "", h.Availability.ToString(), h.Metadata, ""), store.ReadMetadata(h.Id), store.ReadDescription(h.Id), store.ReadOcr(h.Id), store.ReadGeography(h.Id), catalogue: store).ShowDialog(this); };
+        identity.Click += async (_, _) => { if (cards.SelectedItem is Card card) await new NamedPeopleWindow(store, card.Photo.Id).ShowDialog(this); };
+        eventButton.Click += async (_, _) => { if (cards.SelectedItem is Card card) await new EventsWindow(store, card.Photo).ShowDialog(this); };
+        var extras = new Expander { Header = "People, date, location and other filters", Content = new StackPanel { Spacing = 6, Children = { path, ocr, camera, new TextBlock { Text = "Capture date from / through" }, new WrapPanel { Children = { from, through } }, new TextBlock { Text = "Confirmed people (select multiple to find photos together)" }, people, place, eventSelect, bounds, availability, metadata, duplicates } } };
+        if (person.HasValue || eventId.HasValue) extras.IsExpanded = true;
+        var filters = new ScrollViewer { Content = new StackPanel { Spacing = 8, Children = { text, source, semantic, sort, extras, new WrapPanel { Children = { search, cancel } }, summary } } };
+        var gallery = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), Children = { cards, new WrapPanel { Children = { previous, next, inspect, identity, eventButton } } } }; Grid.SetRow(gallery.Children[1], 1);
+        var root = new Grid { Margin = new Thickness(16), ColumnDefinitions = new ColumnDefinitions("320,*"), ColumnSpacing = 16, Children = { filters, gallery } }; Grid.SetColumn(gallery, 1); Content = root;
+        Opened += async (_, _) => await Load(0);
+        Closed += (_, _) => { sequence++; request?.Cancel(); foreach (var bitmap in bitmaps) bitmap.Dispose(); thumbs.Clear(); };
+    }
+}

@@ -1,0 +1,16 @@
+using PhotoArchive.Application.Geography;
+using PhotoArchive.Application.Inventory;
+using PhotoArchive.Application.Metadata;
+using PhotoArchive.Application.Semantics;
+
+namespace PhotoArchive.Application.Discovery;
+
+public enum PhotoSort { Catalogue, Name, CaptureDateDescending }
+public sealed record PhotoQuery(string Text = "", string Path = "", string Ocr = "", Guid? Source = null,
+    DateOnly? From = null, DateOnly? Through = null, string Camera = "", Guid[]? People = null, Guid? Place = null,
+    Guid? Event = null, GeographicBox? Bounds = null, bool ExactDuplicates = false, FileAvailability? Availability = null,
+    MetadataStatus? Metadata = null, PhotoSort Sort = PhotoSort.Catalogue, int Offset = 0, int Size = 50);
+public sealed record PhotoHit(long Row, Guid Id, Guid SourceId, string Source, string Name, string Path, long Revision,
+    FileAvailability Availability, string? CaptureDate, MetadataStatus Metadata, double? Score = null);
+public sealed record PhotoPage(IReadOnlyList<PhotoHit> Items, bool More);
+public sealed record SemanticQuery(EmbeddingSpace Space, float[] Vector, Guid? Exclude = null);

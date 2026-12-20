@@ -14,7 +14,7 @@ public sealed class ScanWorker(
     PhotoArchive.Application.Geography.IGeographicEnrichmentWorker? geography = null,
     PhotoArchive.Application.Places.ISavedPlaceWorker? places = null,
     PhotoArchive.Application.Geography.ITemporalLocationWorker? temporal = null,
-    PhotoArchive.Application.Faces.IFaceWorker? faces = null, PhotoArchive.Application.Faces.IFacialWorker? facial = null, PhotoArchive.Application.Faces.IPeopleWorker? people = null)
+    PhotoArchive.Application.Faces.IFaceWorker? faces = null, PhotoArchive.Application.Faces.IFacialWorker? facial = null, PhotoArchive.Application.Faces.IPeopleWorker? people = null, PhotoArchive.Application.Discovery.IEventWorker? events = null)
 {
     public const int BatchSize = 128;
     public static readonly TimeSpan LeaseDuration = TimeSpan.FromSeconds(30);
@@ -111,6 +111,11 @@ public sealed class ScanWorker(
                 else if (lease.Kind == JobKind.Description)
                 {
                     var processor = description ?? throw new ArchiveReadException("DescriptionWorkerUnavailable");
+                    await processor.ProcessAsync(lease, stopped.Token).ConfigureAwait(false);
+                }
+                else if (lease.Kind == JobKind.EventDiscovery)
+                {
+                    var processor = events ?? throw new ArchiveReadException("EventWorkerUnavailable");
                     await processor.ProcessAsync(lease, stopped.Token).ConfigureAwait(false);
                 }
                 else if (lease.Kind == JobKind.RecurringPeople)

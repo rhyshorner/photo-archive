@@ -31,13 +31,14 @@ internal sealed partial class MetadataInspector
         FindSimilarFaces.Click+=async(_,_)=>{
             if(selected is not{} face)return;var request=++sequence;FindSimilarFaces.IsEnabled=false;SimilarFaces.ItemsSource=null;InspectSimilarFace.IsEnabled=false;foreach(var p in previews)p.Dispose();previews.Clear();FacialSummary.Text="Finding similar-face candidates locally...";
             try{var matches=await Task.Run(()=>new FacialSimilarity(store).FindAsync(face,10,cancellation:token),token);var views=new List<FaceCandidateView>();
-                foreach(var match in matches){token.ThrowIfCancellationRequested();Bitmap? preview=null;try{var bytes=await Task.Run(()=>CandidatePreview(store,match,token),token);if(request!=sequence)return;using var stream=new MemoryStream(bytes);preview=new(stream);previews.Add(preview);}catch(Exception e)when(e is IOException or UnauthorizedAccessException or InventoryPolicyException){}
+                foreach(var match in matches.Where(m => !store.SimilarityRejected(face,m.Face))){token.ThrowIfCancellationRequested();Bitmap? preview=null;try{var bytes=await Task.Run(()=>CandidatePreview(store,match,token),token);if(request!=sequence)return;using var stream=new MemoryStream(bytes);preview=new(stream);previews.Add(preview);}catch(Exception e)when(e is IOException or UnauthorizedAccessException or InventoryPolicyException){}
                     views.Add(new(match,preview));}
                 if(request!=sequence)return;SimilarFaces.ItemsSource=views;FacialSummary.Text=$"{views.Count} similar-face candidates. Ranked evidence only; identity is unconfirmed.";
             }catch(OperationCanceledException){}catch(Exception e)when(e is ArgumentException or InventoryPolicyException or Microsoft.Data.Sqlite.SqliteException){FacialSummary.Text="Similarity unavailable: "+e.GetType().Name+". Refresh current compatible embeddings.";}
             finally{if(request==sequence&&!cancel.IsCancellationRequested)FindSimilarFaces.IsEnabled=true;}
         };
-        SimilarFaces.SelectionChanged+=(_,_)=>InspectSimilarFace.IsEnabled=SimilarFaces.SelectedItem is FaceCandidateView;
+        SimilarFaces.SelectionChanged+=(_,_)=>RejectSimilarFace.IsEnabled=InspectSimilarFace.IsEnabled=SimilarFaces.SelectedItem is FaceCandidateView;
+        RejectSimilarFace.Click+=async(_,_)=>{if(selected is not {} first || SimilarFaces.SelectedItem is not FaceCandidateView view)return;await Task.Run(()=>store.RejectSimilarity(first,view.Candidate.Face),token);SimilarFaces.ItemsSource=(SimilarFaces.ItemsSource as IEnumerable<FaceCandidateView>)?.Where(v=>v.Candidate.Face!=view.Candidate.Face).ToArray();};
         InspectSimilarFace.Click+=async(_,_)=>{if(SimilarFaces.SelectedItem is not FaceCandidateView view)return;var match=view.Candidate;var metadata=store.ReadMetadata(match.Occurrence);var candidate=new InventoryRow(match.Occurrence,match.Name,match.Folder,match.Source,"","","","",metadata?.Status??MetadataStatus.Pending,"Similar-face candidate; identity unconfirmed");await new MetadataInspector(candidate,metadata,store.ReadDescription(match.Occurrence),store.ReadOcr(match.Occurrence),store.ReadGeography(match.Occurrence),catalogue:store).ShowDialog(this);};
         Closed+=(_,_)=>{sequence++;cancel.Cancel();foreach(var p in previews)p.Dispose();cancel.Dispose();};
     }

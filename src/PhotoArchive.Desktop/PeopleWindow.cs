@@ -40,6 +40,7 @@ internal sealed class PeopleWindow : Window
         members.ItemTemplate = new FuncDataTemplate<MemberCard>((card, _) => new StackPanel { Width = 180, Margin = new Thickness(5), Spacing = 4, Children = {
             new Image { Source = card?.Preview, Height = 100, Stretch = Stretch.Uniform },
             new TextBlock { Text = card is null ? "" : $"{card.Member.Name}\n{card.Member.Evidence.Strength} · face {card.Member.Evidence.Face}", TextWrapping = TextWrapping.Wrap } } });
+        var review = new Button { Content = "Review / name selected candidate group or face" };
         var evidence = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var inspect = new Button { Content = "Inspect people photograph", IsEnabled = false };
         var nextGroups = new Button { Content = "Next candidate groups" }; var priorGroups = new Button { Content = "Previous candidate groups" };
@@ -145,6 +146,14 @@ internal sealed class PeopleWindow : Window
             var row = new InventoryRow(id, member.Name, member.Path, member.Source, "", "", "", "", metadata?.Status ?? Application.Metadata.MetadataStatus.Pending, "Candidate person; unconfirmed");
             await new MetadataInspector(row, metadata, store.ReadDescription(id), store.ReadOcr(id), store.ReadGeography(id), catalogue: store).ShowDialog(this);
         });
+        review.Click += async (_, _) => await Safe(async () =>
+        {
+            if (mode.SelectedIndex == 0 && runs.SelectedItem is PeopleRun run && groups.SelectedItem is GroupCard card)
+                await new NamedPeopleWindow(store, run: run.Id, group: card.Group.Id).ShowDialog(this);
+            else if (members.SelectedItem is MemberCard member)
+                await new NamedPeopleWindow(store, member.Member.Evidence.Photograph, member.Member.Evidence.Face).ShowDialog(this);
+            await LoadMembers();
+        });
         discover.Click += async (_, _) => await Safe(async () =>
         {
             if (source.SelectedIndex < 0) { status.Text = "Choose the discovery scope explicitly."; return; }
@@ -164,7 +173,7 @@ internal sealed class PeopleWindow : Window
             source, folder, recursive, rebuild, controls, status, processing, runs, provenance,
             new Grid { ColumnDefinitions = new ColumnDefinitions("*,160"), Children = { groups, representative } },
             new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { priorGroups, nextGroups } },
-            mode, photographs, members, new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { priorMembers, nextMembers, inspect } }, evidence } } };
+            mode, photographs, members, review, new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { priorMembers, nextMembers, inspect } }, evidence } } };
         Grid.SetColumn(representative, 1);
         var timer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         timer.Tick += async (_, _) => await Safe(async () =>

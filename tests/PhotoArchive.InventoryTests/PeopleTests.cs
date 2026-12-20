@@ -127,7 +127,7 @@ public sealed class PeopleTests
     public void Schema_seventeen_migrates_additively_and_keeps_existing_catalogue()
     {
         using var f = new Fixture(); using (var c = f.Connect()) using (var q = c.CreateCommand())
-        { q.CommandText = "DROP TABLE people_members;DROP TABLE people_groups;DROP TABLE people_runs;DROP TABLE people_jobs;PRAGMA user_version=17"; q.ExecuteNonQuery(); }
+        { q.CommandText = "DROP TRIGGER description_text_insert;DROP TRIGGER observation_text_insert;DROP TRIGGER observation_text_update;DROP TABLE description_text;DROP TABLE observation_text;DROP INDEX metadata_capture;DROP TABLE event_jobs;DROP TABLE event_review_history;DROP TABLE event_members;DROP TABLE archive_events;DROP TABLE identity_descriptions;DROP TABLE identity_pair_rejections;DROP TABLE identity_group_rejections;DROP TABLE identity_current;DROP TABLE identity_reviews;DROP TABLE named_people;DROP TABLE people_members;DROP TABLE people_groups;DROP TABLE people_runs;DROP TABLE people_jobs;PRAGMA user_version=17"; q.ExecuteNonQuery(); }
         using var reopened = new SqliteCatalogue(f.Catalogue, f.Clock); Assert.Empty(reopened.PeopleRuns());
         using var connection = f.Connect(); using var command = connection.CreateCommand(); command.CommandText = "PRAGMA foreign_key_check"; using var reader = command.ExecuteReader(); Assert.False(reader.Read());
     }

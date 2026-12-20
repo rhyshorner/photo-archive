@@ -4,7 +4,7 @@ namespace PhotoArchive.Infrastructure.Inventory;
 
 public sealed partial class SqliteCatalogue
 {
-    private const int SchemaVersion = 18;
+    private const int SchemaVersion = 20;
 
     private static void Migrate(SqliteConnection connection)
     {
@@ -337,6 +337,16 @@ public sealed partial class SqliteCatalogue
                 PRAGMA user_version=18;
                 """);
             people.ExecuteNonQuery();
+        }
+        if (current < 19)
+        {
+            using var identities = Command(transaction, IdentityTables + "PRAGMA user_version=19;");
+            identities.ExecuteNonQuery();
+        }
+        if (current < 20)
+        {
+            using var discovery = Command(transaction, EventTables + SearchTables + "PRAGMA user_version=20;");
+            discovery.ExecuteNonQuery();
         }
         transaction.Commit();
     }

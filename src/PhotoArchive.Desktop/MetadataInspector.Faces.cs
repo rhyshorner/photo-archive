@@ -18,7 +18,25 @@ internal sealed partial class MetadataInspector
     {
         FaceSummary.Text="Face evidence is private catalogue data; local-only storage is not encrypted storage. Detection does not identify anyone.";
         if(store is null){FaceSummary.Text+=" Open this photograph from Inventory to inspect face evidence.";return;}
+        ReviewIdentity.Click += async (_, _) =>
+        {
+            long? id = FaceChoices.SelectedItem is DetectedFace face ? store.FacialReference(row.Id, face.Id) : null;
+            await new NamedPeopleWindow(store, row.Id, id).ShowDialog(this);
+        };
         var cancel=new CancellationTokenSource();Bitmap? photograph=null;Bitmap? crop=null;byte[]? pixels=null;FaceRecord? record=null;var loaded=false;var hasTemporalReview=TemporalReview.IsVisible;
+        Opened += async (_, _) =>
+        {
+            try
+            {
+                var evidence = await Task.Run(() => (store.ConfirmedPeople(row.Id), store.ReadIdentityDescription(row.Id)), cancel.Token);
+                if (cancel.IsCancellationRequested || DataContext is not InspectorView view) return;
+                var names = evidence.Item1.Count == 0 ? "No confirmed identities." : string.Join(", ", evidence.Item1.Select(p => p.Name));
+                var enriched = evidence.Item2 is { } derived ? $"\n\nPeople-enriched description ({(derived.Current ? "current" : "stale — review again")})\n{derived.Description.Text}" : "";
+                DataContext = view with { Sections = [..view.Sections, new("Human-confirmed people", names + enriched, true)] };
+            }
+            catch (OperationCanceledException) { }
+            catch (Microsoft.Data.Sqlite.SqliteException) { }
+        };
         Opened+=async(_,_)=>{
             try {
                 record=await Task.Run(()=>store.ReadFace(row.Id),cancel.Token);

@@ -150,8 +150,8 @@ public sealed partial class SqliteCatalogue
     {
         using var c = Open(); using var q = Command(c, """
             SELECT m.evidence,i.file_name,i.relative_path,s.name FROM people_members m JOIN occurrences i ON i.id=m.photograph JOIN sources s ON s.id=i.source_id
-            WHERE m.run_id=@run AND (@group IS NULL OR m.group_id=@group) AND (@status IS NULL OR m.strength=@status)
-              AND (@photographs=0 OR m.face_id=(SELECT MIN(other.face_id) FROM people_members other WHERE other.run_id=m.run_id AND other.photograph=m.photograph AND (@group IS NULL OR other.group_id=@group) AND (@status IS NULL OR other.strength=@status)))
+            WHERE m.run_id=@run AND NOT EXISTS(SELECT 1 FROM identity_group_rejections x WHERE x.face=m.face_id AND x.group_id=m.group_id) AND (@group IS NULL OR m.group_id=@group) AND (@status IS NULL OR m.strength=@status)
+              AND (@photographs=0 OR m.face_id=(SELECT MIN(other.face_id) FROM people_members other WHERE other.run_id=m.run_id AND NOT EXISTS(SELECT 1 FROM identity_group_rejections x WHERE x.face=other.face_id AND x.group_id=other.group_id) AND other.photograph=m.photograph AND (@group IS NULL OR other.group_id=@group) AND (@status IS NULL OR other.strength=@status)))
             ORDER BY m.face_id LIMIT 50 OFFSET @offset
             """, ("run", run), ("group", group), ("status", status is { } strength ? (int)strength : null), ("offset", Math.Max(0, offset)), ("photographs", photographs));
         using var r = q.ExecuteReader(); var list = new List<PeopleBrowseMember>(); while (r.Read()) list.Add(new(JsonSerializer.Deserialize<PeopleMember>(r.GetString(0))!, r.GetString(1), r.GetString(2), r.GetString(3))); return list;

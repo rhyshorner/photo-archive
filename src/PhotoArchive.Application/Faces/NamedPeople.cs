@@ -1,0 +1,27 @@
+using PhotoArchive.Application.Inventory;
+
+namespace PhotoArchive.Application.Faces;
+
+public sealed record NamedPerson(Guid Id, string Name, string[] Aliases, bool Archived = false,
+    long Version = 0, Guid? Representative = null)
+{
+    public override string ToString() => Archived ? Name + " (archived)" : Name;
+
+    public NamedPerson Normalised()
+    {
+        var name = Name.Trim();
+        var aliases = Aliases.Select(a => a.Trim()).Where(a => a.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        if (Id == Guid.Empty || name.Length is < 1 or > 200 || aliases.Length > 30 || aliases.Any(a => a.Length > 200) ||
+            name.Any(char.IsControl) || aliases.Any(a => a.Any(char.IsControl)))
+            throw new InventoryPolicyException("Enter a valid person name and up to 30 aliases.");
+        return this with { Name = name, Aliases = aliases };
+    }
+}
+
+// Exact detector reference, with optimistic review version. A new inference run never edits a decision.
+public sealed record IdentityFace(long Face, Guid Photograph, long Revision, string Detection, string Name,
+    string Path, string Source, Guid SourceId, Guid? Person, long DecisionVersion, bool Current, bool Rejected);
+
+public sealed record IdentityChoice(long Face, long ExpectedVersion);
+public sealed record IdentityDescription(Guid Photograph, long Revision, string? Original, string Text,
+    IReadOnlyList<NamedPerson> ConfirmedPeople, long? OriginalRun, DateTimeOffset DerivedAt);
