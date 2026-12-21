@@ -17,7 +17,7 @@ internal sealed class PeopleWindow : Window
     private sealed record MemberCard(PeopleBrowseMember Member, Bitmap? Preview);
     public PeopleWindow(SqliteCatalogue store)
     {
-        Title = "Recurring people"; Width = 1120; Height = 850;
+        Title = "Recurring people"; Width = 1120; Height = 790; MinWidth = 680; MinHeight = 480;
         var registered = store.Sources();
         var source = new ComboBox { ItemsSource = new[] { "Entire catalogue (explicit selection)" }.Concat(registered.Select(s => s.Name)).ToArray(), SelectedIndex = -1, PlaceholderText = "Choose discovery scope" };
         var folder = new TextBox { PlaceholderText = "Relative folder (empty = source root)" };
@@ -30,12 +30,12 @@ internal sealed class PeopleWindow : Window
         var provenance = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var runs = new ComboBox { PlaceholderText = "Completed discovery runs" };
         runs.ItemTemplate = new FuncDataTemplate<PeopleRun>((run, _) => new TextBlock { Text = run is null ? "" : $"Run {run.Id} · {run.CreatedAt:g} · {(run.Current ? "published" : "superseded")} · {run.Scope.Label}", TextWrapping = TextWrapping.Wrap });
-        var groups = new ListBox { Height = 240 };
-        groups.ItemTemplate = new FuncDataTemplate<GroupCard>((card, _) => new Border { Padding = new Thickness(8), Child = new TextBlock { Text = card is null ? "" : $"{card.Label}\n{card.Group.Faces} face instances · {card.Group.Photographs} distinct photographs\nReference {card.Group.Id}", TextWrapping = TextWrapping.Wrap } });
-        var representative = new Image { Height = 100, Stretch = Stretch.Uniform };
+        var groups = new ListBox();
+        groups.ItemTemplate = new FuncDataTemplate<GroupCard>((card, _) => new Border { Padding = new Thickness(8), Child = new TextBlock { Text = card is null ? "" : $"{card.Label}\n{card.Group.Faces} face instances · {card.Group.Photographs} distinct photographs" + (WorkspacePreferences.Active.Mode == ExperienceMode.Developer ? $"\nReference {card.Group.Id}" : "") , TextWrapping = TextWrapping.Wrap } });
+        var representative = new Image { Height = 100, Stretch = Stretch.Uniform, IsVisible = false };
         var mode = new ComboBox { ItemsSource = new[] { "Selected candidate group", "Unassigned faces", "Ambiguous faces" }, SelectedIndex = 0 };
         var photographs = new CheckBox { Content = "Distinct photograph gallery (clear for face instances)", IsChecked = true };
-        var members = new ListBox { Height = 270 };
+        var members = new ListBox();
         members.ItemsPanel = new FuncTemplate<Panel?>(() => new WrapPanel { Orientation = Orientation.Horizontal });
         members.ItemTemplate = new FuncDataTemplate<MemberCard>((card, _) => new StackPanel { Width = 180, Margin = new Thickness(5), Spacing = 4, Children = {
             new Image { Source = card?.Preview, Height = 100, Stretch = Stretch.Uniform },
@@ -113,7 +113,7 @@ internal sealed class PeopleWindow : Window
         });
         groups.SelectionChanged += async (_, _) => await Safe(async () =>
         {
-            representative.Source = null; representativeBitmap?.Dispose(); representativeBitmap = null; memberOffset = 0;
+            representative.Source = null; representative.IsVisible = false; representativeBitmap?.Dispose(); representativeBitmap = null; memberOffset = 0;
             await LoadMembers();
             if (runs.SelectedItem is not PeopleRun run || groups.SelectedItem is not GroupCard card) return;
             var selected = card.Group.Id; var ct = load?.Token ?? token;
@@ -122,7 +122,7 @@ internal sealed class PeopleWindow : Window
             {
                 var bytes = await Task.Run(() => MetadataInspector.CandidatePreview(store, new(member.Evidence.Face, member.Evidence.Photograph, member.Name, member.Path, member.Source, 0), ct), ct);
                 if (closed || ct.IsCancellationRequested || (groups.SelectedItem as GroupCard)?.Group.Id != selected) return;
-                using var stream = new MemoryStream(bytes); representativeBitmap = new Bitmap(stream); representative.Source = representativeBitmap;
+                using var stream = new MemoryStream(bytes); representativeBitmap = new Bitmap(stream); representative.Source = representativeBitmap; representative.IsVisible = true;
                 Avalonia.Automation.AutomationProperties.SetHelpText(representative, "Temporary representative preview loaded");
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InventoryPolicyException) { }
@@ -162,19 +162,32 @@ internal sealed class PeopleWindow : Window
             status.Text = $"Discovery queued for {scope.Label}. Large scopes can take minutes; progress and controls remain available in Jobs. Refresh people after completion.";
         });
         source.SelectionChanged += (_, _) => { folder.IsEnabled = recursive.IsEnabled = source.SelectedIndex > 0; };
-        var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { discover, refresh } };
+        var controls = new WrapPanel { Children = { discover, refresh } };
         foreach (var action in new[] { JobAction.Pause, JobAction.Resume, JobAction.Cancel })
         {
             var button = new Button { Content = action + " people discovery" };
             button.Click += async (_, _) => await Safe(async () => { if (job is { } id) await Task.Run(() => store.Control(id, action), token); }); controls.Children.Add(button);
         }
-        Content = new ScrollViewer { Content = new StackPanel { Margin = new Thickness(18), Spacing = 10, Children = {
-            new TextBlock { Text = "Recurring people — unnamed candidate groups for human review", FontSize = 22 },
-            source, folder, recursive, rebuild, controls, status, processing, runs, provenance,
-            new Grid { ColumnDefinitions = new ColumnDefinitions("*,160"), Children = { groups, representative } },
-            new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { priorGroups, nextGroups } },
-            mode, photographs, members, review, new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { priorMembers, nextMembers, inspect } }, evidence } } };
-        Grid.SetColumn(representative, 1);
+        foreach (var button in controls.Children.OfType<Button>().Concat(new[] { priorGroups, nextGroups, priorMembers, nextMembers, inspect, review }))
+            button.Margin = new Thickness(0, 0, 6, 5);
+        var discoverPanel = new Expander { Header = "Discover candidate groups", IsExpanded = false, Content = new StackPanel { Spacing = 6,
+            Children = { source, folder, new WrapPanel { Children = { recursive, rebuild } }, controls, processing } } };
+        var runPanel = new StackPanel { Spacing = 5, Children = { runs, discoverPanel } };
+        var left = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 6, Children = {
+            new TextBlock { Text = "Candidate people", FontWeight = FontWeight.SemiBold }, groups,
+            new StackPanel { Children = { representative, new WrapPanel { Children = { priorGroups, nextGroups } } } } } };
+        Grid.SetRow(groups, 1); Grid.SetRow(left.Children[2], 2);
+        var right = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 6, Children = {
+            new StackPanel { Spacing = 4, Children = { mode, photographs } }, members,
+            new StackPanel { Spacing = 4, Children = { review, new WrapPanel { Children = { priorMembers, nextMembers, inspect } },
+                new Expander { Header = "Candidate evidence", Content = new ScrollViewer { MaxHeight = 130, Content = evidence }, IsExpanded = false } } } } };
+        Grid.SetRow(members, 1); Grid.SetRow(right.Children[2], 2);
+        var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("2*,3*"), ColumnSpacing = 14, Children = { left, right } };
+        Grid.SetColumn(right, 1);
+        var footer = new StackPanel { Spacing = 4, Children = { status, new Expander { Header = "Discovery provenance", IsExpanded = false, Content = provenance } } };
+        var root = new Grid { Margin = new Thickness(16), RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto"), RowSpacing = 8, Children = {
+            new TextBlock { Text = "Recurring people", FontSize = 22 }, runPanel, layout, footer } };
+        Grid.SetRow(runPanel, 1); Grid.SetRow(layout, 2); Grid.SetRow(footer, 3); Content = root;
         var timer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         timer.Tick += async (_, _) => await Safe(async () =>
         {

@@ -15,18 +15,18 @@ internal sealed class EventsWindow : Window
 {
     public EventsWindow(SqliteCatalogue store, PhotoHit? photograph = null, IReadOnlyList<PhotoHit>? selection = null)
     {
-        Title = "Events"; Width = 1080; Height = 780;
+        Title = "Events"; Width = 1080; Height = 780; MinWidth = 680; MinHeight = 480;
         var sources = store.Sources(); var source = new ComboBox { ItemsSource = sources.Select(s => s.Name).ToArray(), PlaceholderText = "Choose discovery source" };
         var folder = new TextBox { PlaceholderText = "Relative folder (empty = root)" }; var recursive = new CheckBox { Content = "Include subfolders" };
         long? discoveryJob = null;
         var pause = new Button { Content = "Pause discovery" }; var resume = new Button { Content = "Resume discovery" };
         var discover = new Button { Content = "Suggest events from cached evidence" }; var cancel = new Button { Content = "Cancel discovery", IsEnabled = false };
         var search = new TextBox { PlaceholderText = "Find events by name or type" }; var archived = new CheckBox { Content = "Include archived events" };
-        var events = new ListBox { Height = 220 }; var title = new TextBox { PlaceholderText = "Event name" }; var type = new TextBox { PlaceholderText = "Event type, e.g. holiday" };
+        var events = new ListBox { Height = 160 }; var title = new TextBox { PlaceholderText = "Event name" }; var type = new TextBox { PlaceholderText = "Event type, e.g. holiday" };
         var parent = new ComboBox { PlaceholderText = "Optional parent event" }; var clearParent = new CheckBox { Content = "Clear parent when saving" };
         var confirmed = new CheckBox { Content = "Confirm this event's name and type" }; var create = new Button { Content = "Create event" }; var save = new Button { Content = "Save event" }; var archive = new Button { Content = "Archive / restore event" };
         var mergeTarget = new ComboBox { PlaceholderText = "Destination event" }; var approveMerge = new CheckBox { Content = "Confirm event merge" }; var merge = new Button { Content = "Merge into destination" }; var split = new Button { Content = "Split selected photographs into destination" };
-        var photos = new ListBox { Height = 260, SelectionMode = SelectionMode.Multiple };
+        var photos = new ListBox { Height = 210, SelectionMode = SelectionMode.Multiple };
         photos.ItemTemplate = new FuncDataTemplate<EventPhoto>((p, _) => new TextBlock { Text = p is null ? "" : $"{p.Photo.Name} · {p.Decision}\n{p.Photo.CaptureDate ?? "Unknown date"} · {(p.Current ? p.Evidence : "Stale evidence; review again")}{(p.CompetingProposals > 0 ? $" ? {p.CompetingProposals} competing proposals" : "")}", TextWrapping = TextWrapping.Wrap });
         var preview = new Image { Height = 140, Stretch = Stretch.Uniform, IsVisible = false }; var previous = new Button { Content = "Previous photographs" }; var next = new Button { Content = "Next photographs" };
         var accept = new Button { Content = "Confirm selected memberships" }; var reject = new Button { Content = "Reject selected memberships" }; var add = new Button { Content = selection is { Count: > 1 } ? $"Add {selection.Count} selected photographs" : "Add selected explorer photograph", IsVisible = photograph is not null };
@@ -109,7 +109,12 @@ internal sealed class EventsWindow : Window
         resume.Click += (_,_) => { if(discoveryJob is { } id)store.Control(id,JobAction.Resume); };
         var timer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         timer.Tick += async (_,_) => { if(discoveryJob is not { } id || token.IsCancellationRequested)return; await Safe(async()=>{var job=await Task.Run(()=>store.Job(id),token);status.Text=ProcessingFeedback.Stage(job);if(job.State>=JobState.Completed){discoveryJob=null;cancel.IsEnabled=false;await Refresh();}}); };
-        var left = new StackPanel { Spacing = 7, Children = { source, folder, recursive, new WrapPanel { Children = { discover, pause, resume, cancel } }, search, archived, new WrapPanel { Children = { find, first, more } }, events, new TextBlock { Text = "Event name" }, title, new TextBlock { Text = "Event type" }, type, new TextBlock { Text = "Parent event" }, parent, clearParent, confirmed, new WrapPanel { Children = { create, save, archive } }, mergeTarget, approveMerge, merge, split } };
+        foreach (var button in new[] { discover, pause, resume, cancel, find, first, more, create, save, archive, previous, next, accept, reject, add, inspect, browse, enrich })
+            button.Margin = new Thickness(0, 0, 5, 5);
+        var discoveryPanel = new Expander { Header = "Discover event suggestions", IsExpanded = false, Content = new StackPanel { Spacing = 5,
+            Children = { source, folder, recursive, new WrapPanel { Children = { discover, pause, resume, cancel } } } } };
+        var mergePanel = new Expander { Header = "Merge or split events", IsExpanded = false, Content = new StackPanel { Spacing = 5, Children = { mergeTarget, approveMerge, merge, split } } };
+        var left = new StackPanel { Spacing = 7, Children = { discoveryPanel, search, archived, new WrapPanel { Children = { find, first, more } }, events, new TextBlock { Text = "Event name" }, title, new TextBlock { Text = "Event type" }, type, new TextBlock { Text = "Parent event" }, parent, clearParent, confirmed, new WrapPanel { Children = { create, save, archive } }, mergePanel } };
         var right = new StackPanel { Spacing = 7, Children = { new TextBlock { Text = "Event photographs", FontWeight = FontWeight.SemiBold }, photos, new WrapPanel { Children = { previous, next } }, preview, new WrapPanel { Children = { accept, reject, add, inspect, browse, enrich } }, status } };
         left.Margin = new Thickness(0, 0, 12, 0); right.Margin = new Thickness(0, 0, 12, 0);
         var root = new Grid { Margin = new Thickness(15), ColumnDefinitions = new ColumnDefinitions("2*,3*"), ColumnSpacing = 15, Children = { new ScrollViewer { HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled, Content = left }, new ScrollViewer { HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled, Content = right } } }; Grid.SetColumn(root.Children[1], 1); Content = root;

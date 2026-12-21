@@ -16,8 +16,16 @@ internal sealed class ArchiveManagementWindow : Window
 {
     private sealed record SavedPlan(ArchiveOperationRecord Record)
     {
-        public override string ToString() => $"{Record.Plan.Kind} · {Record.State} · {Record.Plan.Files[0].Source.Path} · {Record.Plan.CreatedAt:g}";
+        public override string ToString() => $"{OperationLabel(Record.Plan.Kind)} · {Record.State} · {Record.Plan.Files[0].Source.Path} · {Record.Plan.CreatedAt:g}";
     }
+
+    private static string OperationLabel(ArchiveOperationKind kind) => kind switch
+    {
+        ArchiveOperationKind.Sidecar => "XMP companion",
+        ArchiveOperationKind.EmbeddedJpegCopy => "JPEG with embedded XMP",
+        ArchiveOperationKind.Copy => "Organised copy",
+        _ => kind.ToString()
+    };
 
     private sealed record ObservedValue(string Field, string Value, string Source)
     {
@@ -94,7 +102,7 @@ internal sealed class ArchiveManagementWindow : Window
             var r = store.ReadOperation(entry.Record.Plan.Id); var plan = r.Plan;
             var stepRows = store.OperationSteps(plan.Id);
             var packet = plan.EmbeddedJpeg?.Packet ?? plan.SidecarXml;
-            var summary = $"{plan.Kind} · {r.State}\n{r.Issue}\nOriginal retained at {plan.Original.Path}\n";
+            var summary = $"{OperationLabel(plan.Kind)} · {r.State}\n{r.Issue}\nOriginal retained at {plan.Original.Path}\n";
             summary += string.Join("\n", stepRows.Select(step =>
             {
                 var root = step.Role == "backup" ? plan.Backup.Path : plan.Destination.Path;
@@ -263,7 +271,8 @@ internal sealed class ArchiveManagementWindow : Window
             Labelled("Current observed values", observed), alternatives, useAlternative, Labelled("Title", title), Labelled("Description", description),
             Labelled("Keywords", keywords), Labelled("Rights statement", rights), Labelled("Headline", headline), Labelled("Creators", creators), Labelled("Credit", credit),
             overwriteReview, save, reject, bulkRights) };
-        var publishFieldPanel = new WrapPanel(); publishFieldPanel.Children.AddRange(fieldChoices.Select(c => c.Check));
+        var publishFieldPanel = new WrapPanel();
+        foreach (var (_, check) in fieldChoices) { check.Margin = new Thickness(0, 0, 12, 4); publishFieldPanel.Children.Add(check); }
         var replacementPanel = new StackPanel { Spacing = 4 }; replacementPanel.Children.AddRange(replacements.Select(c => c.Check));
         var publishTab = new TabItem { Header = "Publish", Content = Section(
             new TextBlock { Text = "Select which confirmed fields to publish. Blank fields are omitted.", TextWrapping = TextWrapping.Wrap },

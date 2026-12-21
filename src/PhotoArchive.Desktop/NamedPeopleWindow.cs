@@ -29,7 +29,7 @@ internal sealed class NamedPeopleWindow : Window
         var archive = new Button { Content = "Archive / restore" };
         var merge = new Button { Content = "Merge into selected destination" }; var destination = new ComboBox { PlaceholderText = "Merge destination" };
         var confirmMerge = new CheckBox { Content = "Confirm merging all reviewed associations" };
-        var members = new ListBox { Height = 260, SelectionMode = SelectionMode.Multiple };
+        var members = new ListBox { Height = 185, SelectionMode = SelectionMode.Multiple };
         members.ItemTemplate = new FuncDataTemplate<IdentityFace>((item, _) => new TextBlock { Text = item is null ? "" : $"{item.Name} · face {item.Face}\n{(item.Person is null ? item.Rejected ? "Rejected" : "Unassigned" : "Human confirmed")} · {(item.Current ? "current detection" : "historical detection")}", TextWrapping = TextWrapping.Wrap });
         Avalonia.Automation.AutomationProperties.SetName(members, "Faces to review");
         Avalonia.Automation.AutomationProperties.SetName(destination, "Merge destination");
@@ -166,8 +166,10 @@ internal sealed class NamedPeopleWindow : Window
         });
         var left = new StackPanel { Spacing = 8, Children = { search, archived, new WrapPanel { Children = { find, firstPeople, morePeople } }, people, new TextBlock { Text = "Person name" }, name, new TextBlock { Text = "Aliases" }, aliases, new WrapPanel { Children = { newPerson, save, archive } }, destination, confirmMerge, merge } };
         var right = new StackPanel { Spacing = 8, Children = { browse, gallery, members, new WrapPanel { Children = { back, next } }, selectionDecision, photoPreview, correction, new WrapPanel { Children = { assign, remove, reject, confirmGroup, rejectGroup, rep, enrich, inspect } } } };
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("2*,3*"), ColumnSpacing = 16, Children = { left, right } }; Grid.SetColumn(right, 1);
-        Content = new ScrollViewer { Content = new StackPanel { Margin = new Thickness(16), Spacing = 10, Children = { new TextBlock { Text = "Named people and identity review", FontSize = 22 }, grid, status } } };
+        foreach (var button in new[] { find, firstPeople, morePeople, newPerson, save, archive, merge, back, next, assign, remove, reject, confirmGroup, rejectGroup, rep, enrich, inspect }) button.Margin = new Thickness(0, 0, 5, 5);
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("2*,3*"), ColumnSpacing = 16, Children = { new ScrollViewer { HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled, Content = left }, new ScrollViewer { HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled, Content = right } } }; Grid.SetColumn(grid.Children[1], 1);
+        var root = new Grid { Margin = new Thickness(16), RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 8, Children = { new TextBlock { Text = "Named people and identity review", FontSize = 22 }, grid, status } };
+        Grid.SetRow(grid, 1); Grid.SetRow(status, 2); Content = root;
         Opened += async (_, _) => await Guard(async () => { await LoadPeople(); await LoadMembers(); });
         Closed += (_, _) => { lifetime.Cancel(); bitmap?.Dispose(); thumbs.Clear(); };
     }
