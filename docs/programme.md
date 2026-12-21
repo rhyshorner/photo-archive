@@ -1,6 +1,10 @@
-# Autonomous completion checkpoint
+# PhotoArchive programme checkpoint
 
 ## Engineering release candidate 1 — 21 December 2026
+
+The owner accepts Engineering RC 1 at repository checkpoint `670e404b1ae4d7c78b6fe35f011ebb5a61794af7` as the stable baseline for controlled private owner evaluation, subject to its documented limitations. The programme has transitioned from autonomous feature development to owner acceptance, defect correction and release qualification. Future implementation follows observed defects, owner feedback and outstanding acceptance requirements. Additional feature development, speculative refactoring and unnecessary qualification are outside the current work scope.
+
+The owner explicitly approves the three initial-release scope deferrals below. Their future roadmap requirements, existing safety guarantees, restrictions and verified alternatives remain in force. Final owner programme acceptance and commercial and public release approval remain outstanding.
 
 The first private engineering RC is [described in the consolidated owner acceptance guide](release.md). The package is `.artifacts/release/PhotoArchive-win-x64-engineering-rc-1`, from clean implementation commit `d3192f887e5e30b3f5f30c244a0cb42d75383172`. All 169 files (194,019,171 bytes) passed manifest-verified staged installation and VerifyOnly at `.artifacts/irc1/PhotoArchive-engineering-rc-1`. It is unsigned and requires a trusted installed .NET 10 x64 runtime.
 
@@ -17,16 +21,18 @@ The first private engineering RC is [described in the consolidated owner accepta
 
 | Requirement | Remaining condition |
 | --- | --- |
-| Atomic whole-file original replacement | A race-safe conditional replacement of the expected file object, including verified byte/security/stream retention and durable interruption/restoration. Proposed deferral pending owner approval. |
-| Original embedded XMP growth and broader JPEG marker profiles | Qualified whole-file path replacement or another safe preservation method, and format-specific offset/metadata checks. Current copies may grow in the bounded marker profile. Proposed deferral pending owner approval. |
-| Cross-volume and unequal-binding original relocation | Two isolated fixed NTFS volumes, destination durability and identity rebind/retention policy, journalled remove-after-copy and physical interruption qualification. Continue with verified organised copies. Proposed deferral pending owner approval. |
+| Atomic whole-file original replacement | A race-safe conditional replacement of the expected file object, including verified byte/security/stream retention and durable interruption/restoration. Owner-approved deferral beyond initial release scope. |
+| Original JPEG embedded metadata updates requiring packet expansion | Qualified whole-file path replacement or another safe preservation method, and format-specific offset/metadata checks. Current separate copies may grow in the bounded marker profile. Owner-approved deferral beyond initial release scope. Broader JPEG marker profiles retain their existing qualification requirements. |
+| Cross-volume and unequal-binding original relocation | Two isolated fixed NTFS volumes, destination durability and identity rebind/retention policy, journalled remove-after-copy and physical interruption qualification. Continue with verified organised copies. Owner-approved deferral beyond initial release scope. |
 | Physical interruption and constrained capacity | Actual spare device and administrator-controlled disposable fixed-volume testing, including interrupted original move/timestamp handling, independent backup capacity and recovery. Simulated failure evidence is retained. |
-| Human acceptance | Independent participant, folder-picker and accessibility journeys, scaling/contrast/keyboard and assistive technology per the owner guide. The final new-folder picker automation could not locate the Windows dialog edit control; prior installed setup/processing and final reduced setup evidence are retained. |
+| Human acceptance | Independent usability participants, manual folder-picker verification and accessibility journeys, scaling/contrast/keyboard and assistive technology per the owner guide. The final new-folder picker automation could not locate the Windows dialog edit control; prior installed setup/processing and final reduced setup evidence are retained. |
 | Commercial release | Authoritative upstream/native notices and redistribution rights, separate models/data terms, approved signing identity and timestamp, and explicit programme/public/commercial release approval. The 42 dependency records include 24 derived reference terms for missing original cached notices, 22 matched to payload, plus matched OCR acquisition evidence. |
 
-No proposed deferral is owner-approved by this checkpoint. The local fixture kit and baseline hashes are under `.artifacts/owner-acceptance/engineering-rc-1`. No personal archive, external component acquisition, signing or public distribution was performed.
+All three listed scope deferrals are owner-approved. Other qualification and release requirements remain outstanding. The local fixture kit and baseline hashes are under `.artifacts/owner-acceptance/engineering-rc-1`. No personal archive, external component acquisition, signing or public distribution was performed.
 
 ## Engineering closure checkpoint — 21 December 2026
+
+Historical preview-11 checkpoint. Its operational boundaries and proposed deferrals reflect that stage of engineering; current RC 1 profiles and owner dispositions are recorded above.
 
 Previous private Windows x64 qualification artifact `.artifacts/release/PhotoArchive-win-x64-completion-preview-11`, built from clean implementation commit `acb119a0caef58f305ba37c8118879bf73e5ebac`. All 169 manifest files (193,997,300 bytes) passed side-by-side installation and VerifyOnly under `.artifacts/i11/PhotoArchive-completion-preview-11`. Signing remains pending. Preview-10 from `1740d5e497a641a3a96b5ba9d912ed54b6012d5f` contains the same original-file transaction implementation; preview-11 incorporates the final processing layout and interrupted-fixture helper.
 
