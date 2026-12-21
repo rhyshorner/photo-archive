@@ -18,8 +18,10 @@ internal sealed class DescriptionWindow : Window
         PhotoArchive.Application.Faces.IFaceProvider? faceProvider = null,string faceAvailability="Face detection unavailable: configure PHOTOARCHIVE_FACE_MODEL after approval.",PhotoArchive.Application.Faces.IFacialProvider? facialProvider=null,string facialAvailability="Facial embeddings unavailable: configure PHOTOARCHIVE_FACIAL_MODEL after approval.", bool simple = false)
     {
         Title = "Process folder";
-        Width = 700;
-        Height = 720;
+        Width = 750;
+        Height = 740;
+        MinWidth = 540;
+        MinHeight = 470;
         var folder = new TextBox { IsReadOnly = true, PlaceholderText = "Select a registered source or browse to a folder" };
         var recursive = new CheckBox { Content = "Include subfolders", IsChecked = false };
         var force = new CheckBox { Content = "Force reprocessing", IsChecked = false };
@@ -48,11 +50,11 @@ internal sealed class DescriptionWindow : Window
                 : $"Ollama/model: {model.Status}. Start the qualified local Ollama service with cloud disabled.");
         }
         var choose = new Button { Content = "Browse..." };
-        var estimate = new Button { Content = "Check model and estimate" };
+        var estimate = new Button { Content = "Check selection and estimate" };
         var start = new Button { Content = "Start processing", IsEnabled = false };
         var sources = new ComboBox { ItemsSource = store.Sources().Select(s => s.Name).ToArray(), SelectedIndex = -1 };
         Avalonia.Automation.AutomationProperties.SetName(sources, "Processing source");
-        var register = new CheckBox { Content = "Explicitly register this new folder as a storage source" };
+        var register = new CheckBox { Content = "Explicitly register this new folder as a storage source", IsVisible = false };
         var discover = new CheckBox { Content = "Discover new and changed images", IsChecked = true };
         var metadata = new CheckBox { Content = "Extract existing metadata", IsChecked = !simple || File.Exists(Environment.GetEnvironmentVariable("PHOTOARCHIVE_EXIFTOOL")) };
         var binary = new CheckBox { Content = "Identify exact duplicates", IsChecked = !simple };
@@ -101,7 +103,10 @@ internal sealed class DescriptionWindow : Window
             selectedPath = selected;
             folder.Text = selected;
             source = store.Sources().Where(s => ArchivePaths.Under(s.BoundPath, selected)).OrderByDescending(s => s.BoundPath.Length).FirstOrDefault();
+            register.IsVisible = source is null;
+            register.IsChecked = false;
             folder.Tag = true;
+            status.Text = source is null ? "Approve registration of the selected new folder before starting." : "Choose operations for the selected folder.";
             Invalidate();
         };
         sources.SelectionChanged += (_, _) =>
@@ -110,10 +115,14 @@ internal sealed class DescriptionWindow : Window
             selectedPath = source?.BoundPath;
             folder.Text = selectedPath;
             folder.Tag = source is null ? null : true;
+            register.IsVisible = false;
+            register.IsChecked = false;
+            status.Text = source is null ? "Choose a registered source or browse to a folder." : "Choose operations for the selected registered source.";
             Invalidate();
         };
         foreach (var operation in operations) operation.IsCheckedChanged += (_, _) => Invalidate();
         ai.IsCheckedChanged += (_, _) => models.IsVisible = ai.IsChecked == true;
+        models.IsVisible = ai.IsChecked == true;
         async Task CheckAsync()
         {
             Invalidate();
@@ -153,8 +162,8 @@ internal sealed class DescriptionWindow : Window
             eligible = count;
             var readsOriginals = metadata.IsChecked == true || binary.IsChecked == true || visual.IsChecked == true || ai.IsChecked == true || embeddings.IsChecked == true || ocr.IsChecked == true || faces.IsChecked == true || facial.IsChecked == true;
             requireDiscovery = discover.IsChecked == true || count == 0 && readsOriginals;
-            status.Text = count == 0 ? "Eligible count is unknown until discovery." :
-                $"{count} known eligible images. Estimated AI duration {TimeSpan.FromSeconds(ai.IsChecked == true ? count * (models.SelectedIndex == 0 ? 9 : 6) : 0):g}. Compatible results can be reused.";
+            status.Text = count == 0 ? "Eligible count is unknown until discovery." : $"{count} known eligible images. Compatible results can be reused.";
+            if (ai.IsChecked == true && count > 0) status.Text += $" Estimated AI duration {TimeSpan.FromSeconds(count * (models.SelectedIndex == 0 ? 9 : 6)):g}.";
             status.Text += "\nDiscovery runs first when selected or when no eligible images are known. Originals and companions remain unchanged.\n" + string.Join(", ", operations.Where(o => o.IsChecked == true).Select(o => o.Content)); start.IsEnabled = true;
         }
         estimate.Click += async (_, _) => await CheckAsync();
@@ -179,8 +188,8 @@ internal sealed class DescriptionWindow : Window
                 status.Text = "Verify folder access, source binding and numeric thresholds; finish or cancel active jobs for this source before retrying.";
             }
         };
-        var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
-        controls.Children.Add(start);
+        var controls = new WrapPanel();
+        controls.Children.Add(start); controls.Children.Add(estimate);
         var jobButtons = new Dictionary<JobAction, Button>();
         foreach (var action in new[] { JobAction.Pause, JobAction.Resume, JobAction.Cancel })
         {
@@ -189,18 +198,33 @@ internal sealed class DescriptionWindow : Window
             button.Click += (_, _) => { if (job.HasValue) { store.Control(job.Value, action); status.Text = store.Job(job.Value).State.ToString(); } };
             controls.Children.Add(button);
         }
-        Content = new ScrollViewer
+        foreach (var button in controls.Children.OfType<Button>().Concat(new[] { all, clear })) button.Margin = new Thickness(0, 0, 8, 5);
+        var sourceRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8, Children = { sources, choose } };
+        sources.HorizontalAlignment = HorizontalAlignment.Stretch; Grid.SetColumn(choose, 1);
+        var optional = new Expander { Header = "Local AI, text and location operations", IsExpanded = !simple, Content = new StackPanel { Spacing = 6, Children = {
+            ai, models, embeddings, ocr, geography, savedPlaces, temporal, temporalSettings, faces, facial, people,
+            new TextBlock { Text = "People discovery uses the selected folder scope and cached embeddings. Select detection and embeddings separately if needed. Suggestions require review.", TextWrapping = Avalonia.Media.TextWrapping.Wrap }
+        } } };
+        all.Click += (_, _) => optional.IsExpanded = true;
+        var capabilities = new Expander { Header = "Installed capabilities", IsExpanded = false, Content = new StackPanel { Spacing = 6, Children = {
+            dependencies, new TextBlock { Text = semantic is null ? "Semantic model unavailable: configure PHOTOARCHIVE_CLIP_MODEL." : "Semantic model available: CLIP ViT-B/32, local CPU.", TextWrapping = Avalonia.Media.TextWrapping.Wrap },
+            new TextBlock { Text = ocrAvailability, TextWrapping = Avalonia.Media.TextWrapping.Wrap },
+            new TextBlock { Text = faceAvailability, TextWrapping = Avalonia.Media.TextWrapping.Wrap },
+            new TextBlock { Text = facialAvailability, TextWrapping = Avalonia.Media.TextWrapping.Wrap }
+        } } };
+        var configuration = new ScrollViewer
         {
             Content = new StackPanel
             {
-                Margin = new Thickness(20),
-                Spacing = 12,
-                Children = { sources, choose, folder, register, recursive, discover, metadata, binary, visual, ai, embeddings, ocr, geography, savedPlaces, temporal, temporalSettings, faces,new TextBlock {Text=faceAvailability,TextWrapping=Avalonia.Media.TextWrapping.Wrap},facial,new TextBlock {Text=facialAvailability,TextWrapping=Avalonia.Media.TextWrapping.Wrap}, people, new TextBlock { Text = "People discovery uses exactly this folder/source and recursion selection. Select detection and embeddings separately if needed. Force rebuilds groups. Suggestions require review.", TextWrapping = Avalonia.Media.TextWrapping.Wrap }, all, clear, force, models, dependencies,
-                new TextBlock { Text = semantic is null ? "Semantic model unavailable: configure PHOTOARCHIVE_CLIP_MODEL." : "Semantic model available: CLIP ViT-B/32, local CPU." },
-                new TextBlock { Text = ocrAvailability, TextWrapping = Avalonia.Media.TextWrapping.Wrap },
-                estimate, status, controls }
+                Margin = new Thickness(0, 0, 10, 0), Spacing = 8,
+                Children = { new TextBlock { Text = "Processing scope", FontWeight = Avalonia.Media.FontWeight.SemiBold }, sourceRow, folder, register, recursive,
+                    new Separator(), new TextBlock { Text = "Discovery and photo indexing", FontWeight = Avalonia.Media.FontWeight.SemiBold }, discover, metadata, binary, visual,
+                    optional, new WrapPanel { Children = { all, clear } }, force, capabilities }
             }
         };
+        var footer = new StackPanel { Spacing = 6, Children = { new Separator(), new ScrollViewer { MaxHeight = 112, Content = status }, controls } };
+        var layout = new Grid { Margin = new Thickness(16), RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 8, Children = { configuration, footer } };
+        Grid.SetRow(footer, 1); Content = layout;
         var timer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         timer.Tick += (_, _) =>
         {

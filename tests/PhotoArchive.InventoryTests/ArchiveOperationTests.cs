@@ -669,15 +669,30 @@ public sealed class ArchiveOperationTests
     [Fact]
     public async Task Opt_in_prepare_native_original_operation_workspace()
     {
-        if (Environment.GetEnvironmentVariable("PHOTOARCHIVE_ORIGINAL_NATIVE") != "1") return;
+        var mode = Environment.GetEnvironmentVariable("PHOTOARCHIVE_ORIGINAL_NATIVE");
+        if (mode is not ("1" or "interrupted")) return;
         using var f = new Fixture(preserve: true);
         var (photo, original, backup, _) = await Seed(f, jpeg: MetadataFixtures.PaddedJpeg(true));
         f.Store.SaveReviewedDescription(new(photo, 1, 0, "Installed original reviewed title", null, [], "human", f.Clock.GetUtcNow(), Credit: "Synthetic original credit"));
         File.WriteAllText(Path.Combine(f.Catalogue, "workspace-settings.json"), System.Text.Json.JsonSerializer.Serialize(new
         { WelcomeCompleted = true, Theme = "Light", DefaultBackup = backup }));
         var output = Path.Combine(Path.GetDirectoryName(Fixture.FixtureRoot)!, "completion"); Directory.CreateDirectory(output);
-        File.WriteAllText(Path.Combine(output, "original-native-workspace.json"), System.Text.Json.JsonSerializer.Serialize(new
-        { Workspace = f.Catalogue, Photograph = photo, Original = original, Hash = Digest(original), Backup = backup, Relocated = Path.Combine(f.Archive, "renamed-native.jpg") }));
+        var hash = Digest(original);
+        if (mode == "interrupted")
+        {
+            var service = new ArchiveOperationService(f.Store, f.Clock);
+            var plan = service.Preview(photo, ArchiveOperationKind.EmbeddedJpegReplace, backup);
+            f.Store.ApproveOperation(plan.Id);
+            Assert.Throws<IOException>(() => service.Execute(plan.Id, checkpoint: (boundary, _) =>
+            {
+                if (boundary == ArchiveOperationBoundary.OriginalWritten) throw new IOException("Interrupted after writing original, before verification");
+            }));
+            Assert.Equal(ArchiveOperationState.Attention, f.Store.ReadOperation(plan.Id).State);
+            File.WriteAllText(Path.Combine(output, "original-interrupted-native-workspace.json"), System.Text.Json.JsonSerializer.Serialize(new
+            { Workspace = f.Catalogue, Photograph = photo, Original = original, Hash = hash, Backup = backup, Operation = plan.Id, plan.EmbeddedJpeg!.OutputDigest }));
+        }
+        else File.WriteAllText(Path.Combine(output, "original-native-workspace.json"), System.Text.Json.JsonSerializer.Serialize(new
+        { Workspace = f.Catalogue, Photograph = photo, Original = original, Hash = hash, Backup = backup, Relocated = Path.Combine(f.Archive, "renamed-native.jpg") }));
     }
     [Fact]
     public async Task Opt_in_prepare_native_sidecar_merge_workspace()
