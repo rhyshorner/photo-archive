@@ -8,6 +8,7 @@ using PhotoArchive.Application.Discovery;
 using PhotoArchive.Application.Inventory;
 using PhotoArchive.Application.Management;
 using PhotoArchive.Infrastructure.Inventory;
+using PhotoArchive.Infrastructure.Metadata;
 
 namespace PhotoArchive.Desktop;
 
@@ -18,31 +19,46 @@ internal sealed class ArchiveManagementWindow : Window
         public override string ToString() => $"{Record.Plan.Kind} · {Record.State} · {Record.Plan.Files[0].Source.Path} · {Record.Plan.CreatedAt:g}";
     }
 
+    private sealed record ObservedValue(string Field, string Value, string Source)
+    {
+        public override string ToString() => $"{Field}: {(Value.Length > 120 ? Value[..120] + "…" : Value)} ({Source})";
+    }
+
     public ArchiveManagementWindow(SqliteCatalogue store, PhotoHit? photograph = null, IReadOnlyList<PhotoHit>? selection = null)
     {
-        Title = "Review and archive management"; Width = 1080; Height = 800;
+        Title = "Review and archive management"; Width = 1120; Height = 790; MinWidth = 700; MinHeight = 480;
         var service = new ArchiveOperationService(store, TimeProvider.System); var lifetime = new CancellationTokenSource(); CancellationTokenSource? running = null;
         var status = new TextBlock { Text = "Choose a photograph in Photo explorer to review and prepare a new plan. Saved plans can be inspected and resumed here.", TextWrapping = TextWrapping.Wrap };
         var title = new TextBox { PlaceholderText = "Reviewed title" }; var description = new TextBox { PlaceholderText = "Reviewed description", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 100 };
         var rights = new TextBox { PlaceholderText = "Reviewed rights statement" };
         var headline = new TextBox { PlaceholderText = "Reviewed headline" };
+        var creators = new TextBox { PlaceholderText = "Reviewed creators, one per line", AcceptsReturn = true, MinHeight = 64 };
+        var credit = new TextBox { PlaceholderText = "Reviewed credit" };
+        var alternatives = new ComboBox { PlaceholderText = "Select an observed value" };
+        var useAlternative = new Button { Content = "Use selected observed value" };
         var observed = new TextBox { IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MaxHeight = 180 };
         var keywords = new TextBox { PlaceholderText = "Reviewed keywords, separated by commas" }; var useAi = new Button { Content = "Load AI suggestion for review" }; var useObserved = new Button { Content = "Load existing observed text" };
         var useDerived = new Button { Content = "Load current context-enriched description" }; var save = new Button { Content = "Confirm displayed description fields" }; var reject = new Button { Content = "Reject displayed suggestion" };
-        var bulkRights = new Button { Content = $"Confirm rights for {selection?.Count ?? 0} new reviews", IsVisible = selection is { Count: > 1 } };
-        var overwriteReview = new CheckBox { Content = "Explicitly replace previous human review" }; var publishPeople = new CheckBox { Content = "Include human-confirmed names in new sidecar" };
-        var publishEvents = new CheckBox { Content = "Include confirmed event names in new sidecar" };
+        var bulkRights = new Button { Content = $"Review shared attribution for {selection?.Count ?? 0} photos", IsVisible = selection is { Count: > 1 } };
+        var overwriteReview = new CheckBox { Content = "Explicitly replace previous human review" }; var publishPeople = new CheckBox { Content = "Include human-confirmed names in publication" };
+        var publishEvents = new CheckBox { Content = "Include confirmed event names in publication" };
+        var fieldChoices = new (PortableFields Field, CheckBox Check)[] { (PortableFields.Title, new() { Content = "Title", IsChecked = true }), (PortableFields.Description, new() { Content = "Description", IsChecked = true }), (PortableFields.Keywords, new() { Content = "Keywords", IsChecked = true }), (PortableFields.Rights, new() { Content = "Rights", IsChecked = true }), (PortableFields.Headline, new() { Content = "Headline", IsChecked = true }), (PortableFields.Creators, new() { Content = "Creators", IsChecked = true }), (PortableFields.Credit, new() { Content = "Credit", IsChecked = true }) };
+        var replacements = new (PortableFields Field, CheckBox Check)[] { (PortableFields.Headline, new() { Content = "Replace conflicting headline" }), (PortableFields.Creators, new() { Content = "Replace conflicting creator sequence" }), (PortableFields.Credit, new() { Content = "Replace conflicting credit" }) };
         var backup = new TextBox { PlaceholderText = "Choose separate backup folder", IsReadOnly = true, Text = WorkspacePreferences.Active.DefaultBackup }; var pickBackup = new Button { Content = "Choose backup folder" };
         var destination = new TextBox { PlaceholderText = "Choose separate copy destination", IsReadOnly = true }; var pickDestination = new Button { Content = "Choose copy destination" };
         var folderRule = new TextBox { Text = "{year}/{month}", PlaceholderText = "Relative folder template" }; var nameRule = new TextBox { Text = "{name}{ext}", PlaceholderText = "Filename template" };
         var sidecar = new Button { Content = selection is { Count: > 1 } ? $"Preview XMP for {selection.Count} reviewed photos" : "Preview XMP publication / merge" }; var copy = new Button { Content = selection is { Count: > 1 } ? $"Preview {selection.Count} organised copies" : "Preview organised copy" };
-        var plans = new ListBox { Height = 140, SelectionMode = SelectionMode.Multiple }; var preview = new TextBox { IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 120, MaxHeight = 275 };
-        var approval = new CheckBox { Content = "I approve this exact saved plan, backup and destinations" }; var execute = new Button { Content = "Approve and execute / resume", IsEnabled = false };
+        var embeddedCopy = new Button { Content = "Preview JPEG copy with embedded XMP" };
+        var plans = new ListBox { SelectionMode = SelectionMode.Multiple }; var preview = new TextBox { IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 65 };
+        var details = new CheckBox { Content = "Show exact checksums and XMP packet" };
+        var approval = new CheckBox { Content = new TextBlock { Text = "I approve this exact saved plan, backup and destinations", TextWrapping = TextWrapping.Wrap } };
+        Avalonia.Automation.AutomationProperties.SetName(approval, "I approve this exact saved plan, backup and destinations"); var execute = new Button { Content = "Approve and execute / resume", IsEnabled = false };
         var restore = new Button { Content = "Restore retained original companion", IsEnabled = false };
         var cancel = new Button { Content = "Cancel current execution", IsEnabled = false }; var refresh = new Button { Content = "Refresh saved plans" };
-        foreach (var field in new[] { title, description, keywords, rights, headline, backup, destination, folderRule, nameRule })
+        foreach (var field in new[] { title, description, keywords, rights, headline, creators, credit, backup, destination, folderRule, nameRule })
             Avalonia.Automation.AutomationProperties.SetName(field, field.PlaceholderText ?? "Review field");
         Avalonia.Automation.AutomationProperties.SetName(observed, "Current observed metadata values");
+        Avalonia.Automation.AutomationProperties.SetName(alternatives, "Observed metadata alternatives");
         Avalonia.Automation.AutomationProperties.SetName(plans, "Saved operation plans");
         Avalonia.Automation.AutomationProperties.SetName(preview, "Exact proposed operation");
         var imageName = new TextBlock { Text = photograph?.Name ?? "Saved operation plans", FontSize = 20 };
@@ -62,7 +78,7 @@ internal sealed class ArchiveManagementWindow : Window
             if (items.FirstOrDefault()?.TryGetLocalPath() is { } path) field.Text = path;
         }
         pickBackup.Click += async (_, _) => await Pick(backup); pickDestination.Click += async (_, _) => await Pick(destination);
-        void LoadReview(ReviewedDescription r) { title.Text = r.Title; description.Text = r.Description; keywords.Text = string.Join(", ", r.Keywords); rights.Text = r.Rights; headline.Text = r.Headline; reviewed = r; provenance = r.Provenance; }
+        void LoadReview(ReviewedDescription r) { title.Text = r.Title; description.Text = r.Description; keywords.Text = string.Join(", ", r.Keywords); rights.Text = r.Rights; headline.Text = r.Headline; creators.Text = string.Join("\n", r.Creators ?? []); credit.Text = r.Credit; reviewed = r; provenance = r.Provenance; }
         async Task Refresh(Guid? select = null)
         {
             var list = await Task.Run(store.ArchiveOperations, lifetime.Token); if (lifetime.IsCancellationRequested) return;
@@ -76,15 +92,35 @@ internal sealed class ArchiveManagementWindow : Window
             foreach(var entry in selected)
             {
             var r = store.ReadOperation(entry.Record.Plan.Id); var plan = r.Plan;
-            texts.Add( $"{r.State} · {r.Issue}\nOriginal: {plan.Original.Path}\nBackup: {plan.Backup.Path}\nDestination: {plan.Destination.Path}\n\n" +
-                string.Join("\n", store.OperationSteps(plan.Id).Select(s => $"{s.Role} · {s.Destination} · {(s.Complete ? "verified" : s.StagingPath is null ? "pending" : "staged / needs reconciliation")}\nSHA-256 {s.Digest}")) +
-                (plan.SidecarXml is null ? "" : "\n\nExact proposed XMP:\n" + plan.SidecarXml));
+            var stepRows = store.OperationSteps(plan.Id);
+            var packet = plan.EmbeddedJpeg?.Packet ?? plan.SidecarXml;
+            var summary = $"{plan.Kind} · {r.State}\n{r.Issue}\nOriginal retained at {plan.Original.Path}\n";
+            summary += string.Join("\n", stepRows.Select(step =>
+            {
+                var root = step.Role == "backup" ? plan.Backup.Path : plan.Destination.Path;
+                var label = step.Role switch { "backup" => "Independent backup", "retain" => "Retained prior companion", "sidecar" => "XMP companion", "embedded-copy" => "New JPEG with embedded XMP", _ => "Organised copy" };
+                return $"{label} · {(step.Complete ? "verified" : step.StagingPath is null ? "pending" : "staged")}\n{ArchivePaths.Resolve(root, step.Destination)}" + (details.IsChecked == true ? $"\nSHA-256 {step.Digest}" : "");
+            }));
+            if (packet is not null)
+            {
+                if (details.IsChecked == true) summary += "\n\nExact proposed XMP:\n" + packet;
+                else
+                {
+                    using var input = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(packet));
+                    var parsed = XmpReader.Read(input);
+                    var portable = parsed.Tags.Where(t => t.Tag.ToLowerInvariant() is "title" or "description" or "subject" or "rights" or "headline" or "creator" or "credit" or "personinimage" or "event" or "events");
+                    summary += "\n\nFinal portable values\n" + string.Join("\n", portable.Select(t => $"{t.Tag}{(t.Language is null ? "" : $" ({t.Language})")}: {t.Raw}"));
+                    if (plan.ReplaceFields != PortableFields.None) summary += $"\nExplicit conflict replacement: {plan.ReplaceFields}";
+                }
+            }
+            texts.Add(summary);
             eligible &= r.State is not (ArchiveOperationState.Complete or ArchiveOperationState.RolledBack);
             restore.IsEnabled = selected.Length==1 && plan.RetainedSidecarPath is not null && r.State is ArchiveOperationState.Attention or ArchiveOperationState.Running;
             }
             preview.Text=string.Join("\n\n----------------\n\n",texts); execute.IsEnabled=eligible;
         }
         plans.SelectionChanged += (_, _) => { if (selectingPlans) return; try { ShowPlan(); } catch (Exception e) when (e is InventoryPolicyException or Microsoft.Data.Sqlite.SqliteException) { status.Text = "Refresh the operation list."; } };
+        details.IsCheckedChanged += (_, _) => { try { ShowPlan(); } catch (Exception e) when (e is InventoryPolicyException or Microsoft.Data.Sqlite.SqliteException) { status.Text = "Refresh the operation list."; } };
         useAi.Click += async (_, _) => await Safe(async token =>
         {
             if (photograph is not { } h) return; var suggestion = await Task.Run(() => store.ReadDescription(h.Id), token);
@@ -93,27 +129,66 @@ internal sealed class ArchiveManagementWindow : Window
             title.Text = value.Title; description.Text = value.DetailedDescription ?? value.ShortDescription; keywords.Text = string.Join(", ", value.Keywords ?? []); provenance = "human review of AI suggestion";
         });
         useDerived.Click += async (_, _) => await Safe(async token => { if (photograph is not { } h) return; var derived = await Task.Run(() => store.ReadIdentityDescription(h.Id), token); if (derived is not { Current: true } value) { status.Text = "Create a current people- or event-enriched description first."; return; } description.Text = value.Description.Text; provenance = "human review of derived description"; });
-        useObserved.Click += async (_, _) => await Safe(async token =>
+        void ApplyObserved(ObservedValue value)
         {
-            if (photograph is not { } h) return; var metadata = await Task.Run(() => store.ReadMetadata(h.Id), token); if (metadata is null || metadata.Revision != h.Revision) return;
-            string? Value(string field) => metadata.Assertions.FirstOrDefault(a => a.Field == field && a.Value.ValueKind == System.Text.Json.JsonValueKind.String)?.Value.GetString();
-            rights.Text = Value("rights"); headline.Text = Value("headline"); title.Text = Value("title"); description.Text = Value("description") ?? Value("caption"); keywords.Text = string.Join(", ", metadata.Assertions.Where(a => a.Field == "keyword" && a.Value.ValueKind == System.Text.Json.JsonValueKind.String).Select(a => a.Value.GetString())); provenance = "human review of observed text";
-        });
+            switch (value.Field)
+            {
+                case "title": title.Text = value.Value; break;
+                case "description": case "caption": description.Text = value.Value; break;
+                case "rights": rights.Text = value.Value; break;
+                case "headline": headline.Text = value.Value; break;
+                case "attribution": credit.Text = value.Value; break;
+                case "creator": case "artist":
+                    creators.Text = string.Join("\n", (creators.Text ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries).Append(value.Value).Distinct(StringComparer.OrdinalIgnoreCase)); break;
+                case "keyword":
+                    keywords.Text = string.Join(", ", (keywords.Text ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Append(value.Value).Distinct(StringComparer.OrdinalIgnoreCase)); break;
+            }
+            provenance = "human review of observed text";
+        }
+        useAlternative.Click += (_, _) => { if (alternatives.SelectedItem is ObservedValue value) ApplyObserved(value); };
+        useObserved.Click += (_, _) =>
+        {
+            if (alternatives.ItemsSource is not IEnumerable<ObservedValue> values) return;
+            var observedFields = values.ToArray();
+            foreach (var group in observedFields.GroupBy(v => v.Field is "caption" ? "description" : v.Field is "artist" ? "creator" : v.Field))
+            {
+                if (group.Key == "keyword")
+                {
+                    foreach (var item in group) ApplyObserved(item);
+                }
+                else if (group.Select(v => v.Value).Distinct(StringComparer.Ordinal).Count() == 1) ApplyObserved(group.First());
+            }
+            status.Text = "Unambiguous values loaded. Choose individual alternatives for conflicts or edit the reviewed fields.";
+        };
         async Task Save(bool rejected, CancellationToken token)
         {
             if (photograph is not { } h) return;
             if (reviewed is not null && overwriteReview.IsChecked != true) { status.Text = "Check explicit replacement before changing a saved human decision."; return; }
-            var data = new ReviewedDescription(h.Id, h.Revision, reviewed?.Version ?? 0, title.Text, description.Text, (keywords.Text ?? "").Split(','), provenance, DateTimeOffset.UtcNow, rejected, rights.Text, headline.Text);
+            var data = new ReviewedDescription(h.Id, h.Revision, reviewed?.Version ?? 0, title.Text, description.Text, (keywords.Text ?? "").Split(','), provenance, DateTimeOffset.UtcNow, rejected, rights.Text, headline.Text, (creators.Text ?? "").Split('\n'), credit.Text);
             reviewed = await Task.Run(() => store.SaveReviewedDescription(data), token); overwriteReview.IsChecked = false; status.Text = rejected ? "Rejection saved privately." : "Confirmed fields saved privately. Preview publication separately.";
         }
         bulkRights.Click += async (_, _) => await Safe(async token =>
         {
-            if (selection is not { Count: > 1 } || string.IsNullOrWhiteSpace(rights.Text)) { status.Text = "Enter the rights statement for all selected photographs."; return; }
-            var choices = selection.Select(p => (p.Id, p.Revision)).ToArray();
-            var statement = rights.Text;
-            var saved = await Task.Run(() => store.ConfirmNewRightsReviews(choices, statement), token);
+            if (selection is not { Count: > 1 }) return;
+            var statement = rights.Text; var authorNames = (creators.Text ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries); var sharedCredit = credit.Text;
+            if (string.IsNullOrWhiteSpace(statement) && string.IsNullOrWhiteSpace(sharedCredit) && authorNames.Length == 0) { status.Text = "Enter at least one shared attribution field."; return; }
+            var prior = await Task.Run(() => selection.Select(p => (Photo: p, Review: store.ReadReviewedDescription(p.Id))).ToArray(), token);
+            var confirmation = new Window { Title = "Review shared attribution", Width = 720, Height = 500, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+            var confirm = new Button { Content = "Confirm shared fields", IsDefault = true };
+            var dismiss = new Button { Content = "Cancel", IsCancel = true };
+            var previewText = new TextBox { IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
+                Text = $"Shared rights: {statement}\nShared creators: {string.Join(", ", authorNames)}\nShared credit: {sharedCredit}\n\n" +
+                    string.Join("\n\n", prior.Select(p => $"{p.Photo.Name}\nExisting rights: {p.Review?.Rights}\nCreators: {string.Join(", ", p.Review?.Creators ?? [])}\nCredit: {p.Review?.Credit}")) };
+            confirm.Click += (_, _) => confirmation.Close(true); dismiss.Click += (_, _) => confirmation.Close(false);
+            confirmation.Content = new Grid { Margin = new Thickness(16), RowDefinitions = new RowDefinitions("Auto,*,Auto"), Children = {
+                new TextBlock { Text = "Fill shared fields that are unset or already match. Differing human decisions stop the entire batch.", TextWrapping = TextWrapping.Wrap },
+                previewText, new WrapPanel { Children = { confirm, dismiss } } } };
+            var grid = (Grid)confirmation.Content; Grid.SetRow(previewText, 1); Grid.SetRow(grid.Children[2], 2);
+            if (!await confirmation.ShowDialog<bool>(this)) return;
+            var choices = prior.Select(p => (p.Photo.Id, p.Photo.Revision, p.Review?.Version ?? 0)).ToArray();
+            var saved = await Task.Run(() => store.ConfirmSharedAttributionReviews(choices, statement, authorNames, sharedCredit), token);
             if (photograph is { } h && saved.FirstOrDefault(r => r.Photograph == h.Id) is { } first) LoadReview(first);
-            status.Text = $"Rights confirmed for {saved.Count} photographs. Each now has a private review.";
+            status.Text = $"Shared attribution confirmed for {saved.Count} photographs.";
         });
         save.Click += async (_, _) => await Safe(token => Save(false, token)); reject.Click += async (_, _) => await Safe(token => Save(true, token));
         async Task Preview(ArchiveOperationKind kind, CancellationToken token)
@@ -121,6 +196,8 @@ internal sealed class ArchiveManagementWindow : Window
             if (photograph is not { } h || string.IsNullOrWhiteSpace(backup.Text)) { status.Text = "Choose a photograph and separate backup folder."; return; }
             var backupPath = backup.Text; var dest = destination.Text; var rule = new OrganisationRule(folderRule.Text ?? "", nameRule.Text ?? "");
             var people = publishPeople.IsChecked == true; var events = publishEvents.IsChecked == true;
+            var fields = fieldChoices.Where(c => c.Check.IsChecked == true).Aggregate(PortableFields.None, (value, c) => value | c.Field);
+            var replace = replacements.Where(c => c.Check.IsChecked == true).Aggregate(PortableFields.None, (value, c) => value | c.Field) & fields;
             status.Text = "Reading original and companion stamps and hashes for the plan…";
             var requested = selection is { Count: > 1 } ? selection : new[]{h};
             var created=new List<Guid>(); var reserved = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -128,7 +205,7 @@ internal sealed class ArchiveManagementWindow : Window
             {
                 foreach(var photo in requested)
                 {
-                    var plan=await Task.Run(()=>service.Preview(photo.Id,kind,backupPath,dest,rule,people,events,token,reserved),token);
+                    var plan=await Task.Run(()=>service.Preview(photo.Id,kind,backupPath,dest,rule,people,events,token,reserved,fields,replace),token);
                     created.Add(plan.Id);
                 }
                 status.Text=$"{created.Count} saved previews ready. Review every exact destination and backup before approving.";
@@ -150,6 +227,7 @@ internal sealed class ArchiveManagementWindow : Window
             }
         }
         sidecar.Click += async (_, _) => await Safe(token => Preview(ArchiveOperationKind.Sidecar, token)); copy.Click += async (_, _) => await Safe(token => Preview(ArchiveOperationKind.Copy, token));
+        embeddedCopy.Click += async (_, _) => await Safe(token => Preview(ArchiveOperationKind.EmbeddedJpegCopy, token));
         execute.Click += async (_, _) => await Safe(async token =>
         {
             var selected=plans.SelectedItems!.OfType<SavedPlan>().ToArray();
@@ -182,31 +260,42 @@ internal sealed class ArchiveManagementWindow : Window
             return new ScrollViewer { HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled, Content = panel };
         }
         var reviewTab = new TabItem { Header = "Review", Content = Section(useObserved, useAi, useDerived,
-            Labelled("Current observed values", observed), Labelled("Title", title), Labelled("Description", description),
-            Labelled("Keywords", keywords), Labelled("Rights statement", rights), Labelled("Headline", headline),
+            Labelled("Current observed values", observed), alternatives, useAlternative, Labelled("Title", title), Labelled("Description", description),
+            Labelled("Keywords", keywords), Labelled("Rights statement", rights), Labelled("Headline", headline), Labelled("Creators", creators), Labelled("Credit", credit),
             overwriteReview, save, reject, bulkRights) };
+        var publishFieldPanel = new WrapPanel(); publishFieldPanel.Children.AddRange(fieldChoices.Select(c => c.Check));
+        var replacementPanel = new StackPanel { Spacing = 4 }; replacementPanel.Children.AddRange(replacements.Select(c => c.Check));
         var publishTab = new TabItem { Header = "Publish", Content = Section(
-            new TextBlock { Text = selection is { Count: > 1 } ? "Each selected photograph needs its own current confirmed review before batch preview. Bulk rights review requires no previous review." : "Blank reviewed fields are omitted from publication.", TextWrapping = TextWrapping.Wrap },
-            publishPeople, publishEvents,
+            new TextBlock { Text = "Select which confirmed fields to publish. Blank fields are omitted.", TextWrapping = TextWrapping.Wrap },
+            publishFieldPanel, publishPeople, publishEvents, new TextBlock { Text = "Explicit conflict resolution", FontWeight = FontWeight.SemiBold }, replacementPanel,
             new TextBlock { Text = "Compatible existing companions are preserved in verified backups and retained files. Original photograph bytes are preserved.", TextWrapping = TextWrapping.Wrap }, sidecar) };
         var copyTab = new TabItem { Header = "Organise", Content = Section(
             Labelled("Copy destination", destination), pickDestination,
             new TextBlock { Text = "Templates: {year}, {month}, {date}, {name}, {ext}", TextWrapping = TextWrapping.Wrap },
-            Labelled("Folder template", folderRule), Labelled("Filename template", nameRule), copy) };
+            Labelled("Folder template", folderRule), Labelled("Filename template", nameRule), copy,
+            new Separator(), new TextBlock { Text = "JPEG copies can include reviewed XMP when an existing padded packet is compatible. Uses the selected fields on Publish. Originals remain unchanged.", TextWrapping = TextWrapping.Wrap }, embeddedCopy) };
         var tabs = new TabControl { ItemsSource = new[] { reviewTab, publishTab, copyTab }, SelectedIndex = 0 };
         var backupPanel = new StackPanel { Spacing = 5, Children = { Labelled("Independent backup folder", backup), pickBackup } };
         var left = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 8, IsVisible = photograph is not null, Children = { imageName, tabs, backupPanel } };
         Grid.SetRow(tabs, 1); Grid.SetRow(backupPanel, 2);
         foreach (var button in new[] { execute, restore, cancel }) button.Margin = new Thickness(0, 0, 5, 5);
-        var right = new StackPanel { Spacing = 8, Children = { new TextBlock { Text = "Saved plans and recovery", FontSize = 20 }, refresh, plans, preview, approval, new WrapPanel { Children = { execute, restore, cancel } }, status } };
-        var grid = new Grid { Margin = new Thickness(16), ColumnDefinitions = new ColumnDefinitions(photograph is null ? "0,*" : "2*,3*"), ColumnSpacing = photograph is null ? 0 : 16, Children = { left, new ScrollViewer { HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled, Content = right } } };
+        var right = new Grid { RowDefinitions = new RowDefinitions("Auto,110,*,Auto"), RowSpacing = 8, Children = {
+            new WrapPanel { Children = { new TextBlock { Text = "Saved plans and recovery", FontSize = 20, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0,0,8,4) }, refresh } }, plans,
+            new Grid { RowDefinitions = new RowDefinitions("*,Auto"), Children = { preview, details } },
+            new StackPanel { Spacing = 4, Children = { approval, new WrapPanel { Children = { execute, restore, cancel } }, status } } } };
+        Grid.SetRow(plans, 1); Grid.SetRow(right.Children[2], 2); Grid.SetRow(details, 1); Grid.SetRow(right.Children[3], 3);
+        var grid = new Grid { Margin = new Thickness(16), ColumnDefinitions = new ColumnDefinitions(photograph is null ? "0,*" : "2*,3*"), ColumnSpacing = photograph is null ? 0 : 16, Children = { left, right } };
         Grid.SetColumn(grid.Children[1], 1); Content = grid;
         Opened += async (_, _) => await Safe(async token => { if (photograph is { } h) { var value = await Task.Run(() => store.ReadReviewedDescription(h.Id), token); if (value is not null) LoadReview(value);
             var record = await Task.Run(() => store.ReadMetadata(h.Id), token);
             observed.Text = record is null ? "No extracted metadata." :
-                string.Join("\n", record.Assertions.Where(a => a.Field is "title" or "description" or "caption" or "keyword" or "rights" or "headline")
+                string.Join("\n", record.Assertions.Where(a => a.Field is "title" or "description" or "caption" or "keyword" or "rights" or "headline" or "creator" or "artist" or "attribution")
                     .Select(a => $"{a.Field}{(a.Language is null ? "" : $" ({a.Language})")}: {a.Value} [{string.Join(", ", record.Evidence.Where(e => a.EvidenceIds.Contains(e.Id)).Select(e => e.Origin + " " + e.Tag.Group).Distinct())}]")) +
-                (record.Conflicts.Count == 0 ? "" : "\nConflicts: " + string.Join(", ", record.Conflicts)); } await Refresh(); });
+                (record.Conflicts.Count == 0 ? "" : "\nConflicts: " + string.Join(", ", record.Conflicts));
+            alternatives.ItemsSource = record?.Assertions.Where(a => a.Field is "title" or "description" or "caption" or "keyword" or "rights" or "headline" or "creator" or "artist" or "attribution")
+                .SelectMany(a => (a.Value.ValueKind == System.Text.Json.JsonValueKind.Array ? a.Value.EnumerateArray().ToArray() : new[] { a.Value })
+                    .Where(v => v.ValueKind == System.Text.Json.JsonValueKind.String)
+                    .Select(v => new ObservedValue(a.Field, v.GetString()!, string.Join(", ", record.Evidence.Where(e => a.EvidenceIds.Contains(e.Id)).Select(e => e.Origin + " " + e.Tag.Group).Distinct())))).ToArray(); } await Refresh(); });
         Closed += (_, _) => { lifetime.Cancel(); running?.Cancel(); };
     }
 }

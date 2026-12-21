@@ -39,7 +39,7 @@ internal sealed class EventsWindow : Window
         Avalonia.Automation.AutomationProperties.SetName(source, "Discovery source");
         Avalonia.Automation.AutomationProperties.SetName(parent, "Parent event");
         Avalonia.Automation.AutomationProperties.SetName(mergeTarget, "Destination event");
-        var lifetime = new CancellationTokenSource(); var token = lifetime.Token; CancellationTokenSource? discovery = null; var thumbs = new MapThumbnails(store); Bitmap? bitmap = null; var generation = 0; var offset = 0; var eventOffset = 0; bool busy = false;
+        var lifetime = new CancellationTokenSource(); var token = lifetime.Token; CancellationTokenSource? discovery = null; var thumbs = new MapThumbnails(store); Bitmap? bitmap = null; var generation = 0; var membershipGeneration = 0; var offset = 0; var eventOffset = 0; bool busy = false;
         ArchiveEvent? Selected() => events.SelectedItem as ArchiveEvent;
         EventPhoto[] SelectedPhotos() => photos.SelectedItems!.OfType<EventPhoto>().ToArray();
         async Task Safe(Func<Task> work)
@@ -58,14 +58,16 @@ internal sealed class EventsWindow : Window
         }
         async Task LoadPhotos()
         {
+            var request = ++membershipGeneration;
             if (Selected() is not { } e) { photos.ItemsSource = null; return; }
-            var list = await Task.Run(() => store.EventPhotos(e.Id, offset), token);
-            if (token.IsCancellationRequested || Selected()?.Id != e.Id) return; photos.ItemsSource = list; next.IsEnabled = list.Count == 100; previous.IsEnabled = offset > 0;
+            var pageOffset = offset;
+            var list = await Task.Run(() => store.EventPhotos(e.Id, pageOffset), token);
+            if (token.IsCancellationRequested || request != membershipGeneration || Selected()?.Id != e.Id) return; photos.ItemsSource = list; next.IsEnabled = list.Count == 100; previous.IsEnabled = offset > 0;
         }
         events.SelectionChanged += async (_, _) =>
         {
             if (Selected() is { } e) { title.Text = e.Name; type.Text = e.Type; confirmed.IsChecked = e.Confirmed; parent.SelectedItem = (parent.ItemsSource as IEnumerable<ArchiveEvent>)?.FirstOrDefault(p => p.Id == e.Parent); status.Text = e.Evidence ?? "Manually created event."; }
-            offset = 0; try { await LoadPhotos(); } catch (OperationCanceledException) { } catch (Microsoft.Data.Sqlite.SqliteException) { status.Text = "Refresh event photographs."; }
+            offset = 0; photos.ItemsSource = null; approveMerge.IsChecked = false; try { await LoadPhotos(); } catch (OperationCanceledException) { } catch (Microsoft.Data.Sqlite.SqliteException) { status.Text = "Refresh event photographs."; }
         };
         var find = new Button { Content = "Find events" }; find.Click += async (_, _) => await Safe(async () => { eventOffset = 0; await Refresh(); });
         var more = new Button { Content = "More events" }; more.Click += async (_, _) => await Safe(async () => { eventOffset += 200; await Refresh(); });
@@ -82,7 +84,7 @@ internal sealed class EventsWindow : Window
             await Task.Run(() => store.ReviewEvent(e.Id, choices, decision), token); await LoadPhotos(); status.Text = "Membership review saved.";
         }
         accept.Click += async (_, _) => await Safe(() => Review(EventDecision.Confirmed)); reject.Click += async (_, _) => await Safe(() => Review(EventDecision.Rejected));
-        add.Click += async (_, _) => await Safe(async () => { if (Selected() is not { } e || photograph is not { } h) return; await Task.Run(() => store.ReviewEvent(e.Id, (selection ?? [h]).Select(p => new EventChoice(p.Id, p.Revision, 0)).ToArray(), EventDecision.Confirmed), token); await LoadPhotos(); status.Text = "Selected photographs associated with event."; });
+        add.Click += async (_, _) => await Safe(async () => { if (Selected() is not { } e || photograph is not { } h) return; await Task.Run(() => store.AssociatePhotosToEvent(e.Id, (selection ?? [h]).Select(p => (p.Id, p.Revision)).ToArray()), token); await LoadPhotos(); status.Text = "Selected photographs associated with event."; });
         previous.Click += async (_, _) => await Safe(async () => { offset = Math.Max(0, offset - 100); await LoadPhotos(); }); next.Click += async (_, _) => await Safe(async () => { offset += 100; await LoadPhotos(); });
         enrich.Click += async (_, _) => await Safe(async () => { if (SelectedPhotos().FirstOrDefault() is not { } p) return; var result=await Task.Run(()=>store.EnrichWithConfirmedPeople(p.Photo.Id,includePeople:false,includeEvents:true),token);status.Text=result.Text; });
         browse.Click += async (_, _) => { if (Selected() is { Confirmed: true } e) await new PhotoExplorerWindow(store, eventId: e.Id).ShowDialog(this); else status.Text = "Confirm the event before browsing confirmed memberships."; };

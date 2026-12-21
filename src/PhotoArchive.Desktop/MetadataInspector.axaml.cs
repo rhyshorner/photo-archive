@@ -1,6 +1,10 @@
 using System.Text.Json;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Media.Imaging;
+using PhotoArchive.Application.Discovery;
+using PhotoArchive.Application.Inventory;
+using PhotoArchive.Infrastructure.Inventory;
 using PhotoArchive.Application.Metadata;
 
 namespace PhotoArchive.Desktop;
@@ -76,6 +80,60 @@ internal sealed partial class MetadataInspector : Window
         ConfigureTemporalReview(temporal, catalogue, activePack);
         ConfigureFaces(row,catalogue);
         ConfigureFacial(row,catalogue);
+        ConfigurePhotograph(row, record, catalogue);
+    }
+
+    private void ConfigurePhotograph(InventoryRow row, MetadataRecord? record, SqliteCatalogue? catalogue)
+    {
+        if (catalogue is null)
+        {
+            PhotographTab.IsVisible = false;
+            ObservedTab.IsSelected = true;
+            return;
+        }
+        PhotographTab.IsSelected = true;
+        var tokenSource = new CancellationTokenSource();
+        var thumbnails = new MapThumbnails(catalogue);
+        Bitmap? image = null;
+        PhotoHit? hit = null;
+        var date = record?.Projection.CaptureDate;
+        PhotographDetails.Text = $"{row.Name}\n{row.Source}\n{date ?? "Capture date unknown"}\n{record?.Projection.Format ?? row.Format}\n" +
+            (record?.Projection.Width is int width && record.Projection.Height is int height ? $"{width} × {height} pixels" : "Dimensions unknown");
+        async Task ReadReview()
+        {
+            var review = await Task.Run(() => catalogue.ReadReviewedDescription(row.Id), tokenSource.Token);
+            if (tokenSource.IsCancellationRequested) return;
+            PhotographReview.Text = review is null ? "No human review saved." :
+                $"{(review.Rejected ? "Rejected review" : review.Revision == hit?.Revision ? "Confirmed review" : "Historical review")}\n" +
+                string.Join("\n", new[] { review.Title, review.Description, review.Headline, review.Rights, review.Credit, string.Join(", ", review.Creators ?? []) }.Where(v => !string.IsNullOrWhiteSpace(v)));
+        }
+        Opened += async (_, _) =>
+        {
+            try
+            {
+                var (source, target) = await Task.Run(() => catalogue.OperationTarget(row.Id), tokenSource.Token);
+                if (tokenSource.IsCancellationRequested) return;
+                var availability = Enum.TryParse<FileAvailability>(row.Availability, out var parsed) ? parsed : FileAvailability.Present;
+                hit = new(target.Row, row.Id, source.Id, source.Name, row.Name, target.RelativePath, target.Revision, availability, date, row.MetadataState);
+                ReviewFromInspector.IsEnabled = true;
+                await ReadReview();
+                var bytes = await thumbnails.Read(new(target.Row, row.Id, source.Id, row.Name, target.RelativePath, ""), tokenSource.Token, 1024);
+                if (tokenSource.IsCancellationRequested) return;
+                using var stream = new MemoryStream(bytes); image = new Bitmap(stream);
+                PhotographPreview.Source = image; PhotographPreviewStatus.Text = "";
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception error) when (error is IOException or InventoryPolicyException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
+            { if (!tokenSource.IsCancellationRequested) PhotographPreviewStatus.Text = "Photograph preview unavailable. Cached metadata remains accessible."; }
+        };
+        ReviewFromInspector.Click += async (_, _) =>
+        {
+            if (hit is null) return;
+            await new ArchiveManagementWindow(catalogue, hit).ShowDialog(this);
+            try { await ReadReview(); } catch (OperationCanceledException) { } catch (Microsoft.Data.Sqlite.SqliteException) { }
+        };
+        ShowObservedMetadata.Click += (_, _) => ObservedTab.IsSelected = true;
+        Closed += (_, _) => { tokenSource.Cancel(); PhotographPreview.Source = null; image?.Dispose(); thumbnails.Clear(); };
     }
 
     private void CloseInspector(object? sender, RoutedEventArgs args) => Close();

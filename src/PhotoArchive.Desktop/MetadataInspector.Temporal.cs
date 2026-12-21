@@ -15,7 +15,7 @@ internal sealed partial class MetadataInspector
     private void ConfigureTemporalReview(TemporalLocationRecord? inference, SqliteCatalogue? store, Func<string?>? activePack)
     {
         if (inference is null) return;
-        TemporalReview.IsVisible = true;
+        TemporalTab.IsVisible = true; TemporalReview.IsVisible = true;
         TemporalSummary.Text = $"Location suggestion: {inference.Result.Outcome} / {inference.Result.Strength} · {(inference.Current ? "current" : "stale; recalculate")}\n" +
             $"{inference.Result.ProposedLocation ?? "No location proposed"}\nManual decision: {inference.Decision}{(inference.Decision != PlaceDecision.None && !inference.DecisionCurrent ? " (previous evidence; review required)" : "")}\n" +
             "Observed GPS remains separate. No target coordinates were assigned.\n" + string.Join("; ", inference.Result.Reasons);

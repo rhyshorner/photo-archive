@@ -23,7 +23,7 @@ internal sealed partial class MetadataInspector
             long? id = FaceChoices.SelectedItem is DetectedFace face ? store.FacialReference(row.Id, face.Id) : null;
             await new NamedPeopleWindow(store, row.Id, id).ShowDialog(this);
         };
-        var cancel=new CancellationTokenSource();Bitmap? photograph=null;Bitmap? crop=null;byte[]? pixels=null;FaceRecord? record=null;var loaded=false;var hasTemporalReview=TemporalReview.IsVisible;
+        var cancel=new CancellationTokenSource();Bitmap? photograph=null;Bitmap? crop=null;byte[]? pixels=null;FaceRecord? record=null;var loaded=false;
         Opened += async (_, _) =>
         {
             try
@@ -71,7 +71,7 @@ internal sealed partial class MetadataInspector
             }catch(OperationCanceledException){}
             catch(Exception error)when(error is IOException or UnauthorizedAccessException){FaceSummary.Text+="\nPhotograph preview unavailable or changed; cached evidence remains inspectable.";}
         }
-        FacesTab.PropertyChanged+=async(_,change)=>{if(change.Property!=TabItem.IsSelectedProperty)return;TemporalReview.IsVisible=hasTemporalReview&&!FacesTab.IsSelected;if(FacesTab.IsSelected)await LoadPhotograph();};
+        FacesTab.PropertyChanged+=async(_,change)=>{if(change.Property!=TabItem.IsSelectedProperty)return;if(FacesTab.IsSelected)await LoadPhotograph();};
         FacePhotograph.SelectedFace+=face=>FaceChoices.SelectedItem=face;
         FaceChoices.SelectionChanged+=(_,_)=>{
             if(pixels is null||record?.Current!=true||FaceChoices.SelectedItem is not DetectedFace face)return;

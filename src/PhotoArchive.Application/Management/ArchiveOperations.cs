@@ -4,17 +4,25 @@ using PhotoArchive.Application.Metadata;
 namespace PhotoArchive.Application.Management;
 
 public sealed record ReviewedDescription(Guid Photograph, long Revision, long Version, string? Title, string? Description,
-    string[] Keywords, string Provenance, DateTimeOffset ReviewedAt, bool Rejected = false, string? Rights = null, string? Headline = null);
+    string[] Keywords, string Provenance, DateTimeOffset ReviewedAt, bool Rejected = false, string? Rights = null, string? Headline = null, string[]? Creators = null, string? Credit = null);
 
-public enum ArchiveOperationKind { Sidecar, Copy }
+[Flags]
+public enum PortableFields
+{
+    None = 0, Title = 1, Description = 2, Keywords = 4, Rights = 8, Headline = 16, Creators = 32, Credit = 64,
+    All = Title | Description | Keywords | Rights | Headline | Creators | Credit
+}
+
+public enum ArchiveOperationKind { Sidecar, Copy, EmbeddedJpegCopy }
 public enum ArchiveOperationState { Draft, Approved, Running, Attention, Complete, RolledBack }
 public enum ArchiveOperationBoundary { StageWritten, StageReady, FileRenamed }
 public sealed record OperationRoot(string Path, RootEvidence Evidence);
 public sealed record OperationFile(FileStamp Source, string Digest, string? Destination);
+public sealed record EmbeddedJpegPayload(string Packet, string OutputDigest);
 public sealed record ArchiveOperationPlan(Guid Id, ArchiveOperationKind Kind, Guid Photograph, long Revision, Guid Source,
     int Binding, OperationRoot Original, OperationRoot Destination, OperationRoot Backup, IReadOnlyList<OperationFile> Files,
     string? SidecarPath, string? SidecarXml, string? SidecarDigest, long? ReviewVersion, IReadOnlyList<string> PublishedPeople,
-    IReadOnlyList<string> PublishedEvents, DateTimeOffset CreatedAt, string? MetadataKey = null, string? RetainedSidecarPath = null);
+    IReadOnlyList<string> PublishedEvents, DateTimeOffset CreatedAt, string? MetadataKey = null, string? RetainedSidecarPath = null, EmbeddedJpegPayload? EmbeddedJpeg = null, PortableFields Fields = PortableFields.All, PortableFields ReplaceFields = PortableFields.None);
 public sealed record ArchiveOperationRecord(ArchiveOperationPlan Plan, ArchiveOperationState State, string? Issue);
 public sealed record ArchiveOperationStep(int Index, string Role, string Destination, string Digest, string? StagingPath, bool Complete, string? StagingIdentity = null);
 

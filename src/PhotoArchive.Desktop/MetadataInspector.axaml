@@ -3,7 +3,7 @@
         xmlns:local="using:PhotoArchive.Desktop"
         x:Class="PhotoArchive.Desktop.MetadataInspector"
         x:DataType="local:InspectorView"
-        Width="850" Height="640" MinWidth="560" MinHeight="380"
+        Width="1000" Height="730" MinWidth="560" MinHeight="420"
         Title="Metadata inspector" WindowStartupLocation="CenterOwner">
   <Grid Margin="22" RowDefinitions="Auto,*,Auto" RowSpacing="12">
     <StackPanel Spacing="4">
@@ -11,7 +11,25 @@
       <TextBlock Text="{Binding Status}" TextWrapping="Wrap" />
     </StackPanel>
     <TabControl Grid.Row="1">
-      <TabItem Header="Observed metadata">
+      <TabItem x:Name="PhotographTab" Header="Photograph">
+        <Grid ColumnDefinitions="3*,2*" ColumnSpacing="14" Margin="0,8">
+          <Grid RowDefinitions="*,Auto">
+            <Image x:Name="PhotographPreview" Stretch="Uniform" AutomationProperties.Name="Orientation-corrected photograph preview" />
+            <TextBlock x:Name="PhotographPreviewStatus" Grid.Row="1" TextWrapping="Wrap" Text="Loading photograph preview…" />
+          </Grid>
+          <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Spacing="10">
+              <TextBlock Text="Photograph details" FontSize="18" FontWeight="SemiBold" />
+              <SelectableTextBlock x:Name="PhotographDetails" TextWrapping="Wrap" />
+              <TextBlock Text="Human review" FontSize="18" FontWeight="SemiBold" />
+              <SelectableTextBlock x:Name="PhotographReview" TextWrapping="Wrap" />
+              <Button x:Name="ReviewFromInspector" Content="Review / publish / organise" IsEnabled="False" />
+              <Button x:Name="ShowObservedMetadata" Content="Inspect observed metadata" />
+            </StackPanel>
+          </ScrollViewer>
+        </Grid>
+      </TabItem>
+      <TabItem x:Name="ObservedTab" Header="Observed metadata">
         <ScrollViewer>
           <ItemsControl ItemsSource="{Binding Sections}" Margin="0,12,8,0">
             <ItemsControl.ItemTemplate>
@@ -57,10 +75,9 @@
           </ListBox.ItemTemplate>
         </ListBox>
       </TabItem>
-    </TabControl>
-    <StackPanel Grid.Row="2" Spacing="6">
-      <ScrollViewer MaxHeight="300" VerticalScrollBarVisibility="Auto">
-      <StackPanel x:Name="TemporalReview" IsVisible="False" Spacing="6">
+      <TabItem x:Name="TemporalTab" Header="Location suggestion" IsVisible="False">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+      <StackPanel x:Name="TemporalReview" IsVisible="False" Spacing="6" Margin="0,8">
         <SelectableTextBlock x:Name="TemporalSummary" TextWrapping="Wrap" />
         <ListBox x:Name="TemporalReferences" Height="100" AutomationProperties.Name="Location supporting references" />
         <Expander Header="Supporting photograph preview" IsExpanded="False">
@@ -72,8 +89,9 @@
           <Button x:Name="RejectTemporalLocation" Content="Reject location suggestion" />
         </WrapPanel>
       </StackPanel>
-      </ScrollViewer>
-      <Button Content="Close" HorizontalAlignment="Right" Click="CloseInspector" IsCancel="True" />
-    </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+    </TabControl>
+    <Button Grid.Row="2" Content="Close" HorizontalAlignment="Right" Click="CloseInspector" IsCancel="True" />
   </Grid>
 </Window>

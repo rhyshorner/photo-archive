@@ -150,10 +150,23 @@ public sealed partial class SqliteCatalogue
         return true;
     });
 
-    public void RejectGroupMember(long run, string group, long face) => Write(t =>
+    public void RejectGroupMember(long run, string group, long face) => RejectGroupMembers(run, group, [face]);
+
+    public void RejectGroupMembers(long run, string group, IReadOnlyList<long> faces) => Write(t =>
     {
-        using var q = Command(t, "INSERT OR IGNORE INTO identity_group_rejections SELECT face_id,group_id,@now FROM people_members WHERE run_id=@run AND group_id=@group AND face_id=@face", ("now", Now()), ("run", run), ("group", group), ("face", face));
-        q.ExecuteNonQuery(); return true;
+        if (faces.Count is < 1 or > 100 || faces.Distinct().Count() != faces.Count)
+            throw new InventoryPolicyException("Select up to 100 distinct candidate faces.");
+        using var active = Command(t, "SELECT 1 FROM people_runs WHERE id=@run AND current=1", ("run", run));
+        if (active.ExecuteScalar() is null) throw new InventoryPolicyException("Candidate group is stale. Refresh suggestions.");
+        using var check = Command(t, "SELECT 1 FROM people_members WHERE run_id=@run AND group_id=@group AND face_id=@face", ("run", run), ("group", group), ("face", 0L));
+        using var add = Command(t, "INSERT OR IGNORE INTO identity_group_rejections VALUES(@face,@group,@now)", ("face", 0L), ("group", group), ("now", Now()));
+        foreach (var face in faces)
+        {
+            check.Parameters["@face"].Value = face;
+            if (check.ExecuteScalar() is null) throw new InventoryPolicyException("A selected candidate is no longer a member of this group.");
+            add.Parameters["@face"].Value = face; add.ExecuteNonQuery();
+        }
+        return true;
     });
 
     public void RejectSimilarity(long first, long second) => Write(t =>

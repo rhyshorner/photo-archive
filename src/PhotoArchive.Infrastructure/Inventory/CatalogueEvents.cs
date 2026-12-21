@@ -105,6 +105,33 @@ public sealed partial class SqliteCatalogue
         return true;
     });
 
+    public void AssociatePhotosToEvent(Guid eventId, IReadOnlyList<(Guid Photograph, long Revision)> photographs) => Write(t =>
+    {
+        if (photographs.Count is < 1 or > 200 || photographs.Select(p => p.Photograph).Distinct().Count() != photographs.Count)
+            throw new InventoryPolicyException("Choose up to 200 distinct photographs.");
+        using var active = Command(t, "SELECT 1 FROM archive_events WHERE id=@id AND archived=0", ("id", Id(eventId)));
+        if (active.ExecuteScalar() is null) throw new InventoryPolicyException("Choose an active event.");
+        foreach (var photograph in photographs)
+        {
+            long binding; EventDecision? prior = null; bool current = false;
+            using (var q = Command(t, """
+                SELECT i.binding,em.decision,em.revision=i.revision AND em.binding=i.binding
+                FROM occurrences i JOIN sources s ON s.id=i.source_id LEFT JOIN event_members em ON em.occurrence=i.id AND em.event_id=@event
+                WHERE i.id=@photo AND i.revision=@revision AND i.binding=s.binding AND i.last_job>=s.authoritative_job
+                """, ("event", Id(eventId)), ("photo", Id(photograph.Photograph)), ("revision", photograph.Revision)))
+            using (var r = q.ExecuteReader())
+            {
+                if (!r.Read()) throw new InventoryPolicyException("Photograph changed. Refresh before associating it.");
+                binding = r.GetInt64(0);
+                if (!r.IsDBNull(1)) { prior = (EventDecision)r.GetInt32(1); current = r.GetBoolean(2); }
+            }
+            if (prior == EventDecision.Rejected || prior == EventDecision.Confirmed && !current)
+                throw new InventoryPolicyException("A photograph has an existing rejected or historical decision. Review that membership explicitly.");
+            if (prior != EventDecision.Confirmed)
+                SetEventDecision(t, eventId, photograph.Photograph, photograph.Revision, binding, EventDecision.Confirmed, "explicit explorer membership review");
+        }
+        return true;
+    });
     private void SetEventDecision(SqliteTransaction t, Guid eventId, Guid photo, long revision, long binding, EventDecision decision, string reason)
     {
         using var q = Command(t, """

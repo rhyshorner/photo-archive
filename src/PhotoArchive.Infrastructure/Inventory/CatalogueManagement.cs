@@ -22,8 +22,8 @@ public sealed partial class SqliteCatalogue
         CREATE TABLE archive_operation_history(id INTEGER PRIMARY KEY,operation TEXT NOT NULL REFERENCES archive_operations(id),state INTEGER NOT NULL,issue TEXT,created_at INTEGER NOT NULL);
         """;
 
-    private const string ReviewedSelect = "SELECT r.occurrence,r.revision,r.id,r.title,r.description,r.keywords,r.provenance,r.created_at,r.rejected,r.rights,r.headline FROM description_reviews r";
-    private static ReviewedDescription ReadReviewed(SqliteDataReader r) => new(Guid.Parse(r.GetString(0)), r.GetInt64(1), r.GetInt64(2), Text(r, 3), Text(r, 4), JsonSerializer.Deserialize<string[]>(r.GetString(5))!, r.GetString(6), Time(r.GetInt64(7)), r.GetBoolean(8), Text(r, 9), Text(r, 10));
+    private const string ReviewedSelect = "SELECT r.occurrence,r.revision,r.id,r.title,r.description,r.keywords,r.provenance,r.created_at,r.rejected,r.rights,r.headline,r.creators,r.credit FROM description_reviews r";
+    private static ReviewedDescription ReadReviewed(SqliteDataReader r) => new(Guid.Parse(r.GetString(0)), r.GetInt64(1), r.GetInt64(2), Text(r, 3), Text(r, 4), JsonSerializer.Deserialize<string[]>(r.GetString(5))!, r.GetString(6), Time(r.GetInt64(7)), r.GetBoolean(8), Text(r, 9), Text(r, 10), JsonSerializer.Deserialize<string[]>(r.GetString(11))!, Text(r, 12));
     public ReviewedDescription? ReadReviewedDescription(Guid photograph)
     {
         using var c = Open(); using var q = Command(c, ReviewedSelect + " WHERE occurrence=@photo ORDER BY id DESC LIMIT 1", ("photo", Id(photograph))); using var r = q.ExecuteReader(); return r.Read() ? ReadReviewed(r) : null;
@@ -38,21 +38,56 @@ public sealed partial class SqliteCatalogue
             new(p.Photograph, p.Revision, 0, null, null, [], "human bulk rights review", Time(Now()), Rights: rights))).ToArray());
     }
 
+    public IReadOnlyList<ReviewedDescription> ConfirmSharedAttributionReviews(
+        IReadOnlyList<(Guid Photograph, long Revision, long Version)> photographs, string? rights, string[]? creators, string? credit)
+    {
+        if (photographs.Count is < 1 or > 100 || photographs.Select(p => p.Photograph).Distinct().Count() != photographs.Count ||
+            string.IsNullOrWhiteSpace(rights) && string.IsNullOrWhiteSpace(credit) && (creators is null || creators.All(string.IsNullOrWhiteSpace)))
+            throw new InventoryPolicyException("Choose up to 100 distinct photographs and at least one shared attribution field.");
+        rights = string.IsNullOrWhiteSpace(rights) ? null : rights.Trim();
+        credit = string.IsNullOrWhiteSpace(credit) ? null : credit.Trim();
+        var names = (creators ?? []).Select(c => c.Trim()).Where(c => c.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        return Write(t =>
+        {
+            var result = new List<ReviewedDescription>();
+            foreach (var choice in photographs)
+            {
+                ReviewedDescription? prior;
+                using (var q = Command(t, ReviewedSelect + " WHERE occurrence=@photo AND binding=(SELECT binding FROM occurrences WHERE id=@photo) ORDER BY id DESC LIMIT 1", ("photo", Id(choice.Photograph))))
+                using (var r = q.ExecuteReader()) prior = r.Read() ? ReadReviewed(r) : null;
+                if ((prior?.Version ?? 0) != choice.Version || prior is not null && (prior.Revision != choice.Revision || prior.Rejected))
+                    throw new InventoryPolicyException("A selected review is stale or rejected. Review it individually.");
+                if (prior is not null && (rights is not null && !string.IsNullOrWhiteSpace(prior.Rights) && prior.Rights != rights ||
+                    credit is not null && !string.IsNullOrWhiteSpace(prior.Credit) && prior.Credit != credit ||
+                    names.Length > 0 && prior.Creators is { Length: > 0 } && !prior.Creators.SequenceEqual(names)))
+                    throw new InventoryPolicyException("Shared attribution would change an existing human-confirmed field. Review that photograph individually.");
+                var review = prior ?? new(choice.Photograph, choice.Revision, 0, null, null, [], "human bulk attribution review", Time(Now()));
+                result.Add(SaveReviewedDescription(t, review with
+                {
+                    Rights = rights ?? review.Rights,
+                    Credit = credit ?? review.Credit,
+                    Creators = names.Length > 0 ? names : review.Creators
+                }));
+            }
+            return result;
+        });
+    }
     private ReviewedDescription SaveReviewedDescription(SqliteTransaction t, ReviewedDescription review)
     {
         var title = review.Title?.Trim(); var description = review.Description?.Trim();
-        var rights = review.Rights?.Trim(); var headline = review.Headline?.Trim();
+        var rights = review.Rights?.Trim(); var headline = review.Headline?.Trim(); var credit = review.Credit?.Trim();
+        var creators = (review.Creators ?? []).Select(c => c.Trim()).Where(c => c.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         var keywords = review.Keywords.Select(k => k.Trim()).Where(k => k.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        if (rights?.Length > 2000 || headline?.Length > 500 || title?.Length > 500 || description?.Length > 10_000 || keywords.Length > 100 || keywords.Any(k => k.Length > 200) || review.Provenance.Length > 200)
+        if (credit?.Length > 500 || creators.Length > 50 || creators.Any(c => c.Length > 200) || rights?.Length > 2000 || headline?.Length > 500 || title?.Length > 500 || description?.Length > 10_000 || keywords.Length > 100 || keywords.Any(k => k.Length > 200) || review.Provenance.Length > 200)
             throw new InventoryPolicyException("Review text exceeds the supported field limits.");
         using var check = Command(t, """
                 SELECT i.binding FROM occurrences i JOIN sources s ON s.id=i.source_id WHERE i.id=@photo AND i.revision=@revision AND i.binding=s.binding AND i.last_job>=s.authoritative_job
                 AND COALESCE((SELECT MAX(id) FROM description_reviews WHERE occurrence=i.id),0)=@version
                 """, ("photo", Id(review.Photograph)), ("revision", review.Revision), ("version", review.Version));
         if (check.ExecuteScalar() is not long binding) throw new InventoryPolicyException("Photograph or review has changed. Refresh before saving.");
-        using var add = Command(t, "INSERT INTO description_reviews(occurrence,revision,binding,title,description,keywords,provenance,rejected,created_at,rights,headline) VALUES(@photo,@revision,@binding,@title,@description,@keywords,@provenance,@rejected,@now,@rights,@headline) RETURNING id",
-                ("photo", Id(review.Photograph)), ("revision", review.Revision), ("binding", binding), ("title", title), ("description", description), ("keywords", JsonSerializer.Serialize(keywords)), ("provenance", review.Provenance), ("rejected", review.Rejected), ("now", Now()), ("rights", rights), ("headline", headline));
-        return review with { Version = (long)add.ExecuteScalar()!, Title = title, Description = description, Keywords = keywords, Rights = rights, Headline = headline, ReviewedAt = Time(Now()) };
+        using var add = Command(t, "INSERT INTO description_reviews(occurrence,revision,binding,title,description,keywords,provenance,rejected,created_at,rights,headline,creators,credit) VALUES(@photo,@revision,@binding,@title,@description,@keywords,@provenance,@rejected,@now,@rights,@headline,@creators,@credit) RETURNING id",
+                ("photo", Id(review.Photograph)), ("revision", review.Revision), ("binding", binding), ("title", title), ("description", description), ("keywords", JsonSerializer.Serialize(keywords)), ("provenance", review.Provenance), ("rejected", review.Rejected), ("now", Now()), ("rights", rights), ("headline", headline), ("creators", JsonSerializer.Serialize(creators)), ("credit", credit));
+        return review with { Version = (long)add.ExecuteScalar()!, Title = title, Description = description, Keywords = keywords, Rights = rights, Headline = headline, Creators = creators, Credit = credit, ReviewedAt = Time(Now()) };
     }
 
     public (StorageSource Source, MetadataTarget Target) OperationTarget(Guid photograph)
@@ -109,14 +144,14 @@ public sealed partial class SqliteCatalogue
             WHERE i.id=@photo AND i.revision=@revision AND i.binding=@binding AND i.binding=s.binding AND i.source_id=@source AND s.bound_path=@path AND i.last_job>=s.authoritative_job AND op.state=2
             """, ("operation", Id(plan.Id)), ("photo", Id(plan.Photograph)), ("revision", plan.Revision), ("binding", plan.Binding), ("source", Id(plan.Source)), ("path", plan.Original.Path));
         if (check.ExecuteScalar() is null) throw new InventoryPolicyException("The approved operation or photograph changed.");
-        if (plan.Kind != ArchiveOperationKind.Sidecar) return;
+        if (plan.Kind == ArchiveOperationKind.Copy) return;
         using var review = Command(t, "SELECT 1 FROM description_reviews WHERE id=@id AND occurrence=@photo AND revision=@revision AND binding=@binding AND rejected=0 AND id=(SELECT MAX(id) FROM description_reviews WHERE occurrence=@photo)", ("id", plan.ReviewVersion), ("photo", Id(plan.Photograph)), ("revision", plan.Revision), ("binding", plan.Binding));
         if (review.ExecuteScalar() is null || OperationMetadataKey(t, plan.Photograph) != plan.MetadataKey ||
             plan.PublishedPeople.Count > 0 && !plan.PublishedPeople.SequenceEqual(ConfirmedPeople(t, plan.Photograph).Select(p => p.Name).Distinct().Order()) ||
             plan.PublishedEvents.Count > 0 && !plan.PublishedEvents.SequenceEqual(ConfirmedEventNames(t, plan.Photograph)))
             throw new InventoryPolicyException("Reviewed or observed metadata changed after approval. Prepare a fresh plan.");
         using var active = Command(t, "SELECT 1 FROM jobs WHERE source_id=@source AND kind IN(0,1) AND state<4", ("source", Id(plan.Source)));
-        if (active.ExecuteScalar() is not null) throw new InventoryPolicyException("Finish active inventory or metadata processing before publishing the approved sidecar.");
+        if (active.ExecuteScalar() is not null) throw new InventoryPolicyException("Finish active inventory or metadata processing before publishing the approved metadata.");
     }
     internal void PublishOperationFile(ArchiveOperationPlan plan, Action publish) => Write(t =>
     {

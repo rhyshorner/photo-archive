@@ -4,7 +4,7 @@ namespace PhotoArchive.Infrastructure.Inventory;
 
 public sealed partial class SqliteCatalogue
 {
-    private const int SchemaVersion = 24;
+    private const int SchemaVersion = 25;
 
     private static void Migrate(SqliteConnection connection, Action<long, int> backup)
     {
@@ -376,7 +376,18 @@ public sealed partial class SqliteCatalogue
                 """);
             fields.ExecuteNonQuery();
         }
-        transaction.Commit();
+        if (current < 25)
+        {
+            using var fields = Command(transaction, """
+                ALTER TABLE description_reviews ADD COLUMN creators TEXT NOT NULL DEFAULT '[]';
+                ALTER TABLE description_reviews ADD COLUMN credit TEXT;
+                DROP TRIGGER reviewed_description_insert;
+                CREATE TRIGGER reviewed_description_insert AFTER INSERT ON description_reviews WHEN new.rejected=0 BEGIN
+                    INSERT INTO reviewed_description_text(rowid,text) VALUES(new.id,COALESCE(new.title,'')||' '||COALESCE(new.description,'')||' '||new.keywords||' '||COALESCE(new.rights,'')||' '||COALESCE(new.headline,'')||' '||new.creators||' '||COALESCE(new.credit,'')); END;
+                PRAGMA user_version=25;
+                """);
+            fields.ExecuteNonQuery();
+        }        transaction.Commit();
     }
 
     private static void UpgradeLocationPolicies(SqliteTransaction transaction, string previousAlgorithm)

@@ -44,6 +44,30 @@ internal static class MetadataFixtures
             .. JpegSection(0xe1, xmp), .. JpegSection(0xed, iptc), .. PlainJpeg[2..]];
     }
 
+    internal static byte[] PaddedJpeg(bool extended = false, bool corruptExtension = false, bool conflict = false, bool missingChunk = false)
+    {
+        var xml = Xmp;
+        byte[][] chunks = [];
+        if (extended)
+        {
+            var property = conflict ? "<dc:title>Conflicting title</dc:title>" : "<example:Large>" + new string('z', 70000) + "</example:Large>";
+            var extension = Encoding.UTF8.GetBytes("<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><rdf:Description rdf:about=\"\" xmlns:example=\"https://example.invalid/ns/\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\">" + property + "</rdf:Description></rdf:RDF></x:xmpmeta>");
+            var digest = Convert.ToHexString(System.Security.Cryptography.MD5.HashData(extension));
+            xml = xml.Replace("</rdf:Description>", "<note:HasExtendedXMP xmlns:note=\"http://ns.adobe.com/xmp/note/\">" + digest + "</note:HasExtendedXMP></rdf:Description>", StringComparison.Ordinal);
+            var split = Math.Max(1, extension.Length / 2);
+            byte[] Chunk(int offset, int count)
+            {
+                var header = new byte[8]; BinaryPrimitives.WriteInt32BigEndian(header, extension.Length);
+                BinaryPrimitives.WriteInt32BigEndian(header.AsSpan(4), offset);
+                return JpegSection(0xe1, [.. "http://ns.adobe.com/xmp/extension/\0"u8, .. Encoding.ASCII.GetBytes(digest), .. header, .. extension.AsSpan(offset, count)]);
+            }
+            if (corruptExtension) extension[^2] ^= 1;
+            chunks = missingChunk ? [Chunk(0, split)] : [Chunk(split, extension.Length - split), Chunk(0, split)];
+        }
+        var packet = Encoding.UTF8.GetBytes("<?xpacket begin=\"\ufeff\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>" + xml + new string(' ', 4096) + "<?xpacket end=\"w\"?>");
+        var standard = JpegSection(0xe1, [.. "http://ns.adobe.com/xap/1.0/\0"u8, .. packet]);
+        return [.. PlainJpeg[..2], .. JpegSection(0xe1, [.. "Exif\0\0"u8, .. Tiff()]), .. standard, .. chunks.SelectMany(c => c), .. JpegSection(0xed, Iptc()), .. PlainJpeg[2..]];
+    }
     private static byte[] JpegSection(byte marker, byte[] data)
     {
         var size = data.Length + 2;

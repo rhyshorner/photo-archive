@@ -46,7 +46,9 @@ public sealed class CompletionDiscoveryTests
         Assert.Single(store.SearchPhotos(new(People: [b.Id])).Items);
         var enriched = store.EnrichWithConfirmedPeople(first.Photograph); Assert.True(store.ReadIdentityDescription(first.Photograph)!.Value.Current); Assert.Contains(b.Name, enriched.Text); Assert.DoesNotContain(a.Name, enriched.Text);
         store.RejectSimilarity(first.Face, faces[1].Face); Assert.True(store.SimilarityRejected(faces[1].Face, first.Face));
-        store.RejectGroupMember(run.Id, group.Id, first.Face); Assert.DoesNotContain(store.PeopleMembers(run.Id, group.Id), m => m.Evidence.Face == first.Face);
+        Assert.Throws<InventoryPolicyException>(() => store.RejectGroupMembers(run.Id, group.Id, [first.Face, long.MaxValue]));
+        Assert.Contains(store.PeopleMembers(run.Id, group.Id), m => m.Evidence.Face == first.Face);
+        store.RejectGroupMembers(run.Id, group.Id, [first.Face]); Assert.DoesNotContain(store.PeopleMembers(run.Id, group.Id), m => m.Evidence.Face == first.Face);
         store.EnqueuePeople(new(source), true); var worker = new ScanWorker(store, files, f.Clock, people: new PeopleWorker(store)); while (await worker.RunNextAsync()) { }
         Assert.Equal(b.Id, store.IdentityFace(first.Face)!.Person);
         store.MergeNamedPeople(b, a); Assert.False(store.ReadIdentityDescription(first.Photograph)!.Value.Current); Assert.Equal(3, store.SearchPhotos(new(People: [a.Id])).Items.Count); Assert.Empty(store.SearchPhotos(new(People: [b.Id])).Items);
@@ -86,13 +88,18 @@ public sealed class CompletionDiscoveryTests
         var candidate = Assert.Single(store.ArchiveEvents()); var members = store.EventPhotos(candidate.Id); Assert.Equal(2, members.Count); Assert.All(members, m => Assert.Equal(EventDecision.Suggested, m.Decision));
         Assert.Empty(store.SearchPhotos(new(Event: candidate.Id)).Items);
         candidate = store.SaveArchiveEvent(candidate with { Name = "Fixture outing", Confirmed = true });
-        store.ReviewEvent(candidate.Id, members.Select(m => new EventChoice(m.Photo.Id, m.Photo.Revision, m.Version)).ToArray(), EventDecision.Confirmed);
+        store.AssociatePhotosToEvent(candidate.Id, members.Select(m => (m.Photo.Id, m.Photo.Revision)).ToArray());
+        var confirmedVersions = store.EventPhotos(candidate.Id).Select(m => m.Version).ToArray();
+        store.AssociatePhotosToEvent(candidate.Id, members.Select(m => (m.Photo.Id, m.Photo.Revision)).ToArray());
+        Assert.Equal(confirmedVersions, store.EventPhotos(candidate.Id).Select(m => m.Version));
         Assert.Equal(2, store.SearchPhotos(new(Event: candidate.Id)).Items.Count);
         var enriched=store.EnrichWithConfirmedPeople(members[0].Photo.Id,includePeople:false,includeEvents:true);Assert.Contains(candidate.Name,enriched.Text);Assert.True(store.ReadIdentityDescription(members[0].Photo.Id)!.Value.Current);
         Assert.Throws<InventoryPolicyException>(() => store.ReviewEvent(candidate.Id, [new(members[0].Photo.Id, members[0].Photo.Revision, members[0].Version)], EventDecision.Rejected));
         var child = store.SaveArchiveEvent(new(Guid.NewGuid(), "Subevent", "Activity", candidate.Id, true));
         Assert.Throws<InventoryPolicyException>(() => store.SaveArchiveEvent(candidate with { Parent = child.Id }));
         var current = store.EventPhotos(candidate.Id)[0]; store.ReviewEvent(candidate.Id, [new(current.Photo.Id, current.Photo.Revision, current.Version)], EventDecision.Rejected);
+        Assert.Single(store.SearchPhotos(new(Event: candidate.Id)).Items);
+        Assert.Throws<InventoryPolicyException>(() => store.AssociatePhotosToEvent(candidate.Id, [(photos[2].Id, photos[2].Revision), (current.Photo.Id, current.Photo.Revision)]));
         Assert.Single(store.SearchPhotos(new(Event: candidate.Id)).Items);
         using (var c = f.Connect()) using (var q = c.CreateCommand()) { q.CommandText = "UPDATE occurrences SET revision=2"; q.ExecuteNonQuery(); }
         Assert.Empty(store.SearchPhotos(new(Event: candidate.Id)).Items); Assert.Empty(store.SearchPhotos(new(Text: "bicycle")).Items); Assert.All(store.EventPhotos(candidate.Id), m => Assert.False(m.Current));
