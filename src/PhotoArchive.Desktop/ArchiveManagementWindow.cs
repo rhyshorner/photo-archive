@@ -36,7 +36,7 @@ internal sealed class ArchiveManagementWindow : Window
         var destination = new TextBox { PlaceholderText = "Choose separate copy destination", IsReadOnly = true }; var pickDestination = new Button { Content = "Choose copy destination" };
         var folderRule = new TextBox { Text = "{year}/{month}", PlaceholderText = "Relative folder template" }; var nameRule = new TextBox { Text = "{name}{ext}", PlaceholderText = "Filename template" };
         var sidecar = new Button { Content = selection is { Count: > 1 } ? $"Preview XMP for {selection.Count} reviewed photos" : "Preview XMP publication / merge" }; var copy = new Button { Content = selection is { Count: > 1 } ? $"Preview {selection.Count} organised copies" : "Preview organised copy" };
-        var plans = new ListBox { Height = 180, SelectionMode = SelectionMode.Multiple }; var preview = new TextBox { IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 220 };
+        var plans = new ListBox { Height = 140, SelectionMode = SelectionMode.Multiple }; var preview = new TextBox { IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 120, MaxHeight = 275 };
         var approval = new CheckBox { Content = "I approve this exact saved plan, backup and destinations" }; var execute = new Button { Content = "Approve and execute / resume", IsEnabled = false };
         var restore = new Button { Content = "Restore retained original companion", IsEnabled = false };
         var cancel = new Button { Content = "Cancel current execution", IsEnabled = false }; var refresh = new Button { Content = "Refresh saved plans" };
@@ -197,7 +197,8 @@ internal sealed class ArchiveManagementWindow : Window
         var backupPanel = new StackPanel { Spacing = 5, Children = { Labelled("Independent backup folder", backup), pickBackup } };
         var left = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 8, IsVisible = photograph is not null, Children = { imageName, tabs, backupPanel } };
         Grid.SetRow(tabs, 1); Grid.SetRow(backupPanel, 2);
-        var right = new StackPanel { Spacing = 8, Children = { new TextBlock { Text = "Saved plans and recovery", FontSize = 20 }, refresh, plans, preview, approval, execute, restore, cancel, status } };
+        foreach (var button in new[] { execute, restore, cancel }) button.Margin = new Thickness(0, 0, 5, 5);
+        var right = new StackPanel { Spacing = 8, Children = { new TextBlock { Text = "Saved plans and recovery", FontSize = 20 }, refresh, plans, preview, approval, new WrapPanel { Children = { execute, restore, cancel } }, status } };
         var grid = new Grid { Margin = new Thickness(16), ColumnDefinitions = new ColumnDefinitions(photograph is null ? "0,*" : "2*,3*"), ColumnSpacing = photograph is null ? 0 : 16, Children = { left, new ScrollViewer { HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled, Content = right } } };
         Grid.SetColumn(grid.Children[1], 1); Content = grid;
         Opened += async (_, _) => await Safe(async token => { if (photograph is { } h) { var value = await Task.Run(() => store.ReadReviewedDescription(h.Id), token); if (value is not null) LoadReview(value);

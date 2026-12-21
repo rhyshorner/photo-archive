@@ -142,22 +142,23 @@ public sealed class CompletionDiscoveryTests
                 """;
             q.Parameters.AddWithValue("@count", count); q.ExecuteNonQuery();
         }
-        var worker = new ScanWorker(f.Store, files, f.Clock, events: new EventWorker(f.Store));
+        using var store = new SqliteCatalogue(f.Catalogue, TimeProvider.System);
+        var worker = new ScanWorker(store, files, TimeProvider.System, events: new EventWorker(store));
         var watch = Stopwatch.StartNew();
-        var job = f.Store.EnqueueEventDiscovery(new(source.Id, "", true));
+        var job = store.EnqueueEventDiscovery(new(source.Id, "", true));
         while (await worker.RunNextAsync()) { }
-        Assert.Equal(count / 20, f.Store.Job(job).Candidates);
+        Assert.Equal(count / 20, store.Job(job).Candidates);
         var initialMs = watch.Elapsed.TotalMilliseconds;
-        var candidate = f.Store.ArchiveEvents()[0];
-        var member = f.Store.EventPhotos(candidate.Id)[0];
-        f.Store.SaveArchiveEvent(candidate with { Confirmed = true, Name = "Confirmed synthetic occasion" });
-        f.Store.ReviewEvent(candidate.Id, [new(member.Photo.Id, member.Photo.Revision, member.Version)], EventDecision.Confirmed);
+        var candidate = store.ArchiveEvents()[0];
+        var member = store.EventPhotos(candidate.Id)[0];
+        store.SaveArchiveEvent(candidate with { Confirmed = true, Name = "Confirmed synthetic occasion" });
+        store.ReviewEvent(candidate.Id, [new(member.Photo.Id, member.Photo.Revision, member.Version)], EventDecision.Confirmed);
         watch.Restart();
-        job = f.Store.EnqueueEventDiscovery(new(source.Id, "", true));
+        job = store.EnqueueEventDiscovery(new(source.Id, "", true));
         while (await worker.RunNextAsync()) { }
-        Assert.Equal(0, f.Store.Job(job).Candidates);
-        Assert.Equal(EventDecision.Confirmed, f.Store.EventPhotos(candidate.Id)[0].Decision);
-        Assert.Single(f.Store.SearchPhotos(new(Event: candidate.Id)).Items);
+        Assert.Equal(0, store.Job(job).Candidates);
+        Assert.Equal(EventDecision.Confirmed, store.EventPhotos(candidate.Id)[0].Decision);
+        Assert.Single(store.SearchPhotos(new(Event: candidate.Id)).Items);
         File.WriteAllText(Path.Combine(Path.GetDirectoryName(Fixture.FixtureRoot)!, "completion", $"event-catalogue-{count}.json"),
             JsonSerializer.Serialize(new { Count = count, Proposals = count / 20, InitialMs = initialMs, RepeatedMs = watch.Elapsed.TotalMilliseconds }));
     }
