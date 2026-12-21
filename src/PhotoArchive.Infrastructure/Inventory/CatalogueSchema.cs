@@ -4,7 +4,7 @@ namespace PhotoArchive.Infrastructure.Inventory;
 
 public sealed partial class SqliteCatalogue
 {
-    private const int SchemaVersion = 25;
+    private const int SchemaVersion = 26;
 
     private static void Migrate(SqliteConnection connection, Action<long, int> backup)
     {
@@ -387,7 +387,21 @@ public sealed partial class SqliteCatalogue
                 PRAGMA user_version=25;
                 """);
             fields.ExecuteNonQuery();
-        }        transaction.Commit();
+        }
+        if (current < 26)
+        {
+            using var mutations = Command(transaction, """
+                DROP INDEX archive_operation_review;
+                CREATE INDEX archive_operation_review ON archive_operations(json_extract(plan,'$.ReviewVersion'),state) WHERE json_extract(plan,'$.Kind') IN(0,3);
+                CREATE INDEX archive_operation_mutation_source ON archive_operations(replace(json_extract(plan,'$.Source'),'-',''),state)
+                    WHERE json_extract(plan,'$.Kind') IN(3,4);
+                CREATE TABLE original_content_fences(occurrence TEXT PRIMARY KEY REFERENCES occurrences(id),revision INTEGER NOT NULL,
+                    digest BLOB NOT NULL,physical_identity TEXT NOT NULL,operation TEXT NOT NULL REFERENCES archive_operations(id));
+                PRAGMA user_version=26;
+                """);
+            mutations.ExecuteNonQuery();
+        }
+        transaction.Commit();
     }
 
     private static void UpgradeLocationPolicies(SqliteTransaction transaction, string previousAlgorithm)

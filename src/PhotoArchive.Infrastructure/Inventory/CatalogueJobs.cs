@@ -114,6 +114,9 @@ public sealed partial class SqliteCatalogue
         using (var select = Command(transaction, """
                    SELECT j.id, j.source_id, j.retries, j.state, j.kind FROM jobs j
                    WHERE (j.state=0 OR (j.state=3 AND j.due_at<=@now) OR (j.state=1 AND j.lease_until<=@now))
+                     AND NOT EXISTS(SELECT 1 FROM archive_operations op WHERE replace(json_extract(op.plan,'$.Source'),'-','')=j.source_id
+                         AND json_extract(op.plan,'$.Kind') IN(3,4) AND (op.state IN(2,6) OR op.state=3 AND EXISTS(
+                             SELECT 1 FROM archive_operation_steps os WHERE os.operation=op.id AND os.role IN('replace-image','relocate') AND os.stage_identity IS NOT NULL)))
                      AND NOT EXISTS(SELECT 1 FROM processing_scope ps JOIN processing_scope prior ON prior.workflow=ps.workflow
                          JOIN jobs dependency ON dependency.id=prior.job_id
                          WHERE ps.job_id=j.id AND prior.job_id<j.id AND dependency.state<>4)

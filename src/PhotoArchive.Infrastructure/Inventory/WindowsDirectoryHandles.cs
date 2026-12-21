@@ -21,6 +21,20 @@ internal static class WindowsDirectoryHandles
     internal static SafeFileHandle OpenBinary(string path) => Open(path, 0x80000000, 1, 0x40000000 | 0x08000000);
     internal static SafeFileHandle PinDirectory(string path) => Open(path, ReadAttributes, 3);
     internal static SafeFileHandle OpenForPublication(string path) => Open(path, 0x80010000, 1);
+    internal static SafeFileHandle OpenForPacketUpdate(string path) => Open(path, 0xC0000000, 0, 0x80000000);
+
+    internal static bool HasOnlyDefaultStream(SafeFileHandle handle)
+    {
+        var buffer = Marshal.AllocHGlobal(65536);
+        try
+        {
+            if (!ReadStreams(handle, 7, buffer, 65536)) return false;
+            var nameLength = Marshal.ReadInt32(buffer, 4);
+            return Marshal.ReadInt32(buffer) == 0 && nameLength == 14 &&
+                Marshal.PtrToStringUni(IntPtr.Add(buffer, 24), nameLength / 2) == "::$DATA";
+        }
+        finally { Marshal.FreeHGlobal(buffer); }
+    }
 
     // FILE_RENAME_INFO, Windows x64 layout. Rename the verified open file, with replacement disabled.
     internal static void PublishNewFile(SafeFileHandle handle, string destination)
@@ -159,6 +173,9 @@ internal static class WindowsDirectoryHandles
 
     [DllImport("kernel32.dll", EntryPoint = "GetFileInformationByHandleEx", SetLastError = true)]
     private static extern bool ReadCaseFlags(SafeFileHandle handle, int kind, out uint flags, uint size);
+
+    [DllImport("kernel32.dll", EntryPoint = "GetFileInformationByHandleEx", SetLastError = true)]
+    private static extern bool ReadStreams(SafeFileHandle handle, int kind, nint buffer, uint size);
 
     [DllImport("kernel32.dll", EntryPoint = "GetFinalPathNameByHandleW", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern uint GetFinalPathNameByHandle(SafeFileHandle handle, StringBuilder path, uint size, uint flags);

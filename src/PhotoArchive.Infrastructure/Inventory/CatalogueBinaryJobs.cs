@@ -183,15 +183,18 @@ public sealed partial class SqliteCatalogue : IBinaryStore
 
     private static long RefreshObservedRevision(SqliteTransaction transaction, BinaryResult result)
     {
-        // A full byte read can detect a change that the inventory's attribute hints missed.
+        // A journal-qualified packet update establishes the expected digest for this unchanged visual occurrence.
+        // Other full-byte changes still advance the revision even if inventory attributes match.
         using var update = Command(transaction, """
             UPDATE occurrences SET revision=revision+1
-            WHERE id=@id AND revision=@revision AND EXISTS(
+            WHERE id=@id AND revision=@revision AND (EXISTS(
+                SELECT 1 FROM original_content_fences f WHERE f.occurrence=@id AND f.revision=@revision
+                    AND (f.digest<>@digest OR f.physical_identity<>@physical))
+                OR NOT EXISTS(SELECT 1 FROM original_content_fences f WHERE f.occurrence=@id AND f.revision=@revision) AND EXISTS(
                 SELECT 1 FROM binary_attempts b WHERE b.occurrence_id=@id AND b.revision=@revision
                    AND b.status=1 AND b.algorithm=@algorithm AND b.version=@version
                    AND (b.digest<>@digest OR b.physical_identity<>@physical)
-                ORDER BY b.id DESC LIMIT 1
-            )
+                ORDER BY b.id DESC LIMIT 1))
             RETURNING revision
             """, ("id", Id(result.Target.OccurrenceId)), ("revision", result.Target.Revision),
             ("algorithm", FingerprintProtocol.Algorithm), ("version", FingerprintProtocol.Version),

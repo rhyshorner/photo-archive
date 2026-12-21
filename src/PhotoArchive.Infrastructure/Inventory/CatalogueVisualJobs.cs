@@ -194,8 +194,10 @@ public sealed partial class SqliteCatalogue : IVisualStore
     private static long AdvanceVisualRevision(SqliteTransaction transaction, VisualResult result, byte[] digest, BinaryStamp stamp)
     {
         var file = result.Target.File;
+        // RefreshObservedRevision already validates a journal-qualified original-content fence against this exact digest and identity.
         using var command = Command(transaction, """
-            UPDATE occurrences SET revision=revision+1 WHERE id=@id AND revision=@revision AND EXISTS(
+            UPDATE occurrences SET revision=revision+1 WHERE id=@id AND revision=@revision
+            AND NOT EXISTS(SELECT 1 FROM original_content_fences f WHERE f.occurrence=@id AND f.revision=@revision) AND EXISTS(
                 SELECT 1 FROM visual_current c JOIN visual_runs v ON v.id=c.run_id WHERE c.occurrence_id=@id
                     AND v.revision=@revision AND (v.binary_digest<>@digest OR v.physical_identity<>@physical))
             RETURNING revision

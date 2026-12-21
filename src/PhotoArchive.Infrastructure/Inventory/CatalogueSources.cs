@@ -75,6 +75,7 @@ public sealed partial class SqliteCatalogue
 
     public void Rebind(StorageSource source, RootEvidence evidence, string selectedPath) => Write(transaction =>
     {
+        CheckOtherMutation(transaction, source.Id, null);
         var current = ReadSource(transaction.Connection!, transaction, source.Id);
         if (current.Binding != source.Binding || current.BoundPath != source.BoundPath)
         {

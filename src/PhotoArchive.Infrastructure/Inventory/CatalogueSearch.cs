@@ -53,7 +53,7 @@ public sealed partial class SqliteCatalogue
         {
             Predicate($"""
                 (CASE WHEN dr.id IS NULL THEN 0 WHEN dr.revision<>i.revision OR dr.binding<>i.binding OR NOT ({present}) THEN 3
-                    WHEN dr.rejected=1 THEN 2 WHEN EXISTS(SELECT 1 FROM archive_operations op WHERE op.state=4 AND json_extract(op.plan,'$.Kind')=0 AND json_extract(op.plan,'$.ReviewVersion')=dr.id) THEN 4 ELSE 1 END)=@review
+                    WHEN dr.rejected=1 THEN 2 WHEN EXISTS(SELECT 1 FROM archive_operations op WHERE op.state=4 AND json_extract(op.plan,'$.Kind') IN(0,3) AND json_extract(op.plan,'$.ReviewVersion')=dr.id) THEN 4 ELSE 1 END)=@review
                 """, "review", (int)review);
         }
         if (query.Camera.Trim().Length > 0) Predicate($"{metadataCurrent} AND filename_contains(m.camera,@camera)", "camera", query.Camera.Trim());

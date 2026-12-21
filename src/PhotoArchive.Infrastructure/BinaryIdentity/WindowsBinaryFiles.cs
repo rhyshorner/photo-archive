@@ -23,9 +23,7 @@ public sealed class WindowsBinaryFiles(WindowsArchiveFileSystem archives) : IBin
             var handle = WindowsDirectoryHandles.OpenBinary(path);
             try
             {
-                var slash = root.Identity.LastIndexOf('/');
-                var volume = slash < 0 ? root.Identity : root.Identity[..slash];
-                var reader = new ReadHandle(path, volume, handle);
+                var reader = new ReadHandle(path, VolumeIdentity(root), handle);
                 reader.Observe();
                 return reader;
             }
@@ -39,6 +37,12 @@ public sealed class WindowsBinaryFiles(WindowsArchiveFileSystem archives) : IBin
         {
             throw WindowsArchiveFileSystem.Translate(exception);
         }
+    }
+
+    internal static string VolumeIdentity(RootEvidence root)
+    {
+        var slash = root.Identity.LastIndexOf('/');
+        return slash < 0 ? root.Identity : root.Identity[..slash];
     }
 
     private sealed class ReadHandle(string path, string volume, SafeFileHandle handle) : IVisualRead

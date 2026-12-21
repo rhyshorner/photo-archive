@@ -144,13 +144,15 @@ public sealed partial class SqliteCatalogue
             WHERE i.id=@photo AND i.revision=@revision AND i.binding=@binding AND i.binding=s.binding AND i.source_id=@source AND s.bound_path=@path AND i.last_job>=s.authoritative_job AND op.state=2
             """, ("operation", Id(plan.Id)), ("photo", Id(plan.Photograph)), ("revision", plan.Revision), ("binding", plan.Binding), ("source", Id(plan.Source)), ("path", plan.Original.Path));
         if (check.ExecuteScalar() is null) throw new InventoryPolicyException("The approved operation or photograph changed.");
-        if (plan.Kind == ArchiveOperationKind.Copy) return;
+        CheckOtherMutation(t, plan.Source, plan.Id);
+        if (plan.Kind is ArchiveOperationKind.EmbeddedJpegReplace or ArchiveOperationKind.Relocate) CheckMutationJobs(t, plan.Source);
+        if (plan.Kind is ArchiveOperationKind.Copy or ArchiveOperationKind.Relocate) return;
         using var review = Command(t, "SELECT 1 FROM description_reviews WHERE id=@id AND occurrence=@photo AND revision=@revision AND binding=@binding AND rejected=0 AND id=(SELECT MAX(id) FROM description_reviews WHERE occurrence=@photo)", ("id", plan.ReviewVersion), ("photo", Id(plan.Photograph)), ("revision", plan.Revision), ("binding", plan.Binding));
         if (review.ExecuteScalar() is null || OperationMetadataKey(t, plan.Photograph) != plan.MetadataKey ||
             plan.PublishedPeople.Count > 0 && !plan.PublishedPeople.SequenceEqual(ConfirmedPeople(t, plan.Photograph).Select(p => p.Name).Distinct().Order()) ||
             plan.PublishedEvents.Count > 0 && !plan.PublishedEvents.SequenceEqual(ConfirmedEventNames(t, plan.Photograph)))
             throw new InventoryPolicyException("Reviewed or observed metadata changed after approval. Prepare a fresh plan.");
-        using var active = Command(t, "SELECT 1 FROM jobs WHERE source_id=@source AND kind IN(0,1) AND state<4", ("source", Id(plan.Source)));
+        using var active = Command(t, "SELECT 1 FROM jobs WHERE source_id=@source AND kind IN(0,1) AND state<4 AND (@mutation=0 OR state=1)", ("source", Id(plan.Source)), ("mutation", plan.Kind == ArchiveOperationKind.EmbeddedJpegReplace));
         if (active.ExecuteScalar() is not null) throw new InventoryPolicyException("Finish active inventory or metadata processing before publishing the approved metadata.");
     }
     internal void PublishOperationFile(ArchiveOperationPlan plan, Action publish) => Write(t =>
@@ -192,7 +194,7 @@ public sealed partial class SqliteCatalogue
     }
     public IReadOnlyList<ArchiveOperationRecord> ArchiveOperations()
     {
-        using var c = Open(); using var q = Command(c, "SELECT plan,state,issue FROM archive_operations ORDER BY CASE WHEN state IN(1,2,3) THEN 0 ELSE 1 END,created_at DESC LIMIT 100"); using var r = q.ExecuteReader(); var result = new List<ArchiveOperationRecord>();
+        using var c = Open(); using var q = Command(c, "SELECT plan,state,issue FROM archive_operations ORDER BY CASE WHEN state IN(1,2,3,6) THEN 0 ELSE 1 END,created_at DESC LIMIT 100"); using var r = q.ExecuteReader(); var result = new List<ArchiveOperationRecord>();
         while (r.Read()) result.Add(new(JsonSerializer.Deserialize<ArchiveOperationPlan>(r.GetString(0))!, (ArchiveOperationState)r.GetInt32(1), Text(r, 2))); return result;
     }
     public IReadOnlyList<ArchiveOperationStep> OperationSteps(Guid id)

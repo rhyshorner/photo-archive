@@ -173,9 +173,12 @@ public sealed partial class SqliteCatalogue : IMetadataStore
     {
         using var connection = Open();
         using var command = Command(connection, """
-            SELECT r.record_json FROM metadata_current m JOIN metadata_runs r ON r.id=m.run_id
+            SELECT r.record_json,m.status,m.issue FROM metadata_current m JOIN metadata_runs r ON r.id=m.run_id
             WHERE m.occurrence_id=@id
             """, ("id", Id(occurrenceId)));
-        return command.ExecuteScalar() is string json ? JsonSerializer.Deserialize<MetadataRecord>(json) : null;
+        using var reader = command.ExecuteReader();
+        if (!reader.Read()) return null;
+        var record = JsonSerializer.Deserialize<MetadataRecord>(reader.GetString(0))!;
+        return record with { Status = (MetadataStatus)reader.GetInt32(1), Issue = Text(reader, 2) };
     }
 }

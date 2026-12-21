@@ -9,8 +9,8 @@ using PhotoArchive.Infrastructure.Metadata;
 
 namespace PhotoArchive.Infrastructure.Inventory;
 
-/// <summary>Explicit fixed-NTFS plans. Every output is a new file, with verified backup and journalled staging.</summary>
-public sealed class ArchiveOperationService(SqliteCatalogue store, TimeProvider time)
+/// <summary>Explicit fixed-NTFS plans with verified independent backups, journalled staging and restricted original-file mutations.</summary>
+public sealed partial class ArchiveOperationService(SqliteCatalogue store, TimeProvider time)
 {
     private readonly WindowsArchiveFileSystem archives = new();
     private readonly Func<string, long> availableBytes = path => new DriveInfo(Path.GetPathRoot(path)!).AvailableFreeSpace;
@@ -119,12 +119,28 @@ public sealed class ArchiveOperationService(SqliteCatalogue store, TimeProvider 
         if (InventoryService.Assess(source, new(SourceAvailability.Available, original.Evidence)).Availability != SourceAvailability.Available) throw new InventoryPolicyException("Source binding needs reconciliation.");
         var backup = Root(backupPath); ExternalRoot(backup);
         var isCopy = kind is ArchiveOperationKind.Copy or ArchiveOperationKind.EmbeddedJpegCopy;
+        var relocate = kind == ArchiveOperationKind.Relocate;
+        var replace = kind == ArchiveOperationKind.EmbeddedJpegReplace;
+        if (relocate && !string.IsNullOrWhiteSpace(destinationPath))
+            throw new InventoryPolicyException("Relocation uses a relative template inside the registered source. Choose an organised copy for other destinations.");
         var destination = isCopy ? Root(destinationPath ?? "") : original;
         if (isCopy) { ExternalRoot(destination); if (ArchivePaths.Overlaps(backup.Path, destination.Path)) throw new InventoryPolicyException("Backup and copy destination must be separate directories."); }
         using var pins = new DirectoryPins(); pins.Pin(ArchivePaths.Resolve(original.Path, Parent(target.RelativePath)), false); pins.Pin(backup.Path, false); pins.Pin(destination.Path, false);
         var inputs = Observe(original, target); var files = new List<OperationFile>();
         var metadataKey = store.OperationMetadataKey(photograph); var metadata = store.ReadMetadata(photograph);
-        string? output = isCopy ? (rule ?? new OrganisationRule("", "{name}{ext}")).Destination(target.FileName, metadata is { Revision: var rev } && rev == target.Revision ? metadata.Projection.CaptureDate : null) : null;
+        string? output = isCopy || relocate ? (rule ?? new OrganisationRule("", "{name}{ext}")).Destination(target.FileName, metadata is { Revision: var rev } && rev == target.Revision ? metadata.Projection.CaptureDate : null) : null;
+        RelocationEvidence? relocation = null;
+        if (relocate)
+        {
+            relocation = PreviewRelocation(original, target, output!, inputs, pins);
+            store.CheckRelocationKey(source.Id, source.Binding, photograph, relocation.DestinationKey);
+        }
+        if (replace)
+        {
+            ValidateReplacementProfile(original, inputs.Image);
+            if (!inputs.Image.Attributes.HasFlag(FileAttributes.Archive))
+                throw new InventoryPolicyException("Original JPEG packet update requires an ordinary file whose archive attribute is already set.");
+        }
         foreach (var stamp in new[] { inputs.Image }.Concat(inputs.Companions.Select(c => c.Stamp!)))
         {
             token.ThrowIfCancellationRequested(); using var pin = new WindowsMetadataFiles(archives).Pin(original.Evidence, stamp);
@@ -134,14 +150,14 @@ public sealed class ArchiveOperationService(SqliteCatalogue store, TimeProvider 
                 var full = Name(stamp.Path).Equals(target.FileName + ".xmp", StringComparison.OrdinalIgnoreCase);
                 path = ArchivePaths.Append(Parent(output!), (full ? Name(output!) : Path.GetFileNameWithoutExtension(Name(output!))) + ".xmp");
             }
-            if (path is not null && Exists(ArchivePaths.Resolve(destination.Path, path))) throw new InventoryPolicyException("A proposed destination already exists. Choose another rule or destination.");
+            if (path is not null && Exists(ArchivePaths.Resolve(destination.Path, path)) && !(relocate && path.Equals(stamp.Path, StringComparison.OrdinalIgnoreCase))) throw new InventoryPolicyException("A proposed destination already exists. Choose another rule or destination.");
             files.Add(new(stamp, HashFile(ArchivePaths.Resolve(original.Path, stamp.Path), token), path));
         }
         if (Observe(original, target).Key != inputs.Key) throw new InventoryPolicyException("Original or companions changed during preview.");
         var id = Guid.NewGuid();
         string? xml = null, sidecarPath = null, retainedSidecarPath = null; long? reviewVersion = null; IReadOnlyList<string> people = [], events = [];
         EmbeddedJpegPayload? embedded = null;
-        if (kind is ArchiveOperationKind.Sidecar or ArchiveOperationKind.EmbeddedJpegCopy)
+        if (kind is ArchiveOperationKind.Sidecar or ArchiveOperationKind.EmbeddedJpegCopy or ArchiveOperationKind.EmbeddedJpegReplace)
         {
             var expected = Path.GetExtension(target.FileName).ToLowerInvariant() switch
             {
@@ -164,7 +180,7 @@ public sealed class ArchiveOperationService(SqliteCatalogue store, TimeProvider 
                 new[] { review.Title, review.Description, review.Rights, review.Headline, review.Credit }.All(string.IsNullOrWhiteSpace))
                 throw new InventoryPolicyException("Select at least one non-empty confirmed field for publication.");
             var keywords = metadata.Assertions.Where(a => a.Field == "keyword").SelectMany(a => a.Value.ValueKind == System.Text.Json.JsonValueKind.Array ? a.Value.EnumerateArray().ToArray() : new[] { a.Value }).Where(v => v.ValueKind == System.Text.Json.JsonValueKind.String).Select(v => v.GetString()!).ToArray();
-            if (kind == ArchiveOperationKind.EmbeddedJpegCopy)
+            if (kind is ArchiveOperationKind.EmbeddedJpegCopy or ArchiveOperationKind.EmbeddedJpegReplace)
             {
                 if (expected != "JPEG" || inputs.Companions.Count != 0)
                     throw new InventoryPolicyException("Embedded JPEG copy requires a detected JPEG without an existing companion.");
@@ -192,16 +208,21 @@ public sealed class ArchiveOperationService(SqliteCatalogue store, TimeProvider 
                 retainedSidecarPath = ArchivePaths.Append(Parent(sidecarPath), ".photoarchive-" + id.ToString("N") + ".previous-xmp");
             }
         }
-        var plan = new ArchiveOperationPlan(id, kind, photograph, target.Revision, source.Id, source.Binding, original, destination, backup, files, sidecarPath, xml, xml is null ? null : HashText(xml), reviewVersion, people, events, time.GetUtcNow(), kind == ArchiveOperationKind.Copy ? null : metadataKey, retainedSidecarPath, embedded, fields, replaceFields);
+        var plan = new ArchiveOperationPlan(id, kind, photograph, target.Revision, source.Id, source.Binding, original, destination, backup, files, sidecarPath, xml, xml is null ? null : HashText(xml), reviewVersion, people, events, time.GetUtcNow(), kind is ArchiveOperationKind.Copy or ArchiveOperationKind.Relocate ? null : metadataKey, retainedSidecarPath, embedded, fields, replaceFields, relocation);
         var steps = new List<ArchiveOperationStep>();
         foreach (var file in files) steps.Add(new(steps.Count, "backup", ArchivePaths.Append(id.ToString("N"), Name(file.Source.Path)), file.Digest, null, false));
-        if (isCopy) foreach (var file in files) steps.Add(new(steps.Count, embedded is null ? "copy" : "embedded-copy", file.Destination!, embedded?.OutputDigest ?? file.Digest, null, false));
+        if (isCopy || relocate) foreach (var file in files) steps.Add(new(steps.Count, relocate ? "relocate" : embedded is null ? "copy" : "embedded-copy", file.Destination!, embedded?.OutputDigest ?? file.Digest, null, false));
+        else if (replace)
+        {
+            steps.Add(new(steps.Count, "replace-image", target.RelativePath, embedded!.OutputDigest, null, false));
+            steps.Add(new(steps.Count, "write-intent", target.RelativePath, files[0].Digest, null, false));
+        }
         else
         {
             if (retainedSidecarPath is not null) steps.Add(new(steps.Count, "retain", retainedSidecarPath, files[1].Digest, null, false));
             steps.Add(new(steps.Count, "sidecar", sidecarPath!, plan.SidecarDigest!, null, false));
         }
-        if (reservedTargets is not null && isCopy)
+        if (reservedTargets is not null && (isCopy || relocate))
         {
             var outputs = files.Select(f => ArchivePaths.Resolve(destination.Path, f.Destination!)).ToArray();
             if (outputs.Distinct(StringComparer.OrdinalIgnoreCase).Count() != outputs.Length || outputs.Any(reservedTargets.Contains)) throw new InventoryPolicyException("Copy destination collides with another photograph in the same preview batch.");
@@ -239,7 +260,7 @@ public sealed class ArchiveOperationService(SqliteCatalogue store, TimeProvider 
     {
         if (step.Role == "sidecar") return new MemoryStream(Encoding.UTF8.GetBytes(plan.SidecarXml!));
         var path = ArchivePaths.Resolve(plan.Original.Path, plan.Files[step.Role == "backup" ? step.Index : step.Index - plan.Files.Count].Source.Path);
-        if (step.Role != "embedded-copy") return OpenVerifiedRead(path);
+        if (step.Role is not ("embedded-copy" or "replace-image")) return OpenVerifiedRead(path);
         using var source = OpenVerifiedRead(path);
         var bytes = JpegEmbeddedXmp.ReadSource(source, token);
         if (Convert.ToHexString(SHA256.HashData(bytes)) != plan.Files[0].Digest || plan.EmbeddedJpeg is null)
@@ -279,6 +300,11 @@ public sealed class ArchiveOperationService(SqliteCatalogue store, TimeProvider 
         using var executionLock = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         var record = store.ReadOperation(operation); var plan = record.Plan;
         if (record.State == ArchiveOperationState.Complete) return;
+        if (plan.Kind is ArchiveOperationKind.EmbeddedJpegReplace or ArchiveOperationKind.Relocate)
+        {
+            ExecuteMutation(record, token, progress, checkpoint);
+            return;
+        }
         if (!Enum.IsDefined(plan.Kind) || plan.Kind == ArchiveOperationKind.EmbeddedJpegCopy && (plan.EmbeddedJpeg is null || plan.Files.Count != 1))
             throw new InventoryPolicyException("The saved operation profile is unsupported.");
         store.ChangeOperation(operation, ArchiveOperationState.Running, null, ArchiveOperationState.Approved, ArchiveOperationState.Running, ArchiveOperationState.Attention);

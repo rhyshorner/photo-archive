@@ -32,7 +32,7 @@ internal sealed class PeopleWindow : Window
         runs.ItemTemplate = new FuncDataTemplate<PeopleRun>((run, _) => new TextBlock { Text = run is null ? "" : $"Run {run.Id} · {run.CreatedAt:g} · {(run.Current ? "published" : "superseded")} · {run.Scope.Label}", TextWrapping = TextWrapping.Wrap });
         var groups = new ListBox();
         groups.ItemTemplate = new FuncDataTemplate<GroupCard>((card, _) => new Border { Padding = new Thickness(8), Child = new TextBlock { Text = card is null ? "" : $"{card.Label}\n{card.Group.Faces} face instances · {card.Group.Photographs} distinct photographs" + (WorkspacePreferences.Active.Mode == ExperienceMode.Developer ? $"\nReference {card.Group.Id}" : "") , TextWrapping = TextWrapping.Wrap } });
-        var representative = new Image { Height = 100, Stretch = Stretch.Uniform, IsVisible = false };
+        var representative = new Image { Height = 80, Stretch = Stretch.Uniform, IsVisible = false };
         var mode = new ComboBox { ItemsSource = new[] { "Selected candidate group", "Unassigned faces", "Ambiguous faces" }, SelectedIndex = 0 };
         var photographs = new CheckBox { Content = "Distinct photograph gallery (clear for face instances)", IsChecked = true };
         var members = new ListBox();
@@ -42,11 +42,12 @@ internal sealed class PeopleWindow : Window
             new TextBlock { Text = card is null ? "" : $"{card.Member.Name}\n{card.Member.Evidence.Strength} · face {card.Member.Evidence.Face}", TextWrapping = TextWrapping.Wrap } } });
         var review = new Button { Content = "Review / name selected candidate group or face" };
         var evidence = new TextBlock { TextWrapping = TextWrapping.Wrap };
-        var inspect = new Button { Content = "Inspect people photograph", IsEnabled = false };
-        var nextGroups = new Button { Content = "Next candidate groups" }; var priorGroups = new Button { Content = "Previous candidate groups" };
-        var nextMembers = new Button { Content = "Next people photographs" }; var priorMembers = new Button { Content = "Previous people photographs" };
+        var inspect = new Button { Content = "Inspect photo", IsEnabled = false };
+        var nextGroups = new Button { Content = "Next groups" }; var priorGroups = new Button { Content = "Previous groups" };
+        var nextMembers = new Button { Content = "Next photos" }; var priorMembers = new Button { Content = "Previous photos" };
         void Name(Control c, string name) => Avalonia.Automation.AutomationProperties.SetName(c, name);
         Name(source, "People discovery source"); Name(folder, "People relative folder"); Name(runs, "People runs"); Name(groups, "Candidate people"); Name(members, "People photographs"); Name(representative, "Candidate representative preview"); Name(mode, "People membership filter");
+        Name(inspect, "Inspect people photograph"); Name(nextGroups, "Next candidate groups"); Name(priorGroups, "Previous candidate groups"); Name(nextMembers, "Next people photographs"); Name(priorMembers, "Previous people photographs");
         var lifetime = new CancellationTokenSource(); var token = lifetime.Token; CancellationTokenSource? load = null;
         var thumbnails = new MapThumbnails(store); var bitmaps = new List<Bitmap>(); Bitmap? representativeBitmap = null;
         int groupOffset = 0, memberOffset = 0, sequence = 0; long? job = null; bool closed = false;
@@ -180,15 +181,14 @@ internal sealed class PeopleWindow : Window
         Grid.SetRow(groups, 1); Grid.SetRow(left.Children[2], 2);
         var right = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 6, Children = {
             new StackPanel { Spacing = 4, Children = { mode, photographs } }, members,
-            new StackPanel { Spacing = 4, Children = { review, new WrapPanel { Children = { priorMembers, nextMembers, inspect } },
-                new Expander { Header = "Candidate evidence", Content = new ScrollViewer { MaxHeight = 130, Content = evidence }, IsExpanded = false } } } } };
+            new StackPanel { Spacing = 4, Children = { review, new WrapPanel { Children = { priorMembers, nextMembers, inspect } } } } } };
         Grid.SetRow(members, 1); Grid.SetRow(right.Children[2], 2);
         var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("2*,3*"), ColumnSpacing = 14, Children = { left, right } };
         Grid.SetColumn(right, 1);
-        var footer = new StackPanel { Spacing = 4, Children = { status, new Expander { Header = "Discovery provenance", IsExpanded = false, Content = provenance } } };
-        var root = new Grid { Margin = new Thickness(16), RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto"), RowSpacing = 8, Children = {
-            new TextBlock { Text = "Recurring people", FontSize = 22 }, runPanel, layout, footer } };
-        Grid.SetRow(runPanel, 1); Grid.SetRow(layout, 2); Grid.SetRow(footer, 3); Content = root;
+        var footer = new StackPanel { Spacing = 4, Children = { status, new Expander { Header = "Discovery and candidate evidence", IsExpanded = false,
+            Content = new ScrollViewer { MaxHeight = 130, Content = new StackPanel { Spacing = 6, Children = { provenance, evidence } } } } } };
+        var root = new Grid { Margin = new Thickness(12), RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 6, Children = { runPanel, layout, footer } };
+        Grid.SetRow(layout, 1); Grid.SetRow(footer, 2); Content = root;
         var timer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         timer.Tick += async (_, _) => await Safe(async () =>
         {
