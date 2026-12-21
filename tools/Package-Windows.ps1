@@ -43,6 +43,10 @@ $notices = Join-Path $package 'third-party'
 New-Item -ItemType Directory -Path $notices | Out-Null
 $lock = Get-Content -Raw -LiteralPath (Join-Path $repo 'src/PhotoArchive.Desktop/packages.lock.json') | ConvertFrom-Json
 $dependencies = $lock.dependencies.'net10.0'.PSObject.Properties
+$appFiles = @(Get-ChildItem -LiteralPath $app -Recurse -File)
+$appByName = $appFiles | Group-Object Name -AsHashTable -AsString
+$appHashes = @{}
+$matchedPayload = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
 $inventory = foreach ($item in $dependencies) {
     if (-not $item.Value.resolved) { continue }
     $id = $item.Name; $versionNumber = $item.Value.resolved
@@ -61,9 +65,30 @@ $inventory = foreach ($item in $dependencies) {
         Copy-Item -LiteralPath $file.FullName -Destination $dest
     }
     $license = if ($meta.license -is [string]) { $meta.license } elseif ($meta.license) { $meta.license.InnerText } else { $meta.licenseUrl }
-    [pscustomobject]@{ Package=$id; Version=$versionNumber; DeclaredLicense=$license; Copyright=[string]$meta.copyright; RetainedNoticeFiles=$licenseFiles.Count; FurtherNoticeReview=($licenseFiles.Count -eq 0) }
+    $payload = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    foreach ($cached in (Get-ChildItem -LiteralPath $dir -Recurse -File | Where-Object { $appByName.ContainsKey($_.Name) })) {
+        foreach ($candidate in $appByName[$cached.Name]) {
+            if ($candidate.Length -ne $cached.Length) { continue }
+            if (-not $appHashes.ContainsKey($candidate.FullName)) {
+                $appHashes[$candidate.FullName] = (Get-FileHash -LiteralPath $candidate.FullName -Algorithm SHA256).Hash
+            }
+            if ((Get-FileHash -LiteralPath $cached.FullName -Algorithm SHA256).Hash -eq $appHashes[$candidate.FullName]) {
+                $relativePath = $candidate.FullName.Substring($app.Length+1).Replace('\','/')
+                [void]$payload.Add($relativePath)
+                [void]$matchedPayload.Add($relativePath)
+            }
+        }
+    }
+    [pscustomobject]@{ Package=$id; Version=$versionNumber; DeclaredLicense=$license; Copyright=[string]$meta.copyright;
+        RetainedNoticeFiles=$licenseFiles.Count; FurtherNoticeReview=($licenseFiles.Count -eq 0);
+        MatchedPackagedFiles=@($payload | Sort-Object) }
 }
 $inventory | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $notices 'packages.json') -Encoding UTF8
+$unmatchedPayload = foreach ($file in $appFiles) {
+    $name = $file.FullName.Substring($app.Length+1).Replace('\','/')
+    if (-not $matchedPayload.Contains($name)) { $name }
+}
+@($unmatchedPayload) | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $notices 'unmatched-app-files.json') -Encoding UTF8
 'Local qualification artifact. Packages without full notice text in the cache require redistribution review. External publication has not been authorised.' | Set-Content -LiteralPath (Join-Path $package 'LOCAL-QUALIFICATION.txt') -Encoding UTF8
 
 $manifest = Get-ChildItem -LiteralPath $package -Recurse -File | Sort-Object FullName | ForEach-Object {

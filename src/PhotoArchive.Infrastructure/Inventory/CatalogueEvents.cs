@@ -40,6 +40,12 @@ public sealed partial class SqliteCatalogue
         using var r = q.ExecuteReader(); var result = new List<ArchiveEvent>(); while (r.Read()) result.Add(ReadArchiveEvent(r)); return result;
     }
 
+    public ArchiveEvent? ArchiveEventById(Guid id)
+    {
+        using var c = Open(); using var q = Command(c, "SELECT id,name,type,parent,confirmed,archived,version,evidence FROM archive_events WHERE id=@id", ("id", Id(id)));
+        using var r = q.ExecuteReader(); return r.Read() ? ReadArchiveEvent(r) : null;
+    }
+
     public ArchiveEvent SaveArchiveEvent(ArchiveEvent item) => Write(t =>
     {
         var name = item.Name.Trim(); var type = item.Type.Trim();
@@ -65,7 +71,7 @@ public sealed partial class SqliteCatalogue
           COALESCE((SELECT run_id FROM ocr_current WHERE occurrence_id=i.id),0)||':'||
           COALESCE((SELECT run_id FROM visual_current WHERE occurrence_id=i.id),0)||':'||
           COALESCE((SELECT MAX(run_id) FROM semantic_current WHERE occurrence_id=i.id),0)||':'||
-          COALESCE((SELECT group_concat(review,',') FROM (SELECT review FROM identity_current WHERE occurrence=i.id AND revision=i.revision AND binding=i.binding ORDER BY review)),''))
+          COALESCE((SELECT group_concat(evidence,',') FROM (SELECT ic.review||':'||COALESCE(np.version,0) AS evidence FROM identity_current ic JOIN identity_reviews ir ON ir.id=ic.review LEFT JOIN named_people np ON np.id=ir.person WHERE ic.occurrence=i.id AND ic.revision=i.revision AND ic.binding=i.binding ORDER BY ic.review)),''))
         """;
     private const string EventPhotoColumns = "i.row_id,i.id,i.source_id,s.name,i.file_name,i.relative_path,i.revision,(" + AvailabilitySql + "),m.capture_date,(" + MetadataStatusSql + ")";
 
@@ -73,8 +79,8 @@ public sealed partial class SqliteCatalogue
     {
         using var c = Open(); using var q = Command(c, $"""
             SELECT {EventPhotoColumns},em.decision,em.version,em.evidence,
-            em.revision=i.revision AND em.binding=i.binding AND i.binding=s.binding AND i.last_job>=s.authoritative_job AND (em.decision<>0 OR em.metadata_run=m.run_id AND em.input_key=({EventInputKeySql})),
-            (SELECT COUNT(*) FROM event_members other JOIN archive_events ae ON ae.id=other.event_id WHERE other.occurrence=i.id AND other.event_id<>em.event_id AND other.decision=0 AND other.revision=i.revision AND other.binding=i.binding AND other.metadata_run=m.run_id AND ae.archived=0)
+            COALESCE(em.revision=i.revision AND em.binding=i.binding AND i.binding=s.binding AND i.last_job>=s.authoritative_job AND (em.decision<>0 OR em.metadata_run=m.run_id AND em.input_key=({EventInputKeySql})),0),
+            (SELECT COUNT(*) FROM event_members other JOIN archive_events ae ON ae.id=other.event_id WHERE other.occurrence=i.id AND other.event_id<>em.event_id AND other.decision=0 AND other.revision=i.revision AND other.binding=i.binding AND other.metadata_run=m.run_id AND other.input_key=({EventInputKeySql}) AND ae.archived=0)
             FROM event_members em JOIN occurrences i ON i.id=em.occurrence JOIN sources s ON s.id=i.source_id LEFT JOIN metadata_current m ON m.occurrence_id=i.id
             WHERE em.event_id=@id ORDER BY i.row_id LIMIT 100 OFFSET @offset
             """, ("id", Id(eventId)), ("offset", Math.Max(0, offset)));
@@ -198,7 +204,13 @@ public sealed partial class SqliteCatalogue
                 var vector = examined <= 10000 && !r.IsDBNull(24) ? SemanticVectors.Decode((byte[])r[24],r.GetInt32(25)) : null;
                 rows.Add(new(photo, date, r.GetInt64(10), r.IsDBNull(11) ? null : r.GetDouble(11), r.IsDBNull(12) ? null : r.GetDouble(12), people, Text(r, 14), camera,r.GetString(18),r.IsDBNull(19)?null:unchecked((ulong)r.GetInt64(19)),Text(r,20),terms,Text(r,23),vector)); bindings[photo.Id] = r.GetInt64(17);
             }
-        var key = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(rows.Select(r => r with { People = r.People.Order().ToArray() }))));
+        using var fingerprint = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        foreach (var row in rows)
+        {
+            token.ThrowIfCancellationRequested();
+            fingerprint.AppendData(JsonSerializer.SerializeToUtf8Bytes(row with { People = row.People.Order().ToArray() }));
+        }
+        var key = Convert.ToHexString(fingerprint.GetHashAndReset());
         return (rows,bindings,key);
     }
 

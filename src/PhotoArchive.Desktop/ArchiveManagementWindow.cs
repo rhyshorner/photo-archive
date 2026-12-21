@@ -24,20 +24,29 @@ internal sealed class ArchiveManagementWindow : Window
         var service = new ArchiveOperationService(store, TimeProvider.System); var lifetime = new CancellationTokenSource(); CancellationTokenSource? running = null;
         var status = new TextBlock { Text = "Choose a photograph in Photo explorer to review and prepare a new plan. Saved plans can be inspected and resumed here.", TextWrapping = TextWrapping.Wrap };
         var title = new TextBox { PlaceholderText = "Reviewed title" }; var description = new TextBox { PlaceholderText = "Reviewed description", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 100 };
+        var rights = new TextBox { PlaceholderText = "Reviewed rights statement" };
+        var headline = new TextBox { PlaceholderText = "Reviewed headline" };
+        var observed = new TextBox { IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MaxHeight = 180 };
         var keywords = new TextBox { PlaceholderText = "Reviewed keywords, separated by commas" }; var useAi = new Button { Content = "Load AI suggestion for review" }; var useObserved = new Button { Content = "Load existing observed text" };
         var useDerived = new Button { Content = "Load current context-enriched description" }; var save = new Button { Content = "Confirm displayed description fields" }; var reject = new Button { Content = "Reject displayed suggestion" };
+        var bulkRights = new Button { Content = $"Confirm rights for {selection?.Count ?? 0} new reviews", IsVisible = selection is { Count: > 1 } };
         var overwriteReview = new CheckBox { Content = "Explicitly replace previous human review" }; var publishPeople = new CheckBox { Content = "Include human-confirmed names in new sidecar" };
         var publishEvents = new CheckBox { Content = "Include confirmed event names in new sidecar" };
         var backup = new TextBox { PlaceholderText = "Choose separate backup folder", IsReadOnly = true, Text = WorkspacePreferences.Active.DefaultBackup }; var pickBackup = new Button { Content = "Choose backup folder" };
         var destination = new TextBox { PlaceholderText = "Choose separate copy destination", IsReadOnly = true }; var pickDestination = new Button { Content = "Choose copy destination" };
         var folderRule = new TextBox { Text = "{year}/{month}", PlaceholderText = "Relative folder template" }; var nameRule = new TextBox { Text = "{name}{ext}", PlaceholderText = "Filename template" };
-        var sidecar = new Button { Content = "Preview XMP publication / merge" }; var copy = new Button { Content = selection is { Count: > 1 } ? $"Preview {selection.Count} organised copies" : "Preview organised copy" };
+        var sidecar = new Button { Content = selection is { Count: > 1 } ? $"Preview XMP for {selection.Count} reviewed photos" : "Preview XMP publication / merge" }; var copy = new Button { Content = selection is { Count: > 1 } ? $"Preview {selection.Count} organised copies" : "Preview organised copy" };
         var plans = new ListBox { Height = 180, SelectionMode = SelectionMode.Multiple }; var preview = new TextBox { IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 220 };
         var approval = new CheckBox { Content = "I approve this exact saved plan, backup and destinations" }; var execute = new Button { Content = "Approve and execute / resume", IsEnabled = false };
         var restore = new Button { Content = "Restore retained original companion", IsEnabled = false };
         var cancel = new Button { Content = "Cancel current execution", IsEnabled = false }; var refresh = new Button { Content = "Refresh saved plans" };
+        foreach (var field in new[] { title, description, keywords, rights, headline, backup, destination, folderRule, nameRule })
+            Avalonia.Automation.AutomationProperties.SetName(field, field.PlaceholderText ?? "Review field");
+        Avalonia.Automation.AutomationProperties.SetName(observed, "Current observed metadata values");
+        Avalonia.Automation.AutomationProperties.SetName(plans, "Saved operation plans");
+        Avalonia.Automation.AutomationProperties.SetName(preview, "Exact proposed operation");
         var imageName = new TextBlock { Text = photograph?.Name ?? "Saved operation plans", FontSize = 20 };
-        ReviewedDescription? reviewed = null; bool busy = false; string provenance = "manual text review";
+        ReviewedDescription? reviewed = null; bool busy = false; bool selectingPlans = false; string provenance = "manual text review";
         async Task Safe(Func<CancellationToken, Task> work)
         {
             if (busy || lifetime.IsCancellationRequested) return; busy = true; running = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token); var token = running.Token; cancel.IsEnabled = true;
@@ -53,7 +62,7 @@ internal sealed class ArchiveManagementWindow : Window
             if (items.FirstOrDefault()?.TryGetLocalPath() is { } path) field.Text = path;
         }
         pickBackup.Click += async (_, _) => await Pick(backup); pickDestination.Click += async (_, _) => await Pick(destination);
-        void LoadReview(ReviewedDescription r) { title.Text = r.Title; description.Text = r.Description; keywords.Text = string.Join(", ", r.Keywords); reviewed = r; provenance = r.Provenance; }
+        void LoadReview(ReviewedDescription r) { title.Text = r.Title; description.Text = r.Description; keywords.Text = string.Join(", ", r.Keywords); rights.Text = r.Rights; headline.Text = r.Headline; reviewed = r; provenance = r.Provenance; }
         async Task Refresh(Guid? select = null)
         {
             var list = await Task.Run(store.ArchiveOperations, lifetime.Token); if (lifetime.IsCancellationRequested) return;
@@ -75,7 +84,7 @@ internal sealed class ArchiveManagementWindow : Window
             }
             preview.Text=string.Join("\n\n----------------\n\n",texts); execute.IsEnabled=eligible;
         }
-        plans.SelectionChanged += (_, _) => { try { ShowPlan(); } catch (Exception e) when (e is InventoryPolicyException or Microsoft.Data.Sqlite.SqliteException) { status.Text = "Refresh the operation list."; } };
+        plans.SelectionChanged += (_, _) => { if (selectingPlans) return; try { ShowPlan(); } catch (Exception e) when (e is InventoryPolicyException or Microsoft.Data.Sqlite.SqliteException) { status.Text = "Refresh the operation list."; } };
         useAi.Click += async (_, _) => await Safe(async token =>
         {
             if (photograph is not { } h) return; var suggestion = await Task.Run(() => store.ReadDescription(h.Id), token);
@@ -88,15 +97,24 @@ internal sealed class ArchiveManagementWindow : Window
         {
             if (photograph is not { } h) return; var metadata = await Task.Run(() => store.ReadMetadata(h.Id), token); if (metadata is null || metadata.Revision != h.Revision) return;
             string? Value(string field) => metadata.Assertions.FirstOrDefault(a => a.Field == field && a.Value.ValueKind == System.Text.Json.JsonValueKind.String)?.Value.GetString();
-            title.Text = Value("title"); description.Text = Value("description") ?? Value("caption"); keywords.Text = string.Join(", ", metadata.Assertions.Where(a => a.Field == "keyword" && a.Value.ValueKind == System.Text.Json.JsonValueKind.String).Select(a => a.Value.GetString())); provenance = "human review of observed text";
+            rights.Text = Value("rights"); headline.Text = Value("headline"); title.Text = Value("title"); description.Text = Value("description") ?? Value("caption"); keywords.Text = string.Join(", ", metadata.Assertions.Where(a => a.Field == "keyword" && a.Value.ValueKind == System.Text.Json.JsonValueKind.String).Select(a => a.Value.GetString())); provenance = "human review of observed text";
         });
         async Task Save(bool rejected, CancellationToken token)
         {
             if (photograph is not { } h) return;
             if (reviewed is not null && overwriteReview.IsChecked != true) { status.Text = "Check explicit replacement before changing a saved human decision."; return; }
-            var data = new ReviewedDescription(h.Id, h.Revision, reviewed?.Version ?? 0, title.Text, description.Text, (keywords.Text ?? "").Split(','), provenance, DateTimeOffset.UtcNow, rejected);
+            var data = new ReviewedDescription(h.Id, h.Revision, reviewed?.Version ?? 0, title.Text, description.Text, (keywords.Text ?? "").Split(','), provenance, DateTimeOffset.UtcNow, rejected, rights.Text, headline.Text);
             reviewed = await Task.Run(() => store.SaveReviewedDescription(data), token); overwriteReview.IsChecked = false; status.Text = rejected ? "Rejection saved privately." : "Confirmed fields saved privately. Preview publication separately.";
         }
+        bulkRights.Click += async (_, _) => await Safe(async token =>
+        {
+            if (selection is not { Count: > 1 } || string.IsNullOrWhiteSpace(rights.Text)) { status.Text = "Enter the rights statement for all selected photographs."; return; }
+            var choices = selection.Select(p => (p.Id, p.Revision)).ToArray();
+            var statement = rights.Text;
+            var saved = await Task.Run(() => store.ConfirmNewRightsReviews(choices, statement), token);
+            if (photograph is { } h && saved.FirstOrDefault(r => r.Photograph == h.Id) is { } first) LoadReview(first);
+            status.Text = $"Rights confirmed for {saved.Count} photographs. Each now has a private review.";
+        });
         save.Click += async (_, _) => await Safe(token => Save(false, token)); reject.Click += async (_, _) => await Safe(token => Save(true, token));
         async Task Preview(ArchiveOperationKind kind, CancellationToken token)
         {
@@ -104,7 +122,7 @@ internal sealed class ArchiveManagementWindow : Window
             var backupPath = backup.Text; var dest = destination.Text; var rule = new OrganisationRule(folderRule.Text ?? "", nameRule.Text ?? "");
             var people = publishPeople.IsChecked == true; var events = publishEvents.IsChecked == true;
             status.Text = "Reading original and companion stamps and hashes for the plan…";
-            var requested = kind==ArchiveOperationKind.Copy && selection is { Count: > 1 } ? selection : new[]{h};
+            var requested = selection is { Count: > 1 } ? selection : new[]{h};
             var created=new List<Guid>(); var reserved = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             try
             {
@@ -117,7 +135,18 @@ internal sealed class ArchiveManagementWindow : Window
             }
             finally
             {
-                if(!lifetime.IsCancellationRequested){await Refresh(created.FirstOrDefault());if(created.Count>0){plans.SelectedItems!.Clear();foreach(var saved in ((IEnumerable<SavedPlan>)plans.ItemsSource!).Where(s=>created.Contains(s.Record.Plan.Id)))plans.SelectedItems.Add(saved);}}
+                if(!lifetime.IsCancellationRequested){await Refresh(created.FirstOrDefault());if(created.Count>0){
+                    var rows = ((IEnumerable<SavedPlan>)plans.ItemsSource!).ToList();
+                    foreach (var id in created.Where(id => rows.All(r => r.Record.Plan.Id != id))) rows.Add(new(store.ReadOperation(id)));
+                    selectingPlans = true;
+                    try
+                    {
+                        plans.ItemsSource = rows;
+                        plans.SelectedItems!.Clear();
+                        foreach (var saved in rows.Where(s => created.Contains(s.Record.Plan.Id))) plans.SelectedItems.Add(saved);
+                    }
+                    finally { selectingPlans = false; }
+                    ShowPlan();}}
             }
         }
         sidecar.Click += async (_, _) => await Safe(token => Preview(ArchiveOperationKind.Sidecar, token)); copy.Click += async (_, _) => await Safe(token => Preview(ArchiveOperationKind.Copy, token));
@@ -126,24 +155,36 @@ internal sealed class ArchiveManagementWindow : Window
             var selected=plans.SelectedItems!.OfType<SavedPlan>().ToArray();
             if(selected.Length==0 || approval.IsChecked!=true){status.Text="Review and explicitly approve the selected saved plans.";return;}
             var ids=selected.Select(p=>p.Record.Plan.Id).ToArray();
+            var publishedSources = new HashSet<Guid>();
             foreach(var id in ids)
             {
                 token.ThrowIfCancellationRequested();var current=await Task.Run(()=>store.ReadOperation(id),token);
+                if (current.Plan.Kind == ArchiveOperationKind.Sidecar && publishedSources.Contains(current.Plan.Source))
+                {
+                    status.Text = "Waiting for the previous photograph's metadata reindex. Cancel to resume remaining saved plans later.";
+                    while (await Task.Run(() => store.Jobs(100).Any(j => j.SourceId == current.Plan.Source && j.Kind == JobKind.Metadata && j.State < JobState.Completed), token))
+                        await Task.Delay(500, token);
+                }
                 if(current.State==ArchiveOperationState.Draft)await Task.Run(()=>store.ApproveOperation(id),token);
                 var progress=new Progress<int>(n=>{if(!lifetime.IsCancellationRequested)status.Text=$"Verified {n} operation steps?";});
-                try{await Task.Run(()=>service.Execute(id,token,n=>((IProgress<int>)progress).Report(n)),token);status.Text="Operation completed and verified. Originals retained.";}
+                try{await Task.Run(()=>service.Execute(id,token,n=>((IProgress<int>)progress).Report(n)),token);if (current.Plan.Kind == ArchiveOperationKind.Sidecar) publishedSources.Add(current.Plan.Source); status.Text="Operation completed and verified. Originals retained.";}
                 catch{if(!lifetime.IsCancellationRequested)await Refresh(id);throw;}
             }
             if(!lifetime.IsCancellationRequested)await Refresh(ids[^1]);
         });
         restore.Click += async (_,_) => await Safe(async token => { if(plans.SelectedItems!.Count!=1 || plans.SelectedItem is not SavedPlan selected || approval.IsChecked != true){status.Text="Explicitly approve restoration of the retained original companion.";return;} await Task.Run(()=>service.RestoreRetainedCompanion(selected.Record.Plan.Id,token),token);await Refresh(selected.Record.Plan.Id);status.Text="Original companion restored; prepare a fresh publication plan if needed."; });
         refresh.Click += async (_, _) => await Safe(_ => Refresh()); cancel.Click += (_, _) => running?.Cancel();
-        var left = new StackPanel { Spacing = 8, IsEnabled = photograph is not null, Children = { imageName, useObserved, useAi, useDerived, title, description, keywords, overwriteReview, save, reject,
-            new Separator(), new TextBlock { Text = "XMP sidecar publication" , FontWeight = FontWeight.SemiBold }, publishPeople, publishEvents, new TextBlock { Text = "Existing unambiguous compatible XMP companions are preserved in verified backups and retained files. Original photograph bytes are preserved.", TextWrapping = TextWrapping.Wrap }, backup, pickBackup, sidecar,
+        var left = new StackPanel { Spacing = 8, IsEnabled = photograph is not null, Children = { imageName, useObserved, useAi, useDerived, new TextBlock { Text = "Current observed values", FontWeight = FontWeight.SemiBold }, observed, title, description, keywords, rights, headline, overwriteReview, save, reject, bulkRights,
+            new Separator(), new TextBlock { Text = "XMP sidecar publication" , FontWeight = FontWeight.SemiBold }, new TextBlock { Text = selection is { Count: > 1 } ? "Each selected photograph must have its own current confirmed review before batch preview. The individual fields above apply to the first photograph. Bulk rights review requires every selected photograph to have no previous review." : "Blank review fields are omitted from publication.", TextWrapping = TextWrapping.Wrap }, publishPeople, publishEvents, new TextBlock { Text = "Existing unambiguous compatible XMP companions are preserved in verified backups and retained files. Original photograph bytes are preserved.", TextWrapping = TextWrapping.Wrap }, backup, pickBackup, sidecar,
             new Separator(), new TextBlock { Text = "Organised copy", FontWeight = FontWeight.SemiBold }, destination, pickDestination, new TextBlock { Text = "Templates: {year}, {month}, {date}, {name}, {ext}", TextWrapping = TextWrapping.Wrap }, folderRule, nameRule, copy } };
         var right = new StackPanel { Spacing = 8, Children = { new TextBlock { Text = "Saved plans and recovery", FontSize = 20 }, refresh, plans, preview, approval, execute, restore, cancel, status } };
         var grid = new Grid { Margin = new Thickness(16), ColumnDefinitions = new ColumnDefinitions("380,*"), ColumnSpacing = 16, Children = { new ScrollViewer { Content = left }, new ScrollViewer { Content = right } } }; Grid.SetColumn(grid.Children[1], 1); Content = grid;
-        Opened += async (_, _) => await Safe(async token => { if (photograph is { } h) { var value = await Task.Run(() => store.ReadReviewedDescription(h.Id), token); if (value is not null) LoadReview(value); } await Refresh(); });
+        Opened += async (_, _) => await Safe(async token => { if (photograph is { } h) { var value = await Task.Run(() => store.ReadReviewedDescription(h.Id), token); if (value is not null) LoadReview(value);
+            var record = await Task.Run(() => store.ReadMetadata(h.Id), token);
+            observed.Text = record is null ? "No extracted metadata." :
+                string.Join("\n", record.Assertions.Where(a => a.Field is "title" or "description" or "caption" or "keyword" or "rights" or "headline")
+                    .Select(a => $"{a.Field}{(a.Language is null ? "" : $" ({a.Language})")}: {a.Value} [{string.Join(", ", record.Evidence.Where(e => a.EvidenceIds.Contains(e.Id)).Select(e => e.Origin + " " + e.Tag.Group).Distinct())}]")) +
+                (record.Conflicts.Count == 0 ? "" : "\nConflicts: " + string.Join(", ", record.Conflicts)); } await Refresh(); });
         Closed += (_, _) => { lifetime.Cancel(); running?.Cancel(); };
     }
 }

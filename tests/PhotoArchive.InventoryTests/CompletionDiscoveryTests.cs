@@ -109,8 +109,83 @@ public sealed class CompletionDiscoveryTests
         Assert.Empty(EventDiscovery.Suggest([a,b with { TextTokens=["market"] }],default));
         Assert.Empty(EventDiscovery.Suggest([a,b with { SemanticSpace="incompatible" }],default));
         Assert.Empty(EventDiscovery.Suggest([a with { Latitude=0,Longitude=0 },b with { Latitude=0,Longitude=10 }],default));
+        Assert.Empty(EventDiscovery.Suggest([a,b with { Date="2026-03-01T12:30:00+10:00" }],default));
+        Assert.Empty(EventDiscovery.Suggest([a,b with { Date="2026-03-01T10:02:00" }],default));
+        Assert.Empty(EventDiscovery.Suggest([a,b with { Date="2026-03-01" }],default));
+        Assert.Single(EventDiscovery.Suggest([a with { Semantic=null, Perceptual=3, VisualProfile="fixture" }, b with { Semantic=null, Perceptual=3, VisualProfile="fixture" }],default));
     }
 
+    [Theory]
+    [InlineData(10000)]
+    [InlineData(100000)]
+    public async Task Catalogue_event_discovery_reuses_proposals_and_preserves_human_membership(int count)
+    {
+        using var f = new Fixture();
+        f.Put("seed.jpg");
+        var files = new WindowsArchiveFileSystem();
+        var source = f.Service(files).Register(f.Archive, "Synthetic event scale");
+        f.Store.Enqueue(source.Id);
+        while (await f.Worker(files).RunNextAsync()) { }
+        using (var c = f.Connect())
+        using (var q = c.CreateCommand())
+        {
+            q.CommandText = """
+                WITH RECURSIVE numbers(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM numbers WHERE n<@count)
+                INSERT INTO occurrences(id,source_id,binding,path_key,relative_path,file_name,extension,format,size,modified_ticks,attributes,first_seen,last_seen,revision,last_job)
+                SELECT lower(hex(randomblob(16))),source_id,binding,'occasion-'||((n-1)/20)||'/'||n||'.jpg','occasion-'||((n-1)/20)||'/'||n||'.jpg',
+                    n||'.jpg',extension,format,size,modified_ticks,attributes,first_seen,last_seen,revision,last_job
+                FROM numbers CROSS JOIN occurrences WHERE row_id=1;
+                INSERT INTO metadata_runs(occurrence_id,revision,provider_key,input_key,record_json)
+                SELECT id,revision,'synthetic','synthetic','{"Assertions":[{"Field":"date","Qualifier":"capture","Value":{"offset":"+00:00"}}]}' FROM occurrences WHERE row_id>1;
+                INSERT INTO metadata_current(occurrence_id,revision,run_id,status,capture_date,camera)
+                SELECT occurrence_id,revision,id,1,strftime('%Y-%m-%dT%H:%M:%S','2020-01-01',((id-1)/20)||' days',((id-1)%20)||' minutes'),'fixture' FROM metadata_runs;
+                """;
+            q.Parameters.AddWithValue("@count", count); q.ExecuteNonQuery();
+        }
+        var worker = new ScanWorker(f.Store, files, f.Clock, events: new EventWorker(f.Store));
+        var watch = Stopwatch.StartNew();
+        var job = f.Store.EnqueueEventDiscovery(new(source.Id, "", true));
+        while (await worker.RunNextAsync()) { }
+        Assert.Equal(count / 20, f.Store.Job(job).Candidates);
+        var initialMs = watch.Elapsed.TotalMilliseconds;
+        var candidate = f.Store.ArchiveEvents()[0];
+        var member = f.Store.EventPhotos(candidate.Id)[0];
+        f.Store.SaveArchiveEvent(candidate with { Confirmed = true, Name = "Confirmed synthetic occasion" });
+        f.Store.ReviewEvent(candidate.Id, [new(member.Photo.Id, member.Photo.Revision, member.Version)], EventDecision.Confirmed);
+        watch.Restart();
+        job = f.Store.EnqueueEventDiscovery(new(source.Id, "", true));
+        while (await worker.RunNextAsync()) { }
+        Assert.Equal(0, f.Store.Job(job).Candidates);
+        Assert.Equal(EventDecision.Confirmed, f.Store.EventPhotos(candidate.Id)[0].Decision);
+        Assert.Single(f.Store.SearchPhotos(new(Event: candidate.Id)).Items);
+        File.WriteAllText(Path.Combine(Path.GetDirectoryName(Fixture.FixtureRoot)!, "completion", $"event-catalogue-{count}.json"),
+            JsonSerializer.Serialize(new { Count = count, Proposals = count / 20, InitialMs = initialMs, RepeatedMs = watch.Elapsed.TotalMilliseconds }));
+    }
+    [Theory]
+    [InlineData(10000)]
+    [InlineData(100000)]
+    public void Event_discovery_at_representative_scope_sizes(int count)
+    {
+        var source = Guid.NewGuid();
+        var start = new DateTimeOffset(2020, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var rows = Enumerable.Range(0, count).Select(i =>
+        {
+            var date = start.AddDays(i / 20).AddMinutes(i % 20);
+            return new EventObservation(new(i, Guid.NewGuid(), source, "Synthetic", "fixture.jpg", $"occasion-{i / 20}/fixture.jpg", 1,
+                FileAvailability.Present, date.ToString("yyyy-MM-dd"), Application.Metadata.MetadataStatus.Complete),
+                date.ToString("O"), i + 1, null, null, [], "occasion", "camera");
+        }).ToArray();
+        var stopwatch = Stopwatch.StartNew();
+        var result = EventDiscovery.Suggest(rows, default);
+        var elapsed = stopwatch.Elapsed.TotalMilliseconds;
+        Assert.Equal(count / 20, result.Count);
+        Assert.All(result, p => Assert.Equal(20, p.Members.Count));
+        Assert.Equal(count, result.SelectMany(p => p.Members).Select(m => m.Photo.Id).Distinct().Count());
+        using var cancelled = new CancellationTokenSource(); cancelled.Cancel();
+        Assert.Throws<OperationCanceledException>(() => EventDiscovery.Suggest(rows, cancelled.Token));
+        File.WriteAllText(Path.Combine(Path.GetDirectoryName(Fixture.FixtureRoot)!, "completion", $"event-discovery-{count}.json"),
+            JsonSerializer.Serialize(new { Count = count, Proposals = result.Count, ElapsedMs = elapsed, Scope = "Grouping algorithm only" }));
+    }
     [Fact]
     public void Opt_in_combined_search_on_retained_100k_synthetic_vectors_and_ocr()
     {

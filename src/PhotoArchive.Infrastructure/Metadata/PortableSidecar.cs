@@ -12,6 +12,7 @@ internal static class PortableSidecar
     private static readonly XNamespace Rdf = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
     private static readonly XNamespace Dc = "http://purl.org/dc/elements/1.1/";
     private static readonly XNamespace Iptc = "http://iptc.org/std/Iptc4xmpExt/2008-02-29/";
+    private static readonly XNamespace Photoshop = "http://ns.adobe.com/photoshop/1.0/";
     private static readonly XNamespace Pa = "urn:photoarchive:metadata:1";
 
     public static string Create(ReviewedDescription reviewed, IReadOnlyList<string> people, IReadOnlyList<string> events, IReadOnlyList<string> observedKeywords)
@@ -28,6 +29,8 @@ internal static class PortableSidecar
         XElement List(XName tag, IEnumerable<string> values) => new(tag, new XElement(Rdf + "Bag", values.Select(v => new XElement(Rdf + "li", v))));
         if (!string.IsNullOrWhiteSpace(reviewed.Title)) Add(Language(Dc + "title", reviewed.Title));
         if (!string.IsNullOrWhiteSpace(reviewed.Description)) Add(Language(Dc + "description", reviewed.Description));
+        if (!string.IsNullOrWhiteSpace(reviewed.Rights)) Add(Language(Dc + "rights", reviewed.Rights));
+        if (!string.IsNullOrWhiteSpace(reviewed.Headline)) Add(new XElement(Photoshop + "Headline", reviewed.Headline));
         if (reviewed.Keywords.Length > 0)
         {
             description.Add(List(Dc + "subject", observedKeywords.Concat(reviewed.Keywords).Distinct(StringComparer.OrdinalIgnoreCase)));
@@ -48,6 +51,9 @@ internal static class PortableSidecar
         if (!string.IsNullOrEmpty(reviewed.Title) && !parsed.Tags.Any(t => t.Tag.Equals("title", StringComparison.OrdinalIgnoreCase) && t.Raw.GetString() == reviewed.Title) ||
             !string.IsNullOrEmpty(reviewed.Description) && !parsed.Tags.Any(t => t.Tag.Equals("description", StringComparison.OrdinalIgnoreCase) && t.Raw.GetString() == reviewed.Description))
             throw new InvalidDataException("Sidecar language alternative round-trip failed.");
+        foreach (var (field, value) in new[] { ("rights", reviewed.Rights), ("Headline", reviewed.Headline) })
+            if (!string.IsNullOrWhiteSpace(value) && !parsed.Tags.Any(t => t.Tag.Equals(field, StringComparison.OrdinalIgnoreCase) && t.Raw.ValueKind == System.Text.Json.JsonValueKind.String && t.Raw.GetString() == value))
+                throw new InvalidDataException("Additional reviewed field round-trip failed.");
         return xml;
     }
 

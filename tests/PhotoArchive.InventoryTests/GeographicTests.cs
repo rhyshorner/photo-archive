@@ -119,7 +119,7 @@ public sealed class GeographicTests(ITestOutputHelper output)
         using var migrated = new SqliteCatalogue(fixture.Catalogue, fixture.Clock);
         using (var connection = fixture.Connect()) using (var command = connection.CreateCommand())
         {
-            command.CommandText = "PRAGMA user_version"; Assert.Equal(23L, command.ExecuteScalar());
+            command.CommandText = "PRAGMA user_version"; Assert.Equal(24L, command.ExecuteScalar());
             command.CommandText = "SELECT COUNT(*) FROM metadata_runs"; Assert.Equal(130L, command.ExecuteScalar());
             command.CommandText = """
                 CREATE TRIGGER interrupt_geography BEFORE INSERT ON geographic_current WHEN new.occurrence_row>=65

@@ -30,8 +30,11 @@ public sealed class ArchiveOperationTests
     public async Task Explicit_sidecar_publication_verifies_backup_original_and_round_trip_and_refuses_existing_companion()
     {
         using var f = new Fixture(); var (photo, original, backup, _) = await Seed(f); var hash = Digest(original);
-        var review = f.Store.SaveReviewedDescription(new(photo, 1, 0, "Reviewed fixture", "Owner-confirmed & preserved <text>", ["fixture", "local"], "manual review", f.Clock.GetUtcNow()));
+        var review = f.Store.SaveReviewedDescription(new(photo, 1, 0, "Reviewed fixture", "Owner-confirmed & preserved <text>", ["fixture", "local"], "manual review", f.Clock.GetUtcNow(), Rights: "Fixture reviewed rights", Headline: "Fixture headline"));
         Assert.Throws<InventoryPolicyException>(() => f.Store.SaveReviewedDescription(review with { Version = 0 }));
+        Assert.Equal(review.Rights, f.Store.ReadReviewedDescription(photo)!.Rights);
+        Assert.Equal(review.Headline, f.Store.ReadReviewedDescription(photo)!.Headline);
+        Assert.Single(f.Store.SearchPhotos(new(Text: "Fixture headline")).Items);
         var service = new ArchiveOperationService(f.Store, f.Clock); var plan = service.Preview(photo, ArchiveOperationKind.Sidecar, backup);
         Assert.Single(f.Store.SearchPhotos(new(Review: DescriptionReviewState.Confirmed, Text: "Owner-confirmed")).Items);
         Assert.False(File.Exists(original + ".xmp")); Assert.Throws<InventoryPolicyException>(() => service.Execute(plan.Id));
@@ -42,6 +45,8 @@ public sealed class ArchiveOperationTests
         Assert.Equal(hash, Digest(Path.Combine(backup, plan.Id.ToString("N"), "fixture.jpg"))); Assert.All(f.Store.OperationSteps(plan.Id), s => Assert.True(s.Complete));
         using var stream = File.OpenRead(original + ".xmp"); var result = XmpReader.Read(stream);
         Assert.Contains(result.Tags, t => t.Tag.Equals("description", StringComparison.OrdinalIgnoreCase) && t.Raw.GetString() == review.Description);
+        Assert.Contains(result.Tags, t => t.Tag.Equals("rights", StringComparison.OrdinalIgnoreCase) && t.Raw.GetString() == review.Rights);
+        Assert.Contains(result.Tags, t => t.Tag.Equals("headline", StringComparison.OrdinalIgnoreCase) && t.Raw.GetString() == review.Headline);
         Assert.Throws<InventoryPolicyException>(() => service.Preview(photo, ArchiveOperationKind.Sidecar, backup));
     }
 
@@ -77,6 +82,100 @@ public sealed class ArchiveOperationTests
         Assert.Equal(ArchiveOperationState.Attention, f.Store.ReadOperation(second.Id).State);
     }
 
+    [ExifToolFact]
+    public async Task Detected_png_and_tiff_sidecar_publication_preserves_original_and_merges_companion()
+    {
+        using var f = new Fixture();
+        var png = Path.Combine(f.Archive, "fixture.png");
+        var tiff = Path.Combine(f.Archive, "fixture.tif");
+        File.WriteAllBytes(png, MetadataFixtures.Png());
+        File.WriteAllBytes(tiff, MetadataFixtures.Tiff());
+        File.WriteAllText(tiff + ".xmp", MetadataFixtures.Xmp);
+        File.Copy(png, Path.Combine(f.Archive, "mislabeled.jpg"));
+        var backup = Path.Combine(f.Base, "backup"); Directory.CreateDirectory(backup);
+        var files = new WindowsArchiveFileSystem(); var source = f.Service(files).Register(f.Archive, "Synthetic format publication");
+        f.Store.Enqueue(source.Id); while (await f.Worker(files).RunNextAsync()) { }
+        using var provider = new ExifToolProvider(Environment.GetEnvironmentVariable("PHOTOARCHIVE_EXIFTOOL"));
+        var metadata = new MetadataWorker(f.Store, f.Store, files, new WindowsMetadataFiles(files), provider, f.Clock);
+        var worker = new ScanWorker(f.Store, files, f.Clock, metadata: metadata);
+        f.Store.EnqueueMetadata(source.Id, true); while (await worker.RunNextAsync()) { }
+        var service = new ArchiveOperationService(f.Store, f.Clock);
+        foreach (var hit in f.Store.SearchPhotos(new()).Items)
+        {
+            f.Store.SaveReviewedDescription(new(hit.Id, hit.Revision, 0, "Reviewed fixture", null, [], "human", f.Clock.GetUtcNow()));
+            if (hit.Name == "mislabeled.jpg") { Assert.Throws<InventoryPolicyException>(() => service.Preview(hit.Id, ArchiveOperationKind.Sidecar, backup)); continue; }
+            var plan = service.Preview(hit.Id, ArchiveOperationKind.Sidecar, backup);
+            f.Store.ApproveOperation(plan.Id); service.Execute(plan.Id);
+            while (await worker.RunNextAsync()) { }
+            Assert.Equal(ArchiveOperationState.Complete, f.Store.ReadOperation(plan.Id).State);
+            Assert.Equal(plan.Files[0].Digest, Digest(Path.Combine(f.Archive, hit.Name)));
+            Assert.Equal(plan.SidecarDigest, Digest(Path.Combine(f.Archive, plan.SidecarPath!)));
+            var reindexed = f.Store.ReadMetadata(hit.Id)!;
+            Assert.Contains(reindexed.Assertions, a => a.Field == "title" && a.Value.GetString() == "Reviewed fixture");
+            if (hit.Name == "fixture.tif")
+            {
+                Assert.Equal(plan.Files[1].Digest, Digest(Path.Combine(f.Archive, plan.RetainedSidecarPath!)));
+                var old = XDocument.Parse(MetadataFixtures.Xmp);
+                var merged = XDocument.Load(tiff + ".xmp");
+                Assert.True(XNode.DeepEquals(old.Descendants().Single(e => e.Name.LocalName == "Regions"), merged.Descendants().Single(e => e.Name.LocalName == "Regions")));
+            }
+        }
+    }
+    [Fact]
+    public async Task Bulk_rights_review_is_atomic_and_ten_independent_publications_reindex()
+    {
+        using var f = new Fixture();
+        var (_, original, backup, _) = await Seed(f);
+        for (var i = 0; i < 9; i++) File.Copy(original, Path.Combine(f.Archive, $"fixture-{i}.jpg"));
+        var files = new WindowsArchiveFileSystem(); var source = f.Store.Sources()[0];
+        f.Store.Enqueue(source.Id); while (await f.Worker(files).RunNextAsync()) { }
+        f.Store.EnqueueMetadata(source.Id, true);
+        var metadata = new MetadataWorker(f.Store, f.Store, files, new WindowsMetadataFiles(files), new MetadataTests.ProviderDouble(), f.Clock);
+        var worker = new ScanWorker(f.Store, files, f.Clock, metadata: metadata); while (await worker.RunNextAsync()) { }
+        var photos = f.Store.SearchPhotos(new(Size: 100)).Items;
+        Assert.Equal(10, photos.Count);
+        var choices = photos.Select(p => (p.Id, p.Revision)).ToArray();
+        Assert.Throws<InventoryPolicyException>(() => f.Store.ConfirmNewRightsReviews([choices[0], (choices[1].Id, -1)], "Rights"));
+        Assert.Null(f.Store.ReadReviewedDescription(choices[0].Id));
+        Assert.Equal(10, f.Store.ConfirmNewRightsReviews(choices, "Synthetic reviewed rights").Count);
+        Assert.Throws<InventoryPolicyException>(() => f.Store.ConfirmNewRightsReviews(choices, "Changed"));
+        var service = new ArchiveOperationService(f.Store, f.Clock);
+        var plans = photos.Select(photo => service.Preview(photo.Id, ArchiveOperationKind.Sidecar, backup)).ToArray();
+        foreach (var plan in plans)
+        {
+            f.Store.ApproveOperation(plan.Id);
+            service.Execute(plan.Id);
+            while (await worker.RunNextAsync()) { }
+            Assert.Equal(ArchiveOperationState.Complete, f.Store.ReadOperation(plan.Id).State);
+            Assert.Equal(plan.Files[0].Digest, Digest(Path.Combine(f.Archive, plan.Files[0].Source.Path)));
+            Assert.Equal(plan.SidecarDigest, Digest(Path.Combine(f.Archive, plan.SidecarPath!)));
+        }
+    }
+
+    [Fact]
+    public async Task Simulated_destination_removal_reconnection_and_partial_copy_recovery()
+    {
+        using var f = new Fixture();
+        var (photo, original, backup, destination) = await Seed(f, true);
+        var service = new ArchiveOperationService(f.Store, f.Clock);
+        var plan = service.Preview(photo, ArchiveOperationKind.Copy, backup, destination);
+        f.Store.ApproveOperation(plan.Id);
+        using var cancel = new CancellationTokenSource();
+        Assert.ThrowsAny<OperationCanceledException>(() => service.Execute(plan.Id, cancel.Token, n => { if (n == 3) cancel.Cancel(); }));
+        var moved = Path.Combine(f.Base, "disconnected-destination");
+        Directory.Move(destination, moved);
+        Directory.CreateDirectory(destination);
+        Assert.Throws<InventoryPolicyException>(() => service.Execute(plan.Id));
+        Assert.Empty(Directory.EnumerateFiles(destination));
+        Directory.Move(destination, Path.Combine(f.Base, "replacement-destination"));
+        Directory.Move(moved, destination);
+        using var reopened = new SqliteCatalogue(f.Catalogue, f.Clock);
+        var recovered = new ArchiveOperationService(reopened, f.Clock);
+        recovered.Execute(plan.Id); recovered.Execute(plan.Id);
+        Assert.Equal(ArchiveOperationState.Complete, reopened.ReadOperation(plan.Id).State);
+        Assert.Equal(Digest(original), Digest(Path.Combine(destination, "fixture.jpg")));
+        Assert.Equal(Digest(original + ".xmp"), Digest(Path.Combine(destination, "fixture.jpg.xmp")));
+    }
     [Fact]
     public void Organisation_template_preserves_extension_and_rejects_unsafe_names()
     {

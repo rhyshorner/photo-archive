@@ -22,29 +22,37 @@ public sealed partial class SqliteCatalogue
         CREATE TABLE archive_operation_history(id INTEGER PRIMARY KEY,operation TEXT NOT NULL REFERENCES archive_operations(id),state INTEGER NOT NULL,issue TEXT,created_at INTEGER NOT NULL);
         """;
 
-    private const string ReviewedSelect = "SELECT r.occurrence,r.revision,r.id,r.title,r.description,r.keywords,r.provenance,r.created_at,r.rejected FROM description_reviews r";
-    private static ReviewedDescription ReadReviewed(SqliteDataReader r) => new(Guid.Parse(r.GetString(0)), r.GetInt64(1), r.GetInt64(2), Text(r, 3), Text(r, 4), JsonSerializer.Deserialize<string[]>(r.GetString(5))!, r.GetString(6), Time(r.GetInt64(7)), r.GetBoolean(8));
+    private const string ReviewedSelect = "SELECT r.occurrence,r.revision,r.id,r.title,r.description,r.keywords,r.provenance,r.created_at,r.rejected,r.rights,r.headline FROM description_reviews r";
+    private static ReviewedDescription ReadReviewed(SqliteDataReader r) => new(Guid.Parse(r.GetString(0)), r.GetInt64(1), r.GetInt64(2), Text(r, 3), Text(r, 4), JsonSerializer.Deserialize<string[]>(r.GetString(5))!, r.GetString(6), Time(r.GetInt64(7)), r.GetBoolean(8), Text(r, 9), Text(r, 10));
     public ReviewedDescription? ReadReviewedDescription(Guid photograph)
     {
         using var c = Open(); using var q = Command(c, ReviewedSelect + " WHERE occurrence=@photo ORDER BY id DESC LIMIT 1", ("photo", Id(photograph))); using var r = q.ExecuteReader(); return r.Read() ? ReadReviewed(r) : null;
     }
-    public ReviewedDescription SaveReviewedDescription(ReviewedDescription review)
+    public ReviewedDescription SaveReviewedDescription(ReviewedDescription review) => Write(t => SaveReviewedDescription(t, review));
+
+    public IReadOnlyList<ReviewedDescription> ConfirmNewRightsReviews(IReadOnlyList<(Guid Photograph, long Revision)> photographs, string rights)
+    {
+        if (photographs.Count is < 1 or > 100 || photographs.Select(p => p.Photograph).Distinct().Count() != photographs.Count || string.IsNullOrWhiteSpace(rights))
+            throw new InventoryPolicyException("Choose up to 100 distinct photographs and enter a reviewed rights statement.");
+        return Write(t => photographs.Select(p => SaveReviewedDescription(t,
+            new(p.Photograph, p.Revision, 0, null, null, [], "human bulk rights review", Time(Now()), Rights: rights))).ToArray());
+    }
+
+    private ReviewedDescription SaveReviewedDescription(SqliteTransaction t, ReviewedDescription review)
     {
         var title = review.Title?.Trim(); var description = review.Description?.Trim();
+        var rights = review.Rights?.Trim(); var headline = review.Headline?.Trim();
         var keywords = review.Keywords.Select(k => k.Trim()).Where(k => k.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        if (title?.Length > 500 || description?.Length > 10_000 || keywords.Length > 100 || keywords.Any(k => k.Length > 200) || review.Provenance.Length > 200)
+        if (rights?.Length > 2000 || headline?.Length > 500 || title?.Length > 500 || description?.Length > 10_000 || keywords.Length > 100 || keywords.Any(k => k.Length > 200) || review.Provenance.Length > 200)
             throw new InventoryPolicyException("Review text exceeds the supported field limits.");
-        return Write(t =>
-        {
-            using var check = Command(t, """
+        using var check = Command(t, """
                 SELECT i.binding FROM occurrences i JOIN sources s ON s.id=i.source_id WHERE i.id=@photo AND i.revision=@revision AND i.binding=s.binding AND i.last_job>=s.authoritative_job
                 AND COALESCE((SELECT MAX(id) FROM description_reviews WHERE occurrence=i.id),0)=@version
                 """, ("photo", Id(review.Photograph)), ("revision", review.Revision), ("version", review.Version));
-            if (check.ExecuteScalar() is not long binding) throw new InventoryPolicyException("Photograph or review has changed. Refresh before saving.");
-            using var add = Command(t, "INSERT INTO description_reviews(occurrence,revision,binding,title,description,keywords,provenance,rejected,created_at) VALUES(@photo,@revision,@binding,@title,@description,@keywords,@provenance,@rejected,@now) RETURNING id",
-                ("photo", Id(review.Photograph)), ("revision", review.Revision), ("binding", binding), ("title", title), ("description", description), ("keywords", JsonSerializer.Serialize(keywords)), ("provenance", review.Provenance), ("rejected", review.Rejected), ("now", Now()));
-            return review with { Version = (long)add.ExecuteScalar()!, Title = title, Description = description, Keywords = keywords, ReviewedAt = Time(Now()) };
-        });
+        if (check.ExecuteScalar() is not long binding) throw new InventoryPolicyException("Photograph or review has changed. Refresh before saving.");
+        using var add = Command(t, "INSERT INTO description_reviews(occurrence,revision,binding,title,description,keywords,provenance,rejected,created_at,rights,headline) VALUES(@photo,@revision,@binding,@title,@description,@keywords,@provenance,@rejected,@now,@rights,@headline) RETURNING id",
+                ("photo", Id(review.Photograph)), ("revision", review.Revision), ("binding", binding), ("title", title), ("description", description), ("keywords", JsonSerializer.Serialize(keywords)), ("provenance", review.Provenance), ("rejected", review.Rejected), ("now", Now()), ("rights", rights), ("headline", headline));
+        return review with { Version = (long)add.ExecuteScalar()!, Title = title, Description = description, Keywords = keywords, Rights = rights, Headline = headline, ReviewedAt = Time(Now()) };
     }
 
     public (StorageSource Source, MetadataTarget Target) OperationTarget(Guid photograph)

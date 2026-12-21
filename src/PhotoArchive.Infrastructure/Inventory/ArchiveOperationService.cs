@@ -133,7 +133,14 @@ public sealed class ArchiveOperationService(SqliteCatalogue store, TimeProvider 
         string? xml = null, sidecarPath = null, retainedSidecarPath = null; long? reviewVersion = null; IReadOnlyList<string> people = [], events = [];
         if (kind == ArchiveOperationKind.Sidecar)
         {
-            if (!new[] { ".jpg", ".jpeg" }.Contains(Path.GetExtension(target.FileName), StringComparer.OrdinalIgnoreCase) || metadata?.DetectedFormat != "JPEG") throw new InventoryPolicyException("New XMP publication is initially qualified for detected JPEG photographs on fixed NTFS.");
+            var expected = Path.GetExtension(target.FileName).ToLowerInvariant() switch
+            {
+                ".jpg" or ".jpeg" => "JPEG",
+                ".png" => "PNG",
+                ".tif" or ".tiff" => "TIFF",
+                _ => null
+            };
+            if (expected is null || metadata?.DetectedFormat != expected) throw new InventoryPolicyException("XMP publication requires a detected JPEG, PNG or TIFF matching its extension on fixed NTFS.");
             if (metadataKey is null || metadata is null || metadata.Revision != target.Revision || metadata.Status is not (MetadataStatus.Complete or MetadataStatus.Partial)) throw new InventoryPolicyException("Extract current metadata before previewing publication.");
             if (!metadata.Companions.SequenceEqual(inputs.Companions)) throw new InventoryPolicyException("Companion observations changed since metadata extraction. Re-extract before previewing.");
             var review = store.ReadReviewedDescription(photograph);

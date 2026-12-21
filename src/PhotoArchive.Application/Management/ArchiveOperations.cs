@@ -4,7 +4,7 @@ using PhotoArchive.Application.Metadata;
 namespace PhotoArchive.Application.Management;
 
 public sealed record ReviewedDescription(Guid Photograph, long Revision, long Version, string? Title, string? Description,
-    string[] Keywords, string Provenance, DateTimeOffset ReviewedAt, bool Rejected = false);
+    string[] Keywords, string Provenance, DateTimeOffset ReviewedAt, bool Rejected = false, string? Rights = null, string? Headline = null);
 
 public enum ArchiveOperationKind { Sidecar, Copy }
 public enum ArchiveOperationState { Draft, Approved, Running, Attention, Complete, RolledBack }

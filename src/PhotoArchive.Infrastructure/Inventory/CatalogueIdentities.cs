@@ -43,6 +43,12 @@ public sealed partial class SqliteCatalogue
         return result;
     }
 
+    public NamedPerson? NamedPersonById(Guid id)
+    {
+        using var c = Open(); using var q = Command(c, "SELECT id,name,aliases,archived,version,representative FROM named_people WHERE id=@id", ("id", Id(id)));
+        using var r = q.ExecuteReader(); return r.Read() ? ReadNamedPerson(r) : null;
+    }
+
     public NamedPerson SaveNamedPerson(NamedPerson input) => Write(t =>
     {
         var person = input.Normalised();
