@@ -111,7 +111,7 @@ internal sealed class PeopleWindow : Window
             provenance.Text = $"Run {run.Id} · {(current ? "current" : "STALE / superseded — rebuild explicitly")} · {run.Scope.Label}\n{run.Profile}\n{run.Comparisons:N0} comparisons · {(run.Incremental ? "incremental" : "rebuilt")} · {run.CreatedAt:O}\nSensitive local biometric suggestions; no confirmed identities. Missing/disconnected originals may have unavailable previews.";
             groupOffset = memberOffset = 0; await LoadGroups();
         });
-        groups.SelectionChanged += async (_, _) => await Safe(async () =>
+        async Task LoadSelectedGroup()
         {
             representative.Source = null; representative.IsVisible = false; representativeBitmap?.Dispose(); representativeBitmap = null; memberOffset = 0;
             await LoadMembers();
@@ -126,7 +126,8 @@ internal sealed class PeopleWindow : Window
                 Avalonia.Automation.AutomationProperties.SetHelpText(representative, "Temporary representative preview loaded");
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InventoryPolicyException) { }
-        });
+        }
+        groups.SelectionChanged += async (_, _) => await Safe(LoadSelectedGroup);
         mode.SelectionChanged += async (_, _) => await Safe(async () => { memberOffset = 0; await LoadMembers(); });
         photographs.IsCheckedChanged += async (_, _) => await Safe(async () => { memberOffset = 0; await LoadMembers(); });
         refresh.Click += async (_, _) => await Safe(Refresh);
@@ -152,7 +153,7 @@ internal sealed class PeopleWindow : Window
                 await new NamedPeopleWindow(store, run: run.Id, group: card.Group.Id).ShowDialog(this);
             else if (members.SelectedItem is MemberCard member)
                 await new NamedPeopleWindow(store, member.Member.Evidence.Photograph, member.Member.Evidence.Face).ShowDialog(this);
-            await LoadMembers();
+            if (mode.SelectedIndex == 0) await LoadSelectedGroup(); else await LoadMembers();
         });
         discover.Click += async (_, _) => await Safe(async () =>
         {

@@ -49,6 +49,10 @@ public sealed class CompletionDiscoveryTests
         Assert.Throws<InventoryPolicyException>(() => store.RejectGroupMembers(run.Id, group.Id, [first.Face, long.MaxValue]));
         Assert.Contains(store.PeopleMembers(run.Id, group.Id), m => m.Evidence.Face == first.Face);
         store.RejectGroupMembers(run.Id, group.Id, [first.Face]); Assert.DoesNotContain(store.PeopleMembers(run.Id, group.Id), m => m.Evidence.Face == first.Face);
+        var representative = store.PeopleRepresentative(run.Id, group.Id)!;
+        Assert.NotEqual(first.Face, representative.Evidence.Face);
+        store.RejectGroupMembers(run.Id, group.Id, [representative.Evidence.Face]);
+        Assert.NotEqual(representative.Evidence.Face, store.PeopleRepresentative(run.Id, group.Id)!.Evidence.Face);
         store.EnqueuePeople(new(source), true); var worker = new ScanWorker(store, files, f.Clock, people: new PeopleWorker(store)); while (await worker.RunNextAsync()) { }
         Assert.Equal(b.Id, store.IdentityFace(first.Face)!.Person);
         store.MergeNamedPeople(b, a); Assert.False(store.ReadIdentityDescription(first.Photograph)!.Value.Current); Assert.Equal(3, store.SearchPhotos(new(People: [a.Id])).Items.Count); Assert.Empty(store.SearchPhotos(new(People: [b.Id])).Items);

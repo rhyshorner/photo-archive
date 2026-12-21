@@ -158,6 +158,13 @@ public sealed partial class SqliteCatalogue
     }
     public PeopleBrowseMember? PeopleRepresentative(long run, string group)
     {
-        using var c = Open(); using var q = Command(c, "SELECT m.evidence,i.file_name,i.relative_path,s.name FROM people_groups g JOIN people_members m ON m.run_id=g.run_id AND m.face_id=g.representative JOIN occurrences i ON i.id=m.photograph JOIN sources s ON s.id=i.source_id WHERE g.run_id=@run AND g.group_id=@group", ("run", run), ("group", group)); using var r = q.ExecuteReader(); return r.Read() ? new(JsonSerializer.Deserialize<PeopleMember>(r.GetString(0))!, r.GetString(1), r.GetString(2), r.GetString(3)) : null;
+        using var c = Open(); using var q = Command(c, """
+            SELECT m.evidence,i.file_name,i.relative_path,s.name FROM people_groups g
+            JOIN people_members m ON m.run_id=g.run_id AND m.group_id=g.group_id
+            JOIN occurrences i ON i.id=m.photograph JOIN sources s ON s.id=i.source_id
+            WHERE g.run_id=@run AND g.group_id=@group
+            AND NOT EXISTS(SELECT 1 FROM identity_group_rejections x WHERE x.face=m.face_id AND x.group_id=m.group_id)
+            ORDER BY CASE WHEN m.face_id=g.representative THEN 0 ELSE 1 END,m.face_id LIMIT 1
+            """, ("run", run), ("group", group)); using var r = q.ExecuteReader(); return r.Read() ? new(JsonSerializer.Deserialize<PeopleMember>(r.GetString(0))!, r.GetString(1), r.GetString(2), r.GetString(3)) : null;
     }
 }
