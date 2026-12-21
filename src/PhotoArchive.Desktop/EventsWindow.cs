@@ -28,7 +28,7 @@ internal sealed class EventsWindow : Window
         var mergeTarget = new ComboBox { PlaceholderText = "Destination event" }; var approveMerge = new CheckBox { Content = "Confirm event merge" }; var merge = new Button { Content = "Merge into destination" }; var split = new Button { Content = "Split selected photographs into destination" };
         var photos = new ListBox { Height = 260, SelectionMode = SelectionMode.Multiple };
         photos.ItemTemplate = new FuncDataTemplate<EventPhoto>((p, _) => new TextBlock { Text = p is null ? "" : $"{p.Photo.Name} · {p.Decision}\n{p.Photo.CaptureDate ?? "Unknown date"} · {(p.Current ? p.Evidence : "Stale evidence; review again")}{(p.CompetingProposals > 0 ? $" ? {p.CompetingProposals} competing proposals" : "")}", TextWrapping = TextWrapping.Wrap });
-        var preview = new Image { Height = 140, Stretch = Stretch.Uniform }; var previous = new Button { Content = "Previous photographs" }; var next = new Button { Content = "Next photographs" };
+        var preview = new Image { Height = 140, Stretch = Stretch.Uniform, IsVisible = false }; var previous = new Button { Content = "Previous photographs" }; var next = new Button { Content = "Next photographs" };
         var accept = new Button { Content = "Confirm selected memberships" }; var reject = new Button { Content = "Reject selected memberships" }; var add = new Button { Content = selection is { Count: > 1 } ? $"Add {selection.Count} selected photographs" : "Add selected explorer photograph", IsVisible = photograph is not null };
         var enrich = new Button { Content = "Create event-enriched description" };
         var browse = new Button { Content = "Browse confirmed event photographs" }; var inspect = new Button { Content = "Inspect photograph" };
@@ -88,9 +88,9 @@ internal sealed class EventsWindow : Window
         browse.Click += async (_, _) => { if (Selected() is { Confirmed: true } e) await new PhotoExplorerWindow(store, eventId: e.Id).ShowDialog(this); else status.Text = "Confirm the event before browsing confirmed memberships."; };
         photos.SelectionChanged += async (_, _) =>
         {
-            var request = ++generation; preview.Source = null; bitmap?.Dispose(); bitmap = null;
+            var request = ++generation; preview.Source = null; preview.IsVisible = false; bitmap?.Dispose(); bitmap = null;
             if (SelectedPhotos().FirstOrDefault() is not { } p) return;
-            try { var h = p.Photo; var bytes = await thumbs.Read(new(h.Row, h.Id, h.SourceId, h.Name, h.Path, ""), token); if (token.IsCancellationRequested || request != generation) return; using var stream = new MemoryStream(bytes); bitmap = new Bitmap(stream); preview.Source = bitmap; }
+            try { var h = p.Photo; var bytes = await thumbs.Read(new(h.Row, h.Id, h.SourceId, h.Name, h.Path, ""), token); if (token.IsCancellationRequested || request != generation) return; using var stream = new MemoryStream(bytes); bitmap = new Bitmap(stream); preview.Source = bitmap; preview.IsVisible = true; }
             catch (Exception e) when (e is OperationCanceledException or IOException or UnauthorizedAccessException or InventoryPolicyException) { }
         };
         inspect.Click += async (_, _) => { if (SelectedPhotos().FirstOrDefault() is not { } p) return; var h = p.Photo; await new MetadataInspector(new(h.Id, h.Name, h.Path, h.Source, "", "", "", h.Availability.ToString(), h.Metadata, ""), store.ReadMetadata(h.Id), store.ReadDescription(h.Id), store.ReadOcr(h.Id), store.ReadGeography(h.Id), catalogue: store).ShowDialog(this); };
@@ -107,9 +107,10 @@ internal sealed class EventsWindow : Window
         resume.Click += (_,_) => { if(discoveryJob is { } id)store.Control(id,JobAction.Resume); };
         var timer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         timer.Tick += async (_,_) => { if(discoveryJob is not { } id || token.IsCancellationRequested)return; await Safe(async()=>{var job=await Task.Run(()=>store.Job(id),token);status.Text=ProcessingFeedback.Stage(job);if(job.State>=JobState.Completed){discoveryJob=null;cancel.IsEnabled=false;await Refresh();}}); };
-        var left = new StackPanel { Spacing = 7, Children = { source, folder, recursive, new WrapPanel { Children = { discover, pause, resume, cancel } }, search, archived, new WrapPanel { Children = { find, first, more } }, events, title, type, parent, clearParent, confirmed, new WrapPanel { Children = { create, save, archive } }, mergeTarget, approveMerge, merge, split } };
-        var right = new StackPanel { Spacing = 7, Children = { photos, new WrapPanel { Children = { previous, next } }, preview, new WrapPanel { Children = { accept, reject, add, inspect, browse, enrich } }, status } };
-        var root = new Grid { Margin = new Thickness(15), ColumnDefinitions = new ColumnDefinitions("400,*"), ColumnSpacing = 15, Children = { new ScrollViewer { Content = left }, new ScrollViewer { Content = right } } }; Grid.SetColumn(root.Children[1], 1); Content = root;
+        var left = new StackPanel { Spacing = 7, Children = { source, folder, recursive, new WrapPanel { Children = { discover, pause, resume, cancel } }, search, archived, new WrapPanel { Children = { find, first, more } }, events, new TextBlock { Text = "Event name" }, title, new TextBlock { Text = "Event type" }, type, new TextBlock { Text = "Parent event" }, parent, clearParent, confirmed, new WrapPanel { Children = { create, save, archive } }, mergeTarget, approveMerge, merge, split } };
+        var right = new StackPanel { Spacing = 7, Children = { new TextBlock { Text = "Event photographs", FontWeight = FontWeight.SemiBold }, photos, new WrapPanel { Children = { previous, next } }, preview, new WrapPanel { Children = { accept, reject, add, inspect, browse, enrich } }, status } };
+        left.Margin = new Thickness(0, 0, 12, 0); right.Margin = new Thickness(0, 0, 12, 0);
+        var root = new Grid { Margin = new Thickness(15), ColumnDefinitions = new ColumnDefinitions("2*,3*"), ColumnSpacing = 15, Children = { new ScrollViewer { HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled, Content = left }, new ScrollViewer { HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled, Content = right } } }; Grid.SetColumn(root.Children[1], 1); Content = root;
         Opened += async (_, _) => { timer.Start(); await Safe(() => Refresh()); }; Closed += (_, _) => { timer.Stop(); lifetime.Cancel(); discovery?.Cancel(); bitmap?.Dispose(); thumbs.Clear(); };
     }
 }

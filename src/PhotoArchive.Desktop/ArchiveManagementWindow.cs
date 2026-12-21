@@ -174,11 +174,32 @@ internal sealed class ArchiveManagementWindow : Window
         });
         restore.Click += async (_,_) => await Safe(async token => { if(plans.SelectedItems!.Count!=1 || plans.SelectedItem is not SavedPlan selected || approval.IsChecked != true){status.Text="Explicitly approve restoration of the retained original companion.";return;} await Task.Run(()=>service.RestoreRetainedCompanion(selected.Record.Plan.Id,token),token);await Refresh(selected.Record.Plan.Id);status.Text="Original companion restored; prepare a fresh publication plan if needed."; });
         refresh.Click += async (_, _) => await Safe(_ => Refresh()); cancel.Click += (_, _) => running?.Cancel();
-        var left = new StackPanel { Spacing = 8, IsEnabled = photograph is not null, Children = { imageName, useObserved, useAi, useDerived, new TextBlock { Text = "Current observed values", FontWeight = FontWeight.SemiBold }, observed, title, description, keywords, rights, headline, overwriteReview, save, reject, bulkRights,
-            new Separator(), new TextBlock { Text = "XMP sidecar publication" , FontWeight = FontWeight.SemiBold }, new TextBlock { Text = selection is { Count: > 1 } ? "Each selected photograph must have its own current confirmed review before batch preview. The individual fields above apply to the first photograph. Bulk rights review requires every selected photograph to have no previous review." : "Blank review fields are omitted from publication.", TextWrapping = TextWrapping.Wrap }, publishPeople, publishEvents, new TextBlock { Text = "Existing unambiguous compatible XMP companions are preserved in verified backups and retained files. Original photograph bytes are preserved.", TextWrapping = TextWrapping.Wrap }, backup, pickBackup, sidecar,
-            new Separator(), new TextBlock { Text = "Organised copy", FontWeight = FontWeight.SemiBold }, destination, pickDestination, new TextBlock { Text = "Templates: {year}, {month}, {date}, {name}, {ext}", TextWrapping = TextWrapping.Wrap }, folderRule, nameRule, copy } };
+        Control Labelled(string label, Control field) => new StackPanel { Spacing = 3, Children = { new TextBlock { Text = label, FontWeight = FontWeight.SemiBold }, field } };
+        ScrollViewer Section(params Control[] controls)
+        {
+            var panel = new StackPanel { Margin = new Thickness(4, 8, 12, 8), Spacing = 8 };
+            panel.Children.AddRange(controls);
+            return new ScrollViewer { HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled, Content = panel };
+        }
+        var reviewTab = new TabItem { Header = "Review", Content = Section(useObserved, useAi, useDerived,
+            Labelled("Current observed values", observed), Labelled("Title", title), Labelled("Description", description),
+            Labelled("Keywords", keywords), Labelled("Rights statement", rights), Labelled("Headline", headline),
+            overwriteReview, save, reject, bulkRights) };
+        var publishTab = new TabItem { Header = "Publish", Content = Section(
+            new TextBlock { Text = selection is { Count: > 1 } ? "Each selected photograph needs its own current confirmed review before batch preview. Bulk rights review requires no previous review." : "Blank reviewed fields are omitted from publication.", TextWrapping = TextWrapping.Wrap },
+            publishPeople, publishEvents,
+            new TextBlock { Text = "Compatible existing companions are preserved in verified backups and retained files. Original photograph bytes are preserved.", TextWrapping = TextWrapping.Wrap }, sidecar) };
+        var copyTab = new TabItem { Header = "Organise", Content = Section(
+            Labelled("Copy destination", destination), pickDestination,
+            new TextBlock { Text = "Templates: {year}, {month}, {date}, {name}, {ext}", TextWrapping = TextWrapping.Wrap },
+            Labelled("Folder template", folderRule), Labelled("Filename template", nameRule), copy) };
+        var tabs = new TabControl { ItemsSource = new[] { reviewTab, publishTab, copyTab }, SelectedIndex = 0 };
+        var backupPanel = new StackPanel { Spacing = 5, Children = { Labelled("Independent backup folder", backup), pickBackup } };
+        var left = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 8, IsVisible = photograph is not null, Children = { imageName, tabs, backupPanel } };
+        Grid.SetRow(tabs, 1); Grid.SetRow(backupPanel, 2);
         var right = new StackPanel { Spacing = 8, Children = { new TextBlock { Text = "Saved plans and recovery", FontSize = 20 }, refresh, plans, preview, approval, execute, restore, cancel, status } };
-        var grid = new Grid { Margin = new Thickness(16), ColumnDefinitions = new ColumnDefinitions("380,*"), ColumnSpacing = 16, Children = { new ScrollViewer { Content = left }, new ScrollViewer { Content = right } } }; Grid.SetColumn(grid.Children[1], 1); Content = grid;
+        var grid = new Grid { Margin = new Thickness(16), ColumnDefinitions = new ColumnDefinitions(photograph is null ? "0,*" : "2*,3*"), ColumnSpacing = photograph is null ? 0 : 16, Children = { left, new ScrollViewer { HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled, Content = right } } };
+        Grid.SetColumn(grid.Children[1], 1); Content = grid;
         Opened += async (_, _) => await Safe(async token => { if (photograph is { } h) { var value = await Task.Run(() => store.ReadReviewedDescription(h.Id), token); if (value is not null) LoadReview(value);
             var record = await Task.Run(() => store.ReadMetadata(h.Id), token);
             observed.Text = record is null ? "No extracted metadata." :

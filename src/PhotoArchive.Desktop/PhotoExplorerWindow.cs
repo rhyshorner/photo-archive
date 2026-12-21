@@ -134,7 +134,9 @@ internal sealed class PhotoExplorerWindow : Window
         eventButton.Click += async (_, _) => { var selection = cards.SelectedItems!.OfType<Card>().Select(c => c.Photo).ToArray(); if (selection.Length > 0) await new EventsWindow(store, selection[0], selection).ShowDialog(this); };
         var extras = new Expander { Header = "People, date, location and other filters", Content = new StackPanel { Spacing = 6, Children = { path, ocr, camera, new TextBlock { Text = "Capture date from / through" }, new WrapPanel { Children = { from, through } }, new TextBlock { Text = "Confirmed people (select multiple to find photos together)" }, people, place, eventSelect, album, bounds, availability, metadata, reviewStatus, duplicates } } };
         if (person.HasValue || eventId.HasValue || albumId.HasValue) extras.IsExpanded = true;
-        var filters = new ScrollViewer { Content = new StackPanel { Spacing = 8, Children = { text, source, semantic, sort, size, extras, new WrapPanel { Children = { search, cancel } }, summary } } };
+        var filters = new ScrollViewer { Content = new StackPanel { Spacing = 8, Children = { text, source, semantic, sort, new TextBlock { Text = "Photographs per page" }, size, extras, new WrapPanel { Children = { search, cancel } }, summary } } };
+        foreach (var button in new[] { previous, next, selectAll, inspect, identity, eventButton, addAlbum, management }) button.Margin = new Thickness(0, 0, 5, 5);
+        selectionCount.Margin = new Thickness(4, 0, 8, 5);
         var gallery = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), Children = { cards, new WrapPanel { Children = { previous, next, selectionCount, selectAll, inspect, identity, eventButton, addAlbum, management } } } }; Grid.SetRow(gallery.Children[1], 1);
         var root = new Grid { Margin = new Thickness(16), ColumnDefinitions = new ColumnDefinitions("320,*"), ColumnSpacing = 16, Children = { filters, gallery } }; Grid.SetColumn(gallery, 1); Content = root;
         Opened += async (_, _) => await Load(0);
