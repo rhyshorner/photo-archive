@@ -4,7 +4,10 @@ using Microsoft.Data.Sqlite;
 using PhotoArchive.Application.Semantics;
 using PhotoArchive.Application.Discovery;
 using PhotoArchive.Application.Faces;
+using PhotoArchive.Application.Geography;
 using PhotoArchive.Application.Inventory;
+using PhotoArchive.Application.Management;
+using PhotoArchive.Application.Places;
 using PhotoArchive.Infrastructure.AiExperiments;
 using PhotoArchive.Infrastructure.BinaryIdentity;
 using PhotoArchive.Infrastructure.Inventory;
@@ -71,6 +74,60 @@ public sealed class CompletionDiscoveryTests
         q.Parameters.AddWithValue("@photo", photo.ToString("N")); q.Parameters.AddWithValue("@json", JsonSerializer.Serialize(new { Assertions = new object[] { new { Field = "caption", Value = caption }, new { Field = "date", Qualifier = "capture", Value = new { local = date, offset = "+10:00" } } } }));
         var run = (long)q.ExecuteScalar()!;
         q.CommandText = "INSERT INTO metadata_current(occurrence_id,revision,run_id,status,capture_date,camera) VALUES(@photo,1,@run,1,@date,'synthetic camera')"; q.Parameters.AddWithValue("@run", run); q.Parameters.AddWithValue("@date", date); q.ExecuteNonQuery(); t.Commit();
+    }
+
+    [Fact]
+    public async Task Cross_source_relocation_retains_confirmed_people_events_saved_places_and_albums()
+    {
+        using var f = new Fixture(); var (source, files) = await Seed(f); var store = f.Store;
+        var photo = store.SearchPhotos(new(Sort: PhotoSort.Name)).Items[0];
+        var group = Assert.Single(store.PeopleGroups(store.PeopleRuns()[0].Id));
+        var face = store.PeopleMembers(store.PeopleRuns()[0].Id, group.Id).Select(m => store.IdentityFace(m.Evidence.Face)!).Single(x => x.Photograph == photo.Id);
+        var person = store.SaveNamedPerson(new(Guid.NewGuid(), "Private synthetic person", []));
+        store.ReviewFaces([new(face.Face, face.DecisionVersion)], person.Id);
+        var occasion = store.SaveArchiveEvent(new(Guid.NewGuid(), "Private synthetic event", "Activity", null, true));
+        store.AssociatePhotosToEvent(occasion.Id, [(photo.Id, photo.Revision)]);
+        var album = store.SaveAlbum(new VirtualAlbum(Guid.NewGuid(), "Private album")); store.AddToAlbum(album.Id, [photo]);
+        var place = store.SavePlace(new(Guid.NewGuid(), "Private synthetic place", null, null, [], new(0, 0), null, false, 0, 0, default, default));
+        store.DecidePlaces(place.Id, [photo.Id], PlaceDecision.Confirmed);
+        store.SaveReviewedDescription(new(photo.Id, photo.Revision, 0, "Private confirmed title", null, [], "human", f.Clock.GetUtcNow()));
+        var policy = new TemporalLocationPolicy();
+        var context = ContextualLocationTests.Context("matching pixels");
+        var input = ContextualLocationTests.Input(1, false, context);
+        var suggestion = ContextualLocationInference.Infer(input, [ContextualLocationTests.Input(2, true, context)], policy);
+        var record = new TemporalLocationRecord(photo.Id, photo.Revision, null, "private-fixture-location-review", true, policy,
+            input.Capture, suggestion, f.Clock.GetUtcNow(), PlaceDecision.None, false);
+        using (var c = f.Connect()) using (var q = c.CreateCommand())
+        {
+            q.CommandText = """
+                INSERT INTO temporal_settings VALUES(@source,@policy);
+                INSERT INTO temporal_runs(job_id,occurrence_id,source_id,generation,pack,used_pack,policy,evidence_key,record_json)
+                SELECT i.last_job,i.id,i.source_id,s.temporal_generation,NULL,0,@policy,@key,@json FROM occurrences i JOIN sources s ON s.id=i.source_id WHERE i.id=@photo;
+                INSERT INTO temporal_current VALUES(@photo,last_insert_rowid());
+                """;
+            q.Parameters.AddWithValue("@source", source.ToString("N")); q.Parameters.AddWithValue("@photo", photo.Id.ToString("N"));
+            q.Parameters.AddWithValue("@policy", policy.Key); q.Parameters.AddWithValue("@key", record.EvidenceKey); q.Parameters.AddWithValue("@json", JsonSerializer.Serialize(record)); q.ExecuteNonQuery();
+        }
+        store.DecideTemporalLocation(photo.Id, record.EvidenceKey, PlaceDecision.Confirmed);
+        var dest = Path.Combine(f.Base, "other-archive"); var backup = Path.Combine(f.Base, "backup"); Directory.CreateDirectory(dest); Directory.CreateDirectory(backup);
+        var target = f.Service(files).Register(dest, "Other registered archive"); store.Enqueue(target.Id); while (await f.Worker(files).RunNextAsync()) { }
+        var service = new ArchiveOperationService(store, f.Clock); var plan = service.Preview(photo.Id, ArchiveOperationKind.Relocate, backup, dest);
+        store.ApproveOperation(plan.Id); service.Execute(plan.Id);
+        void Check(Guid expectedSource)
+        {
+            Assert.Equal(expectedSource, store.OperationTarget(photo.Id).Source.Id);
+            Assert.Equal(photo.Revision, store.OperationTarget(photo.Id).Target.Revision);
+            Assert.Equal(person.Id, Assert.Single(store.ConfirmedPeople(photo.Id)).Id);
+            Assert.Equal(photo.Id, Assert.Single(store.SearchPhotos(new(Event: occasion.Id)).Items).Id);
+            Assert.True(Assert.Single(store.AlbumPhotos(album.Id)).Current);
+            Assert.Equal(PlaceDecision.Confirmed, Assert.Single(store.SearchPlaces(new(place.Id)).Items).Decision);
+            Assert.Equal(expectedSource, Assert.Single(store.SearchPhotos(new(People: [person.Id])).Items).SourceId);
+            Assert.Equal("Private confirmed title", store.ReadReviewedDescription(photo.Id)!.Title);
+            var contextual = store.ReadTemporalLocation(photo.Id)!;
+            Assert.Equal(PlaceDecision.Confirmed, contextual.Decision); Assert.False(contextual.Current); Assert.False(contextual.DecisionCurrent);
+            Assert.Throws<InventoryPolicyException>(() => store.DecideTemporalLocation(photo.Id, record.EvidenceKey, PlaceDecision.Rejected));
+        }
+        Check(target.Id); service.RestoreOriginal(plan.Id); Check(source);
     }
 
     [Fact]

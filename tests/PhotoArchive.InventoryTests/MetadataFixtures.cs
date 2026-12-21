@@ -44,7 +44,7 @@ internal static class MetadataFixtures
             .. JpegSection(0xe1, xmp), .. JpegSection(0xed, iptc), .. PlainJpeg[2..]];
     }
 
-    internal static byte[] PaddedJpeg(bool extended = false, bool corruptExtension = false, bool conflict = false, bool missingChunk = false)
+    internal static byte[] PaddedJpeg(bool extended = false, bool corruptExtension = false, bool conflict = false, bool missingChunk = false, int padding = 4096, bool ordinaryOnly = false)
     {
         var xml = Xmp;
         byte[][] chunks = [];
@@ -64,8 +64,9 @@ internal static class MetadataFixtures
             if (corruptExtension) extension[^2] ^= 1;
             chunks = missingChunk ? [Chunk(0, split)] : [Chunk(split, extension.Length - split), Chunk(0, split)];
         }
-        var packet = Encoding.UTF8.GetBytes("<?xpacket begin=\"\ufeff\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>" + xml + new string(' ', 4096) + "<?xpacket end=\"w\"?>");
+        var packet = Encoding.UTF8.GetBytes("<?xpacket begin=\"\ufeff\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>" + xml + new string(' ', padding) + "<?xpacket end=\"w\"?>");
         var standard = JpegSection(0xe1, [.. "http://ns.adobe.com/xap/1.0/\0"u8, .. packet]);
+        if (ordinaryOnly) return [.. PlainJpeg[..20], .. standard, .. chunks.SelectMany(c => c), .. PlainJpeg[20..]];
         return [.. PlainJpeg[..2], .. JpegSection(0xe1, [.. "Exif\0\0"u8, .. Tiff()]), .. standard, .. chunks.SelectMany(c => c), .. JpegSection(0xed, Iptc()), .. PlainJpeg[2..]];
     }
     private static byte[] JpegSection(byte marker, byte[] data)

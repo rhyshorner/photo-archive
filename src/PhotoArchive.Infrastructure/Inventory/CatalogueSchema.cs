@@ -4,7 +4,7 @@ namespace PhotoArchive.Infrastructure.Inventory;
 
 public sealed partial class SqliteCatalogue
 {
-    private const int SchemaVersion = 26;
+    private const int SchemaVersion = 27;
 
     private static void Migrate(SqliteConnection connection, Action<long, int> backup)
     {
@@ -400,6 +400,15 @@ public sealed partial class SqliteCatalogue
                 PRAGMA user_version=26;
                 """);
             mutations.ExecuteNonQuery();
+        }
+        if (current < 27)
+        {
+            using var destination = Command(transaction, """
+                CREATE INDEX archive_operation_mutation_destination ON archive_operations(replace(json_extract(plan,'$.Relocation.DestinationSource'),'-',''),state)
+                    WHERE json_extract(plan,'$.Kind') IN(3,4);
+                PRAGMA user_version=27;
+                """);
+            destination.ExecuteNonQuery();
         }
         transaction.Commit();
     }

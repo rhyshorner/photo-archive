@@ -8,8 +8,7 @@ using PhotoArchive.Application.Management;
 
 namespace PhotoArchive.Infrastructure.Metadata;
 
-/// <summary>Fixed-length JPEG XMP publication profile. The caller provides read-only source bytes;
-/// output is an independent copy and all offsets outside the standard APP1 packet remain unchanged.</summary>
+/// <summary>Bounded JPEG XMP transformation; original-file writes retain the standard packet extent.</summary>
 internal static class JpegEmbeddedXmp
 {
     private const int MaximumJpegBytes = 128 * 1024 * 1024;
@@ -19,7 +18,7 @@ internal static class JpegEmbeddedXmp
     private static ReadOnlySpan<byte> StandardPrefix => "http://ns.adobe.com/xap/1.0/\0"u8;
     private static ReadOnlySpan<byte> ExtendedPrefix => "http://ns.adobe.com/xmp/extension/\0"u8;
     private sealed record Chunk(string Digest, int Total, int Offset, int Start, int Length);
-    private sealed record Packet(int Start, int Length, XDocument Document, XElement Description, IReadOnlySet<XName> ExtendedFields, string? ExtendedDigest);
+    private sealed record Packet(int Start, int Length, XDocument Document, XElement Description, IReadOnlySet<XName> ExtendedFields, string? ExtendedDigest, bool ResizeEligible);
 
     public static byte[] ReadSource(Stream source, CancellationToken token)
     {
@@ -37,7 +36,7 @@ internal static class JpegEmbeddedXmp
     }
 
     public static string Preview(byte[] source, ReviewedDescription reviewed, IReadOnlyList<string> people, IReadOnlyList<string> events,
-        IReadOnlyList<string> keywords, CancellationToken token, PortableFields replacements = PortableFields.None)
+        IReadOnlyList<string> keywords, CancellationToken token, PortableFields replacements = PortableFields.None, bool allowResize = false)
     {
         var packet = Inspect(source, token);
         var proposed = Description(Parse(PortableSidecar.Create(reviewed, people, events, keywords)));
@@ -59,22 +58,38 @@ internal static class JpegEmbeddedXmp
             var replacement = Description(result).Elements(old.Name).Single();
             VerifyPreservedMembers(old, replacement);
         }
-        _ = Pad(merged, packet.Length);
+        _ = OutputLength(packet, merged, allowResize);
         return merged;
     }
 
-    public static byte[] Apply(byte[] source, string proposed, CancellationToken token)
+    public static byte[] Apply(byte[] source, string proposed, CancellationToken token, bool allowResize = false)
     {
         var before = Inspect(source, token); var after = Parse(proposed); var target = Description(after);
         if (Link(target) != before.ExtendedDigest || Fields(target).Overlaps(before.ExtendedFields))
             throw Refuse("Standard and Extended XMP associations changed.");
-        var padded = Pad(proposed, before.Length);
-        // Every byte outside the standard packet remains at the original offset.
-        var output = (byte[])source.Clone();
+        var length = OutputLength(before, proposed, allowResize);
+        var padded = Pad(proposed, length);
+        var output = new byte[checked(source.Length + length - before.Length)];
+        if (output.Length > MaximumJpegBytes) throw Refuse("Resized JPEG exceeds the bounded publication profile.");
+        source.AsSpan(0, before.Start).CopyTo(output);
         padded.CopyTo(output, before.Start);
+        // A larger standard APP1 is allowed only for a JPEG without opaque, potentially offset-bearing segments.
+        source.AsSpan(before.Start + before.Length).CopyTo(output.AsSpan(before.Start + length));
+        if (length != before.Length)
+            BinaryPrimitives.WriteUInt16BigEndian(output.AsSpan(before.Start - StandardPrefix.Length - 2, 2), checked((ushort)(length + StandardPrefix.Length + 2)));
         var verified = Inspect(output, token);
         if (!XNode.DeepEquals(after, verified.Document)) throw Refuse("Rewritten XMP did not round-trip.");
         return output;
+    }
+
+    private static int OutputLength(Packet packet, string proposed, bool allowResize)
+    {
+        var length = Utf8.GetByteCount(proposed);
+        if (length <= packet.Length) return packet.Length;
+        if (!allowResize) throw Refuse("Reviewed XMP does not fit the original packet. Preview an embedded JPEG copy or compatible sidecar.");
+        if (!packet.ResizeEligible || length > ushort.MaxValue - StandardPrefix.Length - 2)
+            throw Refuse("JPEG packet growth requires a bounded standard APP1 and a JPEG without opaque application segments. Use compatible sidecar publication.");
+        return length;
     }
 
     private static void VerifyPreservedMembers(XElement old, XElement replacement)
@@ -106,7 +121,7 @@ internal static class JpegEmbeddedXmp
     {
         if (bytes.Length is < 4 or > MaximumJpegBytes || bytes[0] != 0xff || bytes[1] != 0xd8) throw Refuse("Invalid or oversized JPEG.");
         var chunks = new List<Chunk>();
-        var start = -1; var length = 0; var index = 2; var scan = false; var sawScan = false; var ended = false;
+        var start = -1; var length = 0; var index = 2; var scan = false; var sawScan = false; var ended = false; var resizeEligible = true;
         while (index < bytes.Length)
         {
             token.ThrowIfCancellationRequested();
@@ -146,6 +161,14 @@ internal static class JpegEmbeddedXmp
                     throw Refuse("Invalid Extended XMP chunk header.");
                 chunks.Add(new(digest, (int)total, (int)offset, index + 2 + ExtendedPrefix.Length + 40, contentLength));
             }
+            else if (marker is >= 0xe0 and <= 0xef)
+            {
+                // Only an ordinary JFIF header and explicitly identified XMP segments have qualified relocation semantics.
+                // Other APP payloads may carry file-relative offsets or vendor-specific references.
+                if (sawScan || marker != 0xe0 || payload.Length != 14 || !payload.StartsWith("JFIF\0"u8) || payload[12] != 0 || payload[13] != 0)
+                    resizeEligible = false;
+            }
+            else if (marker is not (0xc0 or 0xc1 or 0xc2 or 0xc4 or 0xda or 0xdb or 0xdd)) resizeEligible = false;
             if (marker == 0xda) scan = sawScan = true;
             index += size;
         }
@@ -170,7 +193,7 @@ internal static class JpegEmbeddedXmp
             if (extendedFields.Contains(ExtendedLink) || extendedFields.Overlaps(Fields(description)))
                 throw Refuse("Standard and Extended XMP properties conflict.");
         }
-        return new(start, length, document, description, extendedFields, linked);
+        return new(start, length, document, description, extendedFields, linked, resizeEligible);
     }
 
     private static string Decode(ReadOnlySpan<byte> bytes)

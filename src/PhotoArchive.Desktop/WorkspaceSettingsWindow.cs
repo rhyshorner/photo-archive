@@ -12,14 +12,17 @@ namespace PhotoArchive.Desktop;
 
 internal sealed class WorkspaceSettingsWindow : Window
 {
-    public WorkspaceSettingsWindow(MainWindowViewModel model)
+    public WorkspaceSettingsWindow(MainWindowViewModel model, bool showComponents = false)
     {
-        Title = "Workspace settings"; Width = 760; Height = 790;
+        Title = "Workspace settings"; Width = 760; Height = 790; MinWidth = 540; MinHeight = 470;
         var prefs = WorkspacePreferences.Active;
         var mode = new ComboBox { ItemsSource = Enum.GetNames<ExperienceMode>(), SelectedIndex = (int)prefs.Mode };
         Avalonia.Automation.AutomationProperties.SetName(mode, "Experience mode");
         var theme = new ComboBox { ItemsSource = new[] { "System", "Light", "Dark" }, SelectedIndex = prefs.Theme == "Dark" ? 2 : prefs.Theme == "Light" ? 1 : 0 };
         var hash = new NumericUpDown { Minimum = 1, Maximum = 4, Value = prefs.HashReaders }; var visual = new NumericUpDown { Minimum = 1, Maximum = 2, Value = prefs.VisualReaders };
+        Avalonia.Automation.AutomationProperties.SetName(theme, "Colour theme");
+        Avalonia.Automation.AutomationProperties.SetName(hash, "Concurrent hash reads");
+        Avalonia.Automation.AutomationProperties.SetName(visual, "Concurrent visual reads");
         var status = new TextBlock { TextWrapping = TextWrapping.Wrap, Text = "Optional installed components can be configured here. Component and performance changes apply on reopening the workspace." };
         var capability = new TextBlock { TextWrapping = TextWrapping.Wrap, Text = "Checking local capabilities…" };
         var components = new StackPanel { Spacing = 6 }; var fields = new Dictionary<string, TextBox>();
@@ -29,19 +32,41 @@ internal sealed class WorkspaceSettingsWindow : Window
             var field = new TextBox { PlaceholderText = label, Text = prefs.Components?.GetValueOrDefault(key) ?? (File.Exists(configured) || Directory.Exists(configured) ? configured : "") };
             Avalonia.Automation.AutomationProperties.SetName(field, label); fields[key] = field;
             var browse = new Button { Content = "Browse" }; var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { field, browse } }; Grid.SetColumn(browse, 1);
+            Avalonia.Automation.AutomationProperties.SetName(browse, "Browse " + label);
+            var fileComponent = key is "PHOTOARCHIVE_EXIFTOOL" or "PHOTOARCHIVE_FACE_MODEL" or "PHOTOARCHIVE_FACIAL_MODEL";
+            string description = key switch
+            {
+                "PHOTOARCHIVE_EXIFTOOL" => "Read existing photograph metadata",
+                "PHOTOARCHIVE_CLIP_MODEL" => "Visual meaning search and similarity",
+                "PHOTOARCHIVE_OCR_DATA" => "Recognise visible text",
+                "PHOTOARCHIVE_FACE_MODEL" => "Detect face regions locally",
+                "PHOTOARCHIVE_FACIAL_MODEL" => "Suggest recurring faces for human review",
+                "PHOTOARCHIVE_GEO_PACK" => "Offline country and regional place names",
+                _ => "Optional detailed Australian place names"
+            };
+            var availability = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12 };
+            void UpdateAvailability()
+            {
+                var path = field.Text?.Trim() ?? "";
+                var setting = WorkspacePreferences.IsEnvironmentOverride(key) ? $"Environment override active ({key}). Saved values apply after it is removed." :
+                    path.Length == 0 ? "Optional · not configured" : (fileComponent ? File.Exists(path) : Directory.Exists(path)) ? "Path available · applied when reopened" : "Path unavailable";
+                availability.Text = description + " · " + setting;
+            }
+            field.TextChanged += (_, _) => UpdateAvailability(); UpdateAvailability();
             browse.Click += async (_, _) =>
             {
                 try
                 {
-                    if (key is "PHOTOARCHIVE_EXIFTOOL" or "PHOTOARCHIVE_FACE_MODEL" or "PHOTOARCHIVE_FACIAL_MODEL")
+                    if (fileComponent)
                     { var selected = (await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = label })).FirstOrDefault()?.TryGetLocalPath(); if (selected is not null) field.Text = selected; }
                     else { var selected = (await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = label })).FirstOrDefault()?.TryGetLocalPath(); if (selected is not null) field.Text = selected; }
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { status.Text = "The component picker could not open."; }
             };
-            components.Children.Add(new TextBlock { Text = label }); components.Children.Add(row);
+            components.Children.Add(new TextBlock { Text = label, FontWeight = FontWeight.SemiBold }); components.Children.Add(row); components.Children.Add(availability);
         }
         var backup = new TextBox { Text = prefs.DefaultBackup ?? "", PlaceholderText = "Optional default independent backup folder" }; var chooseBackup = new Button { Content = "Choose backup folder" };
+        Avalonia.Automation.AutomationProperties.SetName(backup, "Default independent backup folder");
         chooseBackup.Click += async (_, _) => { var path = (await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Default backup folder" })).FirstOrDefault()?.TryGetLocalPath(); if (path is not null) backup.Text = path; };
         var save = new Button { Content = "Save workspace settings" }; var reopen = new Button { Content = "Reopen workspace to apply components" }; var other = new Button { Content = "Create / open another workspace" };
         save.Click += (_, _) =>
@@ -68,15 +93,29 @@ internal sealed class WorkspaceSettingsWindow : Window
         }
         reopen.Click += (_, _) => Launch(model.Workspace);
         other.Click += async (_, _) => { var path = (await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Create or open a local catalogue workspace" })).FirstOrDefault()?.TryGetLocalPath(); if (path is not null) Launch(path); };
-        var content = new StackPanel { Margin = new Thickness(20), Spacing = 10, Children = {
-            new TextBlock { Text = "Workspace and preferences", FontSize = 24, FontWeight = FontWeight.SemiBold }, new SelectableTextBlock { Text = model.Workspace, TextWrapping = TextWrapping.Wrap }, other,
-            new TextBlock { Text = "Appearance and experience", FontSize = 18 }, mode, theme,
-            new TextBlock { Text = "Local capability", FontSize = 18 }, capability,
-            new TextBlock { Text = "Optional local processing components", FontSize = 18 }, components,
-            new TextBlock { Text = "Concurrent hash reads (fixed storage)" }, hash, new TextBlock { Text = "Concurrent visual reads" }, visual,
-            new TextBlock { Text = "Privacy and backups", FontSize = 18 }, new TextBlock { Text = "Processing stays local. Optional inference weights must be supplied separately. The workspace contains private metadata and biometrics; protect its backups and access. File publication and copy plans require explicit approval and verified backup.", TextWrapping = TextWrapping.Wrap }, backup, chooseBackup,
-            new WrapPanel { Children = { save, reopen } }, status } };
-        Content = new ScrollViewer { Content = content };
+        ScrollViewer Section(params Control[] children)
+        {
+            var panel = new StackPanel { Margin = new Thickness(4, 10, 12, 8), Spacing = 10 }; panel.Children.AddRange(children);
+            return new ScrollViewer { Content = panel, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
+        }
+        var general = new TabItem { Header = "Workspace", Content = Section(
+            new TextBlock { Text = "Local workspace", FontWeight = FontWeight.SemiBold }, new SelectableTextBlock { Text = model.Workspace, TextWrapping = TextWrapping.Wrap }, other,
+            new TextBlock { Text = "Experience mode", FontWeight = FontWeight.SemiBold }, mode,
+            new TextBlock { Text = "Simple shows the main library workflows. Advanced exposes specialist tools; Developer includes technical evidence.", TextWrapping = TextWrapping.Wrap },
+            new TextBlock { Text = "Colour theme", FontWeight = FontWeight.SemiBold }, theme,
+            new Expander { Header = "Local hardware and installed capabilities", Content = capability }) };
+        var local = new TabItem { Header = "Local components", Content = Section(
+            new TextBlock { Text = "Select already approved, installed components. Optional AI uses local processing; no models are downloaded automatically. Save settings and reopen the workspace to apply changes.", TextWrapping = TextWrapping.Wrap }, components) };
+        var storage = new TabItem { Header = "Backups & speed", Content = Section(
+            new TextBlock { Text = "Privacy and backups", FontWeight = FontWeight.SemiBold },
+            new TextBlock { Text = "The workspace contains private metadata and biometric evidence. Protect the catalogue and its backups. Archive operations require explicit plan approval and a verified independent backup.", TextWrapping = TextWrapping.Wrap },
+            backup, chooseBackup, new TextBlock { Text = "Concurrent hash reads (fixed storage)" }, hash, new TextBlock { Text = "Concurrent visual reads" }, visual) };
+        Avalonia.Automation.AutomationProperties.SetName(storage, "Backups and performance");
+        var tabs = new TabControl { ItemsSource = new[] { general, local, storage }, SelectedIndex = showComponents ? 1 : 0 };
+        save.Margin = reopen.Margin = new Thickness(0, 0, 8, 5);
+        var footer = new StackPanel { Spacing = 6, Children = { new Separator(), new WrapPanel { Children = { save, reopen } }, new ScrollViewer { Content = status, MaxHeight = 90 } } };
+        var layout = new Grid { Margin = new Thickness(16), RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 8, Children = { tabs, footer } };
+        Grid.SetRow(footer, 1); Content = layout;
         Opened += async (_, _) =>
         {
             try { capability.Text = await Task.Run(() => Hardware(model)); }
@@ -94,12 +133,19 @@ internal sealed class WorkspaceSettingsWindow : Window
         string? cpu = null; var displays = new List<string>();
         if (OperatingSystem.IsWindows())
         {
-            using var key = Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\CentralProcessor\0"); cpu = key?.GetValue("ProcessorNameString") as string;
-            using var adapters = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}");
-            foreach (var name in adapters?.GetSubKeyNames() ?? []) { using var adapter = adapters!.OpenSubKey(name); if (adapter?.GetValue("DriverDesc") is string display) displays.Add(display); }
+            try { using var key = Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\CentralProcessor\0"); cpu = key?.GetValue("ProcessorNameString") as string; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { }
+            try
+            {
+                using var adapters = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}");
+                foreach (var name in adapters?.GetSubKeyNames() ?? []) { using var adapter = adapters!.OpenSubKey(name); if (adapter?.GetValue("DriverDesc") is string display) displays.Add(display); }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { }
         }
-        var memory = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 1073741824d; var free = new DriveInfo(Path.GetPathRoot(model.Workspace)!).AvailableFreeSpace / 1073741824d;
-        return $"{RuntimeInformation.OSArchitecture} · {cpu ?? "CPU"} · {Environment.ProcessorCount} logical processors\nMemory limit visible to .NET: {memory:F1} GiB · workspace volume free: {free:F1} GiB\nDisplay adapters: {(displays.Count == 0 ? "unknown" : string.Join(", ", displays.Distinct()))}\n" +
+        var memory = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 1073741824d; string free;
+        try { free = $"{new DriveInfo(Path.GetPathRoot(model.Workspace)!).AvailableFreeSpace / 1073741824d:F1} GiB"; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { free = "unavailable"; }
+        return $"{RuntimeInformation.OSArchitecture} · {cpu ?? "CPU"} · {Environment.ProcessorCount} logical processors\nMemory limit visible to .NET: {memory:F1} GiB · workspace volume free: {free}\nDisplay adapters: {(displays.Count == 0 ? "unknown" : string.Join(", ", displays.Distinct()))}\n" +
             $"{model.ProviderStatus}\nSemantic search: {(model.Semantic is null ? "optional model unavailable" : "available")}\n{model.OcrAvailability}\n{model.FaceAvailability}\n{model.FacialAvailability}\n" +
             (memory < 12 ? "Start with inventory and metadata. Consider the lightweight installed description model and small folder scopes." : "Start with a small folder and monitor memory. The existing ONNX profiles use local CPU inference; display adapters alone do not establish GPU inference support.");
     }

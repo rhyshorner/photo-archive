@@ -30,14 +30,15 @@ public sealed partial class ArchiveOperationService
             throw new InventoryPolicyException("The original-file storage profile or stamp changed.");
     }
 
-    private RelocationEvidence PreviewRelocation(OperationRoot root, MetadataTarget target, string output, MetadataInputs inputs, DirectoryPins pins)
+    private RelocationEvidence PreviewRelocation(OperationRoot root, OperationRoot destination, MetadataTarget target, string output, MetadataInputs inputs, DirectoryPins pins)
     {
-        if (target.RelativePath == output) throw new InventoryPolicyException("Choose a different relative pathname for relocation.");
+        var sameRoot = StringComparer.OrdinalIgnoreCase.Equals(root.Path, destination.Path);
+        if (sameRoot && target.RelativePath == output) throw new InventoryPolicyException("Choose a different relative pathname for relocation.");
         var originalDirectory = Parent(target.RelativePath);
         var destinationDirectory = Parent(output);
         var originalAbsolute = ArchivePaths.Resolve(root.Path, originalDirectory);
-        var destinationAbsolute = ArchivePaths.Resolve(root.Path, destinationDirectory);
-        if (!Directory.Exists(destinationAbsolute)) throw new InventoryPolicyException("For original-file relocation choose an existing directory inside the registered archive.");
+        var destinationAbsolute = ArchivePaths.Resolve(destination.Path, destinationDirectory);
+        if (!Directory.Exists(destinationAbsolute)) throw new InventoryPolicyException("For original-file relocation choose an existing directory inside the destination registered archive.");
         pins.Pin(destinationAbsolute, false);
         using var first = WindowsDirectoryHandles.Open(originalAbsolute);
         using var second = WindowsDirectoryHandles.Open(destinationAbsolute);
@@ -47,9 +48,9 @@ public sealed partial class ArchiveOperationService
         var stamps = new[] { inputs.Image }.Concat(inputs.Companions.Select(c => c.Stamp!)).ToArray();
         foreach (var stamp in stamps) ValidateReplacementProfile(root, stamp);
         CheckRelocationCompanions(root, target.RelativePath, stamps.Select(s => s.Path));
-        CheckRelocationCompanions(root, output, stamps.Select(s => s.Path));
-        return new(RelocationKey(root, target.RelativePath), RelocationKey(root, output), archives.InspectDirectory(root.Evidence, originalDirectory).Identity,
-            archives.InspectDirectory(root.Evidence, destinationDirectory).Identity);
+        CheckRelocationCompanions(destination, output, sameRoot ? stamps.Select(s => s.Path) : []);
+        return new(RelocationKey(root, target.RelativePath), RelocationKey(destination, output), archives.InspectDirectory(root.Evidence, originalDirectory).Identity,
+            archives.InspectDirectory(destination.Evidence, destinationDirectory).Identity);
     }
 
     private string RelocationKey(OperationRoot root, string relative)
@@ -92,20 +93,20 @@ public sealed partial class ArchiveOperationService
 
     private void VerifyMutationRoots(ArchiveOperationPlan plan, DirectoryPins pins)
     {
-        CheckRoot(plan.Original); CheckRoot(plan.Backup); ExternalRoot(plan.Backup);
+        CheckRoot(plan.Original); CheckRoot(plan.Backup); CheckRoot(plan.Destination); ExternalRoot(plan.Backup);
         pins.Pin(ArchivePaths.Resolve(plan.Original.Path, Parent(plan.Files[0].Source.Path)), false);
         pins.Pin(plan.Backup.Path, false);
         if (plan.Relocation is { } relocation)
         {
             var destination = Parent(plan.Files[0].Destination!);
-            pins.Pin(ArchivePaths.Resolve(plan.Original.Path, destination), false);
+            pins.Pin(ArchivePaths.Resolve(plan.Destination.Path, destination), false);
             if (archives.InspectDirectory(plan.Original.Evidence, Parent(plan.Files[0].Source.Path)).Identity != relocation.OriginalDirectory ||
-                archives.InspectDirectory(plan.Original.Evidence, destination).Identity != relocation.DestinationDirectory ||
+                archives.InspectDirectory(plan.Destination.Evidence, destination).Identity != relocation.DestinationDirectory ||
                 RelocationKey(plan.Original, plan.Files[0].Source.Path) != relocation.OriginalKey ||
-                RelocationKey(plan.Original, plan.Files[0].Destination!) != relocation.DestinationKey)
+                RelocationKey(plan.Destination, plan.Files[0].Destination!) != relocation.DestinationKey)
                 throw new InventoryPolicyException("A planned relocation directory has changed.");
         }
-        CheckRoot(plan.Original); CheckRoot(plan.Backup);
+        CheckRoot(plan.Original); CheckRoot(plan.Backup); CheckRoot(plan.Destination);
     }
 
     private void PublishMutationBackups(ArchiveOperationPlan plan, CancellationToken token, Action<int>? progress, Action<ArchiveOperationBoundary, int>? checkpoint)
@@ -208,9 +209,10 @@ public sealed partial class ArchiveOperationService
             if (plan.Kind == ArchiveOperationKind.EmbeddedJpegReplace) UpdateOriginalPacket(plan, backups[0], restore, token, checkpoint);
             else RelocateFiles(plan, restore, token, checkpoint);
             var path = restore || plan.Kind == ArchiveOperationKind.EmbeddedJpegReplace ? plan.Files[0].Source.Path : plan.Files[0].Destination!;
+            var finalRoot = !restore && plan.Kind == ArchiveOperationKind.Relocate ? plan.Destination : plan.Original;
             var (_, prior) = store.OperationTarget(plan.Photograph);
             var target = prior with { RelativePath = path, FileName = Name(path) };
-            var current = new WindowsMetadataFiles(archives).Observe(plan.Original.Evidence, target);
+            var current = new WindowsMetadataFiles(archives).Observe(finalRoot.Evidence, target);
             var expectedPaths = plan.Files.Skip(1).Select(f => restore ? f.Source.Path : f.Destination!).ToArray();
             if (current.Companions.Any(c => c.Binding is CompanionBinding.Ambiguous or CompanionBinding.Unsafe) || !current.Companions.Select(c => c.Path).SequenceEqual(expectedPaths))
                 throw new InventoryPolicyException("Unexpected companion binding after original-file operation. Inspect and recover the saved plan.");
@@ -221,9 +223,9 @@ public sealed partial class ArchiveOperationService
                 {
                     var relative = restore || plan.Kind == ArchiveOperationKind.EmbeddedJpegReplace ? file.Source.Path : file.Destination!;
                     var stamp = relative == path ? current.Image : current.Companions.Single(c => c.Path == relative).Stamp!;
-                    finalPins.Add(new WindowsMetadataFiles(archives).Pin(plan.Original.Evidence, stamp));
+                    finalPins.Add(new WindowsMetadataFiles(archives).Pin(finalRoot.Evidence, stamp));
                     var digest = !restore && plan.Kind == ArchiveOperationKind.EmbeddedJpegReplace ? plan.EmbeddedJpeg!.OutputDigest : file.Digest;
-                    if (stamp.Identity != file.Source.Identity || HashFile(ArchivePaths.Resolve(plan.Original.Path, relative), token) != digest)
+                    if (stamp.Identity != file.Source.Identity || HashFile(ArchivePaths.Resolve(finalRoot.Path, relative), token) != digest)
                         throw new InventoryPolicyException("Original-file final identity or content verification failed.");
                 }
                 store.FinishMutation(plan, restore, current.Image);
@@ -329,8 +331,9 @@ public sealed partial class ArchiveOperationService
         if (plan.Relocation is null) throw new InventoryPolicyException("Unsupported original relocation plan.");
         var steps = store.OperationSteps(plan.Id).Where(s => s.Role == "relocate").ToArray();
         var allowed = plan.Files.SelectMany(f => new[] { f.Source.Path, f.Destination! });
-        CheckRelocationCompanions(plan.Original, plan.Files[0].Source.Path, allowed);
-        CheckRelocationCompanions(plan.Original, plan.Files[0].Destination!, allowed);
+        var crossSource = plan.Relocation.DestinationSource is not null;
+        CheckRelocationCompanions(plan.Original, plan.Files[0].Source.Path, crossSource ? plan.Files.Select(f => f.Source.Path) : allowed);
+        CheckRelocationCompanions(plan.Destination, plan.Files[0].Destination!, crossSource ? plan.Files.Select(f => f.Destination!) : allowed);
         var opened = new List<(ArchiveOperationStep Step, OperationFile File, FileStream Stream, string Current, string Desired, string Temp, string Temporary, bool CaseOnly)>();
         try
         {
@@ -340,7 +343,7 @@ public sealed partial class ArchiveOperationService
                 token.ThrowIfCancellationRequested();
                 var file = plan.Files[step.Index - plan.Files.Count];
                 var old = ArchivePaths.Resolve(plan.Original.Path, file.Source.Path);
-                var destination = ArchivePaths.Resolve(plan.Original.Path, step.Destination);
+                var destination = ArchivePaths.Resolve(plan.Destination.Path, step.Destination);
                 var caseOnly = old != destination && old.Equals(destination, StringComparison.OrdinalIgnoreCase);
                 var temporary = ArchivePaths.Append(Parent(file.Source.Path), ".photoarchive-" + plan.Id.ToString("N") + "-" + step.Index + ".move");
                 var temp = ArchivePaths.Resolve(plan.Original.Path, temporary);
@@ -351,7 +354,7 @@ public sealed partial class ArchiveOperationService
                 if (locations.Length != 1) throw new InventoryPolicyException("Relocation source, destination or temporary pathname is missing or colliding.");
                 var current = locations[0];
                 if (current != old && step.StagingIdentity != file.Source.Identity) throw new InventoryPolicyException("An unexpected relocation destination exists.");
-                var handle = WindowsDirectoryHandles.OpenForPublication(current);
+                var handle = WindowsDirectoryHandles.OpenForRelocation(current);
                 var stream = new FileStream(handle, FileAccess.Read);
                 opened.Add((step, file, stream, current, desired, temp, temporary, caseOnly));
                 var stamp = MutationStamp(handle, current, file.Source.Path);
@@ -372,10 +375,10 @@ public sealed partial class ArchiveOperationService
                     if (restore && item.Step.StagingIdentity != item.File.Source.Identity) throw new InventoryPolicyException("The relocation was not journalled.");
                     if (item.CaseOnly && item.Current != item.Temp)
                     {
-                        store.MutateOriginal(plan, restore, () => WindowsDirectoryHandles.PublishNewFile(handle, item.Temp));
+                        store.MutateOriginal(plan, restore, () => RenameRelocationFile(handle, item.Temp, item.File.Source));
                         checkpoint?.Invoke(ArchiveOperationBoundary.FileRenamed, item.Step.Index);
                     }
-                    store.MutateOriginal(plan, restore, () => WindowsDirectoryHandles.PublishNewFile(handle, item.Desired));
+                    store.MutateOriginal(plan, restore, () => RenameRelocationFile(handle, item.Desired, item.File.Source));
                     checkpoint?.Invoke(ArchiveOperationBoundary.FileRenamed, item.Step.Index);
                 }
                 item.Stream.Position = 0;
@@ -385,5 +388,17 @@ public sealed partial class ArchiveOperationService
             }
         }
         finally { foreach (var item in opened) item.Stream.Dispose(); }
+    }
+
+    private static void RenameRelocationFile(SafeFileHandle handle, string destination, FileStamp source)
+    {
+        WindowsDirectoryHandles.PublishNewFile(handle, destination);
+        // NTFS filename tunnelling can transfer the creation timestamp of a recently removed destination.
+        // Restore the reviewed creation time on the same pinned file immediately after the rename.
+        var stamp = MutationStamp(handle, destination, source.Path);
+        if (stamp.CreatedTicks != source.CreatedTicks && source.CreatedTicks is long created)
+            WindowsDirectoryHandles.RestoreCreationTime(handle, new DateTime(created, DateTimeKind.Utc).ToFileTimeUtc());
+        if (MutationStamp(handle, destination, source.Path) != source)
+            throw new InventoryPolicyException("The renamed file's verified identity or file properties changed.");
     }
 }

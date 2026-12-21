@@ -40,6 +40,8 @@ internal sealed class PhotoExplorerWindow : Window
         TextBox Field(string label) { var box = new TextBox { PlaceholderText = label }; Avalonia.Automation.AutomationProperties.SetName(box, label); return box; }
         var text = Field("Search filename, metadata, descriptions or text"); var path = Field("Filename or relative path contains"); var ocr = Field("Recognised text phrase");
         var camera = Field("Camera"); var from = new DatePicker(); var through = new DatePicker(); var semantic = Field("Find by visual meaning (optional local AI)"); semantic.IsEnabled = provider is not null;
+        text.PlaceholderText = "Search names, words or text"; semantic.PlaceholderText = "Search by visual meaning"; semantic.IsVisible = provider is not null;
+        var semanticUnavailable = new TextBlock { Text = "Visual meaning search needs the local CLIP model in Settings.", TextWrapping = TextWrapping.Wrap, IsVisible = provider is null };
         var sort = new ComboBox { ItemsSource = new[] { "Catalogue order", "Filename", "Newest capture first" }, SelectedIndex = 0 };
         var availability = new ComboBox { ItemsSource = new[] { "Any availability" }.Concat(Enum.GetNames<FileAvailability>()).ToArray(), SelectedIndex = 0 };
         var metadata = new ComboBox { ItemsSource = new[] { "Any metadata status" }.Concat(Enum.GetNames<MetadataStatus>()).ToArray(), SelectedIndex = 0 };
@@ -56,13 +58,15 @@ internal sealed class PhotoExplorerWindow : Window
         var events = eventRows.ToArray(); var eventSelect = new ComboBox { ItemsSource = new[] { "Any confirmed event" }.Concat(events.Select(e => e.Name)).ToArray(), SelectedIndex = eventId is null ? 0 : Math.Max(0, Array.FindIndex(events, e => e.Id == eventId) + 1) };
         var albumRows = store.Albums(archived: true); var album = new ComboBox { ItemsSource = new[] { "Any album" }.Concat(albumRows.Select(a => a.Name)).ToArray(), SelectedIndex = albumId is null ? 0 : Math.Max(0, Array.FindIndex(albumRows.ToArray(), a => a.Id == albumId) + 1) };
         var bounds = Field("GPS bounds (south, west, north, east; optional)");
-        var search = new Button { Content = "Search photos" }; var cancel = new Button { Content = "Cancel", IsEnabled = false };
+        var search = new Button { Content = "Search photos" }; var cancel = new Button { Content = "Cancel", IsEnabled = false }; var clearFilters = new Button { Content = "Clear filters" };
         var previous = new Button { Content = "Previous page", IsEnabled = false }; var next = new Button { Content = "Next page", IsEnabled = false };
         var addAlbum = new Button { Content = "Add to album", IsEnabled = false };
         var management = new Button { Content = "Review / publish / organise", IsEnabled = false };
         var inspect = new Button { Content = "Inspect photograph", IsEnabled = false }; var identity = new Button { Content = "Review people", IsEnabled = false }; var eventButton = new Button { Content = "Add selected photos to event", IsEnabled = false };
         var summary = new TextBlock { Text = "Combine filters. Confirmed people and events use reviewed associations. Cached photographs remain searchable when storage is disconnected.", TextWrapping = TextWrapping.Wrap };
         var cards = new ListBox { SelectionMode = SelectionMode.Multiple }; cards.ItemsPanel = new FuncTemplate<Panel?>(() => new WrapPanel());
+        var empty = new TextBlock { IsVisible = false, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, FontSize = 18,
+            Margin = new Thickness(16), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 400 };
         cards.ItemTemplate = new FuncDataTemplate<Card>((card, _) =>
         {
             var image = new Image { Stretch = Stretch.Uniform };
@@ -105,7 +109,7 @@ internal sealed class PhotoExplorerWindow : Window
         async Task Load(int direction)
         {
             request?.Cancel(); request?.Dispose(); request = new(); var token = request.Token; var current = ++sequence;
-            search.IsEnabled = previous.IsEnabled = next.IsEnabled = false; cancel.IsEnabled = true; selectAll.IsEnabled = false; cards.ItemsSource = null;
+            search.IsEnabled = previous.IsEnabled = next.IsEnabled = false; cancel.IsEnabled = true; selectAll.IsEnabled = false; empty.IsVisible = false; cards.ItemsSource = null;
             foreach (var bitmap in bitmaps) bitmap.Dispose(); bitmaps.Clear(); thumbs.Clear(); summary.Text = "Searching cached catalogue…";
             try
             {
@@ -123,7 +127,9 @@ internal sealed class PhotoExplorerWindow : Window
                 var page = await Task.Run(() => store.SearchPhotos(querySnapshot, semanticSnapshot, token), token);
                 if (token.IsCancellationRequested || current != sequence) return;
                 var visible = page.Items.Select(hit => new Card(hit)).ToArray(); cards.ItemsSource = visible;
-                var resultText = page.Items.Count == 0 ? "No photographs match these filters." : $"Showing {querySnapshot.Offset + 1}–{querySnapshot.Offset + page.Items.Count}" + (semanticSnapshot is not null ? " · best 100 compatible semantic matches" : "");
+                empty.Text = sources.Count == 0 ? "No photographs match. Add a photograph folder from the library overview to begin." : "No photographs match these filters. Clear filters or try different words.";
+                empty.IsVisible = page.Items.Count == 0;
+                var resultText = page.Items.Count == 0 ? "0 photographs" : $"Showing {querySnapshot.Offset + 1}–{querySnapshot.Offset + page.Items.Count}" + (semanticSnapshot is not null ? " · best 100 compatible semantic matches" : "");
                 summary.Text = resultText;
                 previous.IsEnabled = querySnapshot.Offset > 0; next.IsEnabled = page.More; selectAll.IsEnabled = page.Items.Count > 0; search.IsEnabled = true;
                 async Task LoadPreview(Card card)
@@ -154,6 +160,13 @@ internal sealed class PhotoExplorerWindow : Window
         }
         text.KeyDown += async (_, args) => { if (args.Key == Key.Enter && search.IsEnabled) { args.Handled = true; await Load(0); } };
         search.Click += async (_, _) => await Load(0); previous.Click += async (_, _) => await Load(-1); next.Click += async (_, _) => await Load(1); cancel.Click += (_, _) => request?.Cancel();
+        clearFilters.Click += async (_, _) =>
+        {
+            foreach (var field in new[] { text, path, ocr, camera, semantic, bounds }) field.Text = "";
+            foreach (var choice in new[] { source, availability, metadata, reviewStatus, place, eventSelect, album }) choice.SelectedIndex = 0;
+            from.SelectedDate = through.SelectedDate = null; people.SelectedItems!.Clear(); duplicates.IsChecked = false;
+            await Load(0);
+        };
         cards.SelectionChanged += (_, _) =>
         {
             addAlbum.IsEnabled = management.IsEnabled = inspect.IsEnabled = identity.IsEnabled = eventButton.IsEnabled = cards.SelectedItem is Card;
@@ -172,12 +185,18 @@ internal sealed class PhotoExplorerWindow : Window
         addAlbum.Click += async (_,_) => { var selection = cards.SelectedItems!.OfType<Card>().Select(c=>c.Photo).ToArray(); if(selection.Length>0)await new AlbumsWindow(store,selection).ShowDialog(this); };
         management.Click += async (_,_) => { var selection=cards.SelectedItems!.OfType<Card>().Select(c=>c.Photo).ToArray();if(selection.Length>0)await new ArchiveManagementWindow(store,selection[0],selection).ShowDialog(this); };
         eventButton.Click += async (_, _) => { var selection = cards.SelectedItems!.OfType<Card>().Select(c => c.Photo).ToArray(); if (selection.Length > 0) await new EventsWindow(store, selection[0], selection).ShowDialog(this); };
-        var extras = new Expander { Header = "People, date, location and other filters", Content = new StackPanel { Spacing = 6, Children = { path, ocr, camera, new TextBlock { Text = "Capture date from / through" }, new WrapPanel { Children = { from, through } }, new TextBlock { Text = "Confirmed people (select multiple to find photos together)" }, people, place, eventSelect, album, bounds, availability, metadata, reviewStatus, duplicates } } };
+        var extras = new Expander { Header = "More filters", Content = new StackPanel { Spacing = 6, Children = { path, ocr, camera, new TextBlock { Text = "Capture date from / through", TextWrapping = TextWrapping.Wrap }, new WrapPanel { Children = { from, through } }, new TextBlock { Text = "Confirmed people (select multiple to find photos together)", TextWrapping = TextWrapping.Wrap }, people, place, eventSelect, album, bounds, availability, metadata, reviewStatus, duplicates } } };
+        Avalonia.Automation.AutomationProperties.SetName(extras, "People, date, location and other filters");
         if (person.HasValue || eventId.HasValue || albumId.HasValue) extras.IsExpanded = true;
-        var filters = new ScrollViewer { HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled, Content = new StackPanel { Spacing = 8, Children = { text, source, semantic, sort, new TextBlock { Text = "Photographs per page" }, size, extras, new WrapPanel { Children = { search, cancel } }, summary } } };
+        var filterOptions = new ScrollViewer { HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled, Content = new StackPanel { Spacing = 8, Children = { source, semantic, semanticUnavailable, sort, new TextBlock { Text = "Photographs per page" }, size, extras } } };
+        foreach (var button in new[] { search, cancel, clearFilters }) button.Margin = new Thickness(0, 0, 5, 5);
+        var filterHeader = new StackPanel { Spacing = 6, Children = { text, new WrapPanel { Children = { search, clearFilters, cancel } } } };
+        var filters = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 6, Children = { filterHeader, filterOptions, summary } };
+        Grid.SetRow(filterOptions, 1); Grid.SetRow(summary, 2);
         foreach (var button in new[] { previous, next, selectAll, inspect, identity, eventButton, addAlbum, management }) button.Margin = new Thickness(0, 0, 5, 5);
         selectionCount.Margin = new Thickness(4, 0, 8, 5);
-        var gallery = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), Children = { cards, new WrapPanel { Children = { previous, next, selectionCount, selectAll, inspect, identity, eventButton, addAlbum, management } } } }; Grid.SetRow(gallery.Children[1], 1);
+        var galleryBody = new Grid { Children = { cards, empty } };
+        var gallery = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), Children = { galleryBody, new WrapPanel { Children = { previous, next, selectionCount, selectAll, inspect, identity, eventButton, addAlbum, management } } } }; Grid.SetRow(gallery.Children[1], 1);
         var root = new Grid { Margin = new Thickness(16), ColumnDefinitions = new ColumnDefinitions("2*,5*"), ColumnSpacing = 16, Children = { filters, gallery } }; Grid.SetColumn(gallery, 1); Content = root;
         Opened += async (_, _) => await Load(0);
         Closed += (_, _) => { sequence++; request?.Cancel(); foreach (var bitmap in bitmaps) bitmap.Dispose(); thumbs.Clear(); };

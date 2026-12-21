@@ -169,7 +169,7 @@ public sealed partial class SqliteCatalogue
                    ({VisualStatusSql})=1 AND v.perceptual IS NOT NULL,({HasVisualEquivalent}),
                    CASE WHEN ({GeographicCurrentSql}) AND g.searchable=1 THEN 1 ELSE 0 END,
                    CASE WHEN r.id IS NULL OR json_extract(r.record_json,'$.Result.Outcome')=3 THEN NULL
-                        WHEN r.generation<>s.temporal_generation OR r.policy<>ts.policy OR json_extract(r.record_json,'$.Algorithm')<>'contextual-observed-location-v3' THEN 'Location inference: stale; recalculate'
+                        WHEN r.source_id<>i.source_id OR r.generation<>s.temporal_generation OR ts.policy IS NULL OR r.policy<>ts.policy OR json_extract(r.record_json,'$.Algorithm')<>'contextual-observed-location-v3' THEN 'Location inference: stale; recalculate'
                         WHEN json_extract(r.record_json,'$.Result.Outcome')=1 THEN 'Location inference: insufficient evidence'
                         WHEN json_extract(r.record_json,'$.Result.Outcome')=2 THEN 'Location inference: conflicting evidence'
                         WHEN td.evidence_key=r.evidence_key AND td.decision=1 THEN 'Location suggestion: manually confirmed; inspect provenance'

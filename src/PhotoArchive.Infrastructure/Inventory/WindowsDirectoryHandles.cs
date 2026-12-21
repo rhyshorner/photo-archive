@@ -21,6 +21,12 @@ internal static class WindowsDirectoryHandles
     internal static SafeFileHandle OpenBinary(string path) => Open(path, 0x80000000, 1, 0x40000000 | 0x08000000);
     internal static SafeFileHandle PinDirectory(string path) => Open(path, ReadAttributes, 3);
     internal static SafeFileHandle OpenForPublication(string path) => Open(path, 0x80010000, 1);
+    internal static SafeFileHandle OpenForRelocation(string path) => Open(path, 0x80010100, 1);
+
+    internal static void RestoreCreationTime(SafeFileHandle handle, long fileTime)
+    {
+        if (!SetFileTime(handle, ref fileTime, IntPtr.Zero, IntPtr.Zero)) throw new Win32Exception(Marshal.GetLastWin32Error());
+    }
     internal static SafeFileHandle OpenForPacketUpdate(string path) => Open(path, 0xC0000000, 0, 0x80000000);
 
     internal static bool HasOnlyDefaultStream(SafeFileHandle handle)
@@ -164,6 +170,9 @@ internal static class WindowsDirectoryHandles
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GetFileInformationByHandle(SafeFileHandle handle, out FileInformation information);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool SetFileTime(SafeFileHandle handle, ref long creation, nint accessed, nint modified);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool SetFileInformationByHandle(SafeFileHandle handle, int informationClass, nint information, uint size);

@@ -18,8 +18,9 @@ public enum ArchiveOperationState { Draft, Approved, Running, Attention, Complet
 public enum ArchiveOperationBoundary { StageWritten, StageReady, FileRenamed, OriginalWritten, OriginalWriteIntent }
 public sealed record OperationRoot(string Path, RootEvidence Evidence);
 public sealed record OperationFile(FileStamp Source, string Digest, string? Destination);
-public sealed record EmbeddedJpegPayload(string Packet, string OutputDigest);
-public sealed record RelocationEvidence(string OriginalKey, string DestinationKey, string OriginalDirectory, string DestinationDirectory);
+public sealed record EmbeddedJpegPayload(string Packet, string OutputDigest, long? OutputSize = null, bool Resized = false);
+public sealed record RelocationEvidence(string OriginalKey, string DestinationKey, string OriginalDirectory, string DestinationDirectory,
+    Guid? DestinationSource = null, int? DestinationBinding = null);
 public sealed record ArchiveOperationPlan(Guid Id, ArchiveOperationKind Kind, Guid Photograph, long Revision, Guid Source,
     int Binding, OperationRoot Original, OperationRoot Destination, OperationRoot Backup, IReadOnlyList<OperationFile> Files,
     string? SidecarPath, string? SidecarXml, string? SidecarDigest, long? ReviewVersion, IReadOnlyList<string> PublishedPeople,

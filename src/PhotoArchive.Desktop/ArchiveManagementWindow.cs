@@ -24,7 +24,7 @@ internal sealed class ArchiveManagementWindow : Window
         ArchiveOperationKind.Sidecar => "XMP companion",
         ArchiveOperationKind.EmbeddedJpegCopy => "JPEG with embedded XMP",
         ArchiveOperationKind.EmbeddedJpegReplace => "Update original JPEG metadata",
-        ArchiveOperationKind.Relocate => "Relocate original within archive",
+        ArchiveOperationKind.Relocate => "Relocate original",
         ArchiveOperationKind.Copy => "Organised copy",
         _ => kind.ToString()
     };
@@ -61,6 +61,12 @@ internal sealed class ArchiveManagementWindow : Window
         var embeddedCopy = new Button { Content = "Preview JPEG copy with embedded XMP" };
         var replaceOriginal = new Button { Content = "Preview original JPEG metadata update", IsVisible = selection is not { Count: > 1 } };
         var relocate = new Button { Content = "Preview original relocation within archive", IsVisible = selection is not { Count: > 1 } };
+        var otherArchives = photograph is null ? [] : store.Sources().Where(s => s.Id != photograph.SourceId).ToArray();
+        var destinationArchive = new ComboBox { ItemsSource = otherArchives.Select(s => s.Name).ToArray(), SelectedIndex = -1,
+            PlaceholderText = "Choose another registered archive", IsVisible = relocate.IsVisible && otherArchives.Length > 0 };
+        Avalonia.Automation.AutomationProperties.SetName(destinationArchive, "Relocation destination archive");
+        var relocateBetween = new Button { Content = "Preview relocation to selected archive", IsVisible = destinationArchive.IsVisible, IsEnabled = false };
+        destinationArchive.SelectionChanged += (_, _) => relocateBetween.IsEnabled = destinationArchive.SelectedIndex >= 0;
         var plans = new ListBox { SelectionMode = SelectionMode.Multiple }; var preview = new TextBox { IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 65 };
         var details = new CheckBox { Content = "Show exact checksums and XMP packet" };
         var approval = new CheckBox { Content = new TextBlock { Text = "I approve this exact saved plan, backup and destinations", TextWrapping = TextWrapping.Wrap } };
@@ -109,11 +115,13 @@ internal sealed class ArchiveManagementWindow : Window
             var originalMutation = plan.Kind is ArchiveOperationKind.EmbeddedJpegReplace or ArchiveOperationKind.Relocate;
             var summary = $"{OperationLabel(plan.Kind)} · {r.State}\n{r.Issue}\nOriginal pathname: {ArchivePaths.Resolve(plan.Original.Path, plan.Files[0].Source.Path)}\n";
             if (originalMutation) summary += "Changes the original archive after independent backup verification. Restoration returns the verified original bytes/path.\n";
-            summary += string.Join("\n", stepRows.Select(step =>
+            if (plan.EmbeddedJpeg is { Resized: true } resized) summary += $"Standard XMP packet expands within the qualified JPEG copy profile; output size {resized.OutputSize:N0} bytes.\n";
+            summary += string.Join("\n", stepRows.Where(step => step.Role != "write-intent" || details.IsChecked == true).Select(step =>
             {
                 var root = step.Role == "backup" ? plan.Backup.Path : plan.Destination.Path;
                 var label = step.Role switch { "backup" => "Independent backup", "retain" => "Retained prior companion", "sidecar" => "XMP companion", "embedded-copy" => "New JPEG with embedded XMP", "replace-image" => "Update original JPEG packet", "write-intent" => "Durable original write intent", "relocate" => "Relocate verified original file", _ => "Organised copy" };
-                return $"{label} · {(step.Complete ? "verified" : step.StagingPath is null ? "pending" : "staged")}\n{ArchivePaths.Resolve(root, step.Destination)}" + (details.IsChecked == true ? $"\nSHA-256 {step.Digest}" + (step.StagingPath is null ? "" : $"\nJournal path: {ArchivePaths.Resolve(root, step.StagingPath)}") : "");
+                var journalRoot = step.Role == "relocate" ? plan.Original.Path : root;
+                return $"{label} · {(step.Complete ? "verified" : step.StagingPath is null ? "pending" : "staged")}\n{ArchivePaths.Resolve(root, step.Destination)}" + (details.IsChecked == true ? $"\nSHA-256 {step.Digest}" + (step.StagingPath is null ? "" : $"\nJournal path: {ArchivePaths.Resolve(journalRoot, step.StagingPath)}") : "");
             }));
             if (packet is not null)
             {
@@ -208,7 +216,7 @@ internal sealed class ArchiveManagementWindow : Window
             status.Text = $"Shared attribution confirmed for {saved.Count} photographs.";
         });
         save.Click += async (_, _) => await Safe(token => Save(false, token)); reject.Click += async (_, _) => await Safe(token => Save(true, token));
-        async Task Preview(ArchiveOperationKind kind, CancellationToken token)
+        async Task Preview(ArchiveOperationKind kind, CancellationToken token, string? relocationDestination = null)
         {
             if (photograph is not { } h || string.IsNullOrWhiteSpace(backup.Text)) { status.Text = "Choose a photograph and separate backup folder."; return; }
             var backupPath = backup.Text; var dest = destination.Text; var rule = new OrganisationRule(folderRule.Text ?? "", nameRule.Text ?? "");
@@ -222,7 +230,7 @@ internal sealed class ArchiveManagementWindow : Window
             {
                 foreach(var photo in requested)
                 {
-                    var plan=await Task.Run(()=>service.Preview(photo.Id,kind,backupPath,kind == ArchiveOperationKind.Relocate ? null : dest,rule,people,events,token,reserved,fields,replace),token);
+                    var plan=await Task.Run(()=>service.Preview(photo.Id,kind,backupPath,kind == ArchiveOperationKind.Relocate ? relocationDestination : dest,rule,people,events,token,reserved,fields,replace),token);
                     created.Add(plan.Id);
                 }
                 status.Text=$"{created.Count} saved previews ready. Review every exact destination and backup before approving.";
@@ -247,6 +255,7 @@ internal sealed class ArchiveManagementWindow : Window
         embeddedCopy.Click += async (_, _) => await Safe(token => Preview(ArchiveOperationKind.EmbeddedJpegCopy, token));
         replaceOriginal.Click += async (_, _) => await Safe(token => Preview(ArchiveOperationKind.EmbeddedJpegReplace, token));
         relocate.Click += async (_, _) => await Safe(token => Preview(ArchiveOperationKind.Relocate, token));
+        relocateBetween.Click += async (_, _) => await Safe(token => Preview(ArchiveOperationKind.Relocate, token, otherArchives[destinationArchive.SelectedIndex].BoundPath));
         execute.Click += async (_, _) => await Safe(async token =>
         {
             var selected=plans.SelectedItems!.OfType<SavedPlan>().ToArray();
@@ -305,8 +314,9 @@ internal sealed class ArchiveManagementWindow : Window
             Labelled("Copy destination", destination), pickDestination,
             new TextBlock { Text = "Templates: {year}, {month}, {date}, {name}, {ext}", TextWrapping = TextWrapping.Wrap },
             Labelled("Folder template", folderRule), Labelled("Filename template", nameRule), copy,
-            new Separator(), new TextBlock { Text = "JPEG copies can include reviewed XMP when an existing padded packet is compatible. Uses the selected fields on Publish. Originals remain unchanged.", TextWrapping = TextWrapping.Wrap }, embeddedCopy,
-            new Separator(), new TextBlock { Text = "Original relocation uses these templates relative to the registered archive and an existing same-volume folder. It moves the photograph and compatible companion after verified backups.", TextWrapping = TextWrapping.Wrap, IsVisible = relocate.IsVisible }, relocate) };
+            new Separator(), new TextBlock { Text = "JPEG copies can include reviewed XMP with a compatible existing packet. Some ordinary JPEGs can expand the packet. Uses the fields selected on Publish; original bytes remain unchanged.", TextWrapping = TextWrapping.Wrap }, embeddedCopy,
+            new Separator(), new TextBlock { Text = "Original relocation uses the templates relative to an existing folder in the registered archive. Verified backups include compatible companions.", TextWrapping = TextWrapping.Wrap, IsVisible = relocate.IsVisible }, relocate,
+            new TextBlock { Text = "Relocate between registered archives on the same NTFS volume with matching current bindings and successful inventories. Other storage combinations use organised copies.", TextWrapping = TextWrapping.Wrap, IsVisible = destinationArchive.IsVisible }, destinationArchive, relocateBetween) };
         var tabs = new TabControl { ItemsSource = new[] { reviewTab, publishTab, copyTab }, SelectedIndex = 0 };
         var backupPanel = new StackPanel { Spacing = 5, Children = { Labelled("Independent backup folder", backup), pickBackup } };
         var left = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 8, IsVisible = photograph is not null, Children = { imageName, tabs, backupPanel } };

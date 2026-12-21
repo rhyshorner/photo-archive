@@ -121,9 +121,17 @@ public sealed partial class ArchiveOperationService(SqliteCatalogue store, TimeP
         var isCopy = kind is ArchiveOperationKind.Copy or ArchiveOperationKind.EmbeddedJpegCopy;
         var relocate = kind == ArchiveOperationKind.Relocate;
         var replace = kind == ArchiveOperationKind.EmbeddedJpegReplace;
-        if (relocate && !string.IsNullOrWhiteSpace(destinationPath))
-            throw new InventoryPolicyException("Relocation uses a relative template inside the registered source. Choose an organised copy for other destinations.");
-        var destination = isCopy ? Root(destinationPath ?? "") : original;
+        var destination = isCopy || relocate && !string.IsNullOrWhiteSpace(destinationPath) ? Root(destinationPath ?? "") : original;
+        StorageSource? relocationSource = null;
+        if (relocate && !StringComparer.OrdinalIgnoreCase.Equals(destination.Path, original.Path))
+        {
+            relocationSource = store.Sources().SingleOrDefault(s => StringComparer.OrdinalIgnoreCase.Equals(s.BoundPath, destination.Path));
+            if (relocationSource is null || relocationSource.Binding != source.Binding ||
+                InventoryService.Assess(relocationSource, new(SourceAvailability.Available, destination.Evidence)).Availability != SourceAvailability.Available ||
+                BinaryIdentity.WindowsBinaryFiles.VolumeIdentity(original.Evidence) != BinaryIdentity.WindowsBinaryFiles.VolumeIdentity(destination.Evidence))
+                throw new InventoryPolicyException("Relocation between archives requires a registered, available source on the same NTFS volume and matching current binding generations. Choose an organised copy for other profiles.");
+            store.CheckCrossSourceRelocation(source.Id, relocationSource.Id, source.Binding);
+        }
         if (isCopy) { ExternalRoot(destination); if (ArchivePaths.Overlaps(backup.Path, destination.Path)) throw new InventoryPolicyException("Backup and copy destination must be separate directories."); }
         using var pins = new DirectoryPins(); pins.Pin(ArchivePaths.Resolve(original.Path, Parent(target.RelativePath)), false); pins.Pin(backup.Path, false); pins.Pin(destination.Path, false);
         var inputs = Observe(original, target); var files = new List<OperationFile>();
@@ -132,8 +140,9 @@ public sealed partial class ArchiveOperationService(SqliteCatalogue store, TimeP
         RelocationEvidence? relocation = null;
         if (relocate)
         {
-            relocation = PreviewRelocation(original, target, output!, inputs, pins);
-            store.CheckRelocationKey(source.Id, source.Binding, photograph, relocation.DestinationKey);
+            relocation = PreviewRelocation(original, destination, target, output!, inputs, pins) with
+            { DestinationSource = relocationSource?.Id, DestinationBinding = relocationSource?.Binding };
+            store.CheckRelocationKey(relocationSource?.Id ?? source.Id, relocationSource?.Binding ?? source.Binding, photograph, relocation.DestinationKey);
         }
         if (replace)
         {
@@ -150,7 +159,7 @@ public sealed partial class ArchiveOperationService(SqliteCatalogue store, TimeP
                 var full = Name(stamp.Path).Equals(target.FileName + ".xmp", StringComparison.OrdinalIgnoreCase);
                 path = ArchivePaths.Append(Parent(output!), (full ? Name(output!) : Path.GetFileNameWithoutExtension(Name(output!))) + ".xmp");
             }
-            if (path is not null && Exists(ArchivePaths.Resolve(destination.Path, path)) && !(relocate && path.Equals(stamp.Path, StringComparison.OrdinalIgnoreCase))) throw new InventoryPolicyException("A proposed destination already exists. Choose another rule or destination.");
+            if (path is not null && Exists(ArchivePaths.Resolve(destination.Path, path)) && !(relocate && relocationSource is null && path.Equals(stamp.Path, StringComparison.OrdinalIgnoreCase))) throw new InventoryPolicyException("A proposed destination already exists. Choose another rule or destination.");
             files.Add(new(stamp, HashFile(ArchivePaths.Resolve(original.Path, stamp.Path), token), path));
         }
         if (Observe(original, target).Key != inputs.Key) throw new InventoryPolicyException("Original or companions changed during preview.");
@@ -189,9 +198,10 @@ public sealed partial class ArchiveOperationService(SqliteCatalogue store, TimeP
                 var sourceBytes = JpegEmbeddedXmp.ReadSource(read, token);
                 if (Convert.ToHexString(SHA256.HashData(sourceBytes)) != files[0].Digest)
                     throw new InventoryPolicyException("JPEG content changed during preview.");
-                var packet = JpegEmbeddedXmp.Preview(sourceBytes, review, people, events, keywords, token, replaceFields);
-                var verified = JpegEmbeddedXmp.Apply(sourceBytes, packet, token);
-                embedded = new(packet, Convert.ToHexString(SHA256.HashData(verified)));
+                var allowResize = kind == ArchiveOperationKind.EmbeddedJpegCopy;
+                var packet = JpegEmbeddedXmp.Preview(sourceBytes, review, people, events, keywords, token, replaceFields, allowResize);
+                var verified = JpegEmbeddedXmp.Apply(sourceBytes, packet, token, allowResize);
+                embedded = new(packet, Convert.ToHexString(SHA256.HashData(verified)), verified.LongLength, verified.Length != sourceBytes.Length);
             }
             else if (inputs.Companions.Count == 0)
             {
@@ -241,7 +251,8 @@ public sealed partial class ArchiveOperationService(SqliteCatalogue store, TimeP
     {
         var stageRelative = step.StagingPath;
         if (stageRelative is not null && File.Exists(ArchivePaths.Resolve(root.Path, stageRelative)) && HashFile(ArchivePaths.Resolve(root.Path, stageRelative), token) == step.Digest) return stageRelative;
-        var required = step.Role == "sidecar" ? Encoding.UTF8.GetByteCount(plan.SidecarXml!) : plan.Files[step.Role == "backup" ? step.Index : step.Index - plan.Files.Count].Source.Size;
+        var required = step.Role == "sidecar" ? Encoding.UTF8.GetByteCount(plan.SidecarXml!) :
+            step.Role == "embedded-copy" && plan.EmbeddedJpeg?.OutputSize is long size ? size : plan.Files[step.Role == "backup" ? step.Index : step.Index - plan.Files.Count].Source.Size;
         if (required > availableBytes(root.Path)) throw new InventoryPolicyException("Insufficient available space for the next verified file. Free space on the planned storage and resume.");
         stageRelative = ArchivePaths.Append(Parent(step.Destination), ".photoarchive-" + plan.Id.ToString("N") + "-" + Guid.NewGuid().ToString("N") + ".stage");
         store.JournalStage(plan.Id, step.Index, stageRelative);
@@ -265,7 +276,7 @@ public sealed partial class ArchiveOperationService(SqliteCatalogue store, TimeP
         var bytes = JpegEmbeddedXmp.ReadSource(source, token);
         if (Convert.ToHexString(SHA256.HashData(bytes)) != plan.Files[0].Digest || plan.EmbeddedJpeg is null)
             throw new InventoryPolicyException("Embedded copy source or approved packet changed.");
-        return new MemoryStream(JpegEmbeddedXmp.Apply(bytes, plan.EmbeddedJpeg.Packet, token));
+        return new MemoryStream(JpegEmbeddedXmp.Apply(bytes, plan.EmbeddedJpeg.Packet, token, step.Role == "embedded-copy" && plan.EmbeddedJpeg.Resized));
     }
     private void RetainCompanion(ArchiveOperationPlan plan, ArchiveOperationStep step, CancellationToken token, Action<ArchiveOperationBoundary,int>? checkpoint)
     {

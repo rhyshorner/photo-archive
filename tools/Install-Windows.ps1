@@ -1,8 +1,5 @@
 param([Parameter(Mandatory=$true)][string]$Destination, [switch]$VerifyOnly)
 $ErrorActionPreference = 'Stop'
-$package = (Resolve-Path -LiteralPath $PSScriptRoot).Path
-$manifest = Get-Content -LiteralPath (Join-Path $package 'manifest.json') -Raw | ConvertFrom-Json
-if ($manifest.Version -notmatch '^[A-Za-z0-9._-]+$' -or $manifest.Version -in @('.','..')) { throw 'Invalid package version.' }
 function Confirm-SafeDirectory([string]$Path) {
     $absolute = [IO.Path]::GetFullPath($Path)
     for ($item = [IO.DirectoryInfo]::new($absolute); $null -ne $item; $item = $item.Parent) {
@@ -10,7 +7,19 @@ function Confirm-SafeDirectory([string]$Path) {
     }
     return $absolute
 }
+$package = Confirm-SafeDirectory ((Resolve-Path -LiteralPath $PSScriptRoot).Path)
+$manifestPath = Join-Path $package 'manifest.json'
+$manifestFile = Get-Item -LiteralPath $manifestPath
+if ($manifestFile.PSIsContainer -or ($manifestFile.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Invalid package manifest path.' }
+$manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
+if ($manifest.Version -notmatch '^[A-Za-z0-9._-]+$' -or $manifest.Version -in @('.','..')) { throw 'Invalid package version.' }
+if ($manifest.Platform -ne 'Windows x64' -or -not $manifest.Files) { throw 'This installer requires a Windows x64 PhotoArchive manifest.' }
+foreach ($required in @('app/PhotoArchive.Desktop.exe','app/PhotoArchive.Desktop.dll','app/PhotoArchive.Desktop.runtimeconfig.json','app/PhotoArchive.Desktop.deps.json','Install-Windows.ps1','third-party/packages.json','signatures.json')) {
+    if ($manifest.Files.Path -cnotcontains $required) { throw "The package manifest is missing a required file ($required)." }
+}
+$manifestDigest = (Get-FileHash -LiteralPath $manifestPath -Algorithm SHA256).Hash
 function Confirm-Manifest([string]$Root) {
+    [void](Confirm-SafeDirectory $Root)
     $prefix = $Root.TrimEnd('\') + '\'
     $expected = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
     foreach ($file in $manifest.Files) {
@@ -22,30 +31,63 @@ function Confirm-Manifest([string]$Root) {
         $item = Get-Item -LiteralPath $path
         if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $item.Length -ne $file.Bytes -or (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $file.SHA256) { throw 'Package file verification failed.' }
     }
-    $extra = Get-ChildItem -LiteralPath $Root -Recurse -Force | Where-Object {
-        if ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) { return $true }
-        if ($_.PSIsContainer) { return $false }
-        $relative = $_.FullName.Substring($prefix.Length).Replace('\','/')
-        return $relative -ne 'manifest.json' -and -not $expected.Contains($relative)
+    $pending = New-Object 'System.Collections.Generic.Stack[string]'
+    $pending.Push($Root)
+    while ($pending.Count -gt 0) {
+        $currentDirectory = $pending.Pop()
+        foreach ($entry in Get-ChildItem -LiteralPath $currentDirectory -Force) {
+            if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Redirected paths in the package or installation.' }
+            if ($entry.PSIsContainer) { $pending.Push($entry.FullName); continue }
+            $relative = $entry.FullName.Substring($prefix.Length).Replace('\','/')
+            if ($relative -ne 'manifest.json' -and -not $expected.Contains($relative)) { throw 'Unexpected files in the package or installation.' }
+        }
     }
-    if ($extra) { throw 'Unexpected files or redirected paths in the package or installation.' }
+    if ((Get-FileHash -LiteralPath (Join-Path $Root 'manifest.json') -Algorithm SHA256).Hash -ne $manifestDigest) { throw 'Installed manifest differs from the package manifest.' }
 }
-if (-not [Environment]::Is64BitOperatingSystem) { throw 'Windows x64 is required.' }
-$runtime = Get-Command dotnet -ErrorAction SilentlyContinue
-if (-not $runtime) { $standardRuntime = Join-Path $env:ProgramFiles 'dotnet/dotnet.exe'; if (Test-Path -LiteralPath $standardRuntime) { $runtime = Get-Command $standardRuntime } }
-if (-not $runtime -or -not (& $runtime.Source --list-runtimes | Select-String '^Microsoft\.NETCore\.App 10\.')) { throw 'Install a trusted .NET 10 x64 runtime before launching this framework-dependent application.' }
+function Test-X64Executable([string]$Path) {
+    try {
+        $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($Path))
+        try {
+            if ($reader.ReadUInt16() -ne 0x5a4d -or $reader.BaseStream.Length -lt 64) { return $false }
+            $reader.BaseStream.Position = 60
+            $offset = $reader.ReadInt32()
+            if ($offset -lt 64 -or $offset -gt $reader.BaseStream.Length - 6) { return $false }
+            $reader.BaseStream.Position = $offset
+            return $reader.ReadUInt32() -eq 0x4550 -and $reader.ReadUInt16() -eq 0x8664
+        } finally { $reader.Dispose() }
+    } catch [IO.IOException] { return $false } catch [UnauthorizedAccessException] { return $false }
+}
 $destinationRoot = Confirm-SafeDirectory $Destination
+if ($destinationRoot.Equals($package,[StringComparison]::OrdinalIgnoreCase) -or $destinationRoot.StartsWith($package.TrimEnd('\') + '\',[StringComparison]::OrdinalIgnoreCase)) { throw 'Choose an installation parent outside the package directory.' }
 $installed = Join-Path $destinationRoot "PhotoArchive-$($manifest.Version)"
 Confirm-Manifest $package
 if ($VerifyOnly) { Confirm-Manifest $installed; Write-Output "Verified $installed"; return }
 if (Test-Path -LiteralPath $installed) { throw 'This version already exists. Use VerifyOnly or install a different version.' }
-New-Item -ItemType Directory -Path $installed | Out-Null
+if (-not [Environment]::Is64BitOperatingSystem) { throw 'Windows x64 is required.' }
+$programFiles64 = if ($env:ProgramW6432) { $env:ProgramW6432 } else { $env:ProgramFiles }
+$hosts = @((Get-Command dotnet.exe -CommandType Application -All -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source),
+    (Join-Path $programFiles64 'dotnet/dotnet.exe'), (Join-Path $programFiles64 'dotnet/x64/dotnet.exe')) | ForEach-Object { $_ } | Select-Object -Unique
+$runtime = $hosts | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) -and (Test-X64Executable $_) -and (& $_ --list-runtimes | Select-String '^Microsoft\.NETCore\.App 10\.') } | Select-Object -First 1
+if (-not $runtime) { throw 'Install a trusted .NET 10 x64 runtime before installing this framework-dependent application.' }
 foreach ($file in $manifest.Files) {
-    $source = Join-Path $package $file.Path
-    $target = Join-Path $installed $file.Path
-    New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force | Out-Null
-    [IO.File]::Copy($source,$target,$false)
+    if ((Join-Path $installed $file.Path).Length -ge 260) { throw 'Choose a shorter installation parent to keep installed paths under the Windows path limit.' }
 }
-Confirm-Manifest $installed
-[IO.File]::Copy((Join-Path $package 'manifest.json'),(Join-Path $installed 'manifest.json'),$false)
+New-Item -ItemType Directory -Path $destinationRoot -Force | Out-Null
+[void](Confirm-SafeDirectory $destinationRoot)
+$stage = Join-Path $destinationRoot ('.pa-' + [Guid]::NewGuid().ToString('N').Substring(0,12))
+New-Item -ItemType Directory -Path $stage | Out-Null
+try {
+    foreach ($file in $manifest.Files) {
+        $source = Join-Path $package $file.Path
+        $target = Join-Path $stage $file.Path
+        New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force | Out-Null
+        [IO.File]::Copy($source,$target,$false)
+    }
+    [IO.File]::Copy($manifestPath,(Join-Path $stage 'manifest.json'),$false)
+    Confirm-Manifest $stage
+    [IO.Directory]::Move($stage,$installed)
+    Confirm-Manifest $installed
+} catch {
+    throw "Installation could not be verified. Preserve the staged or installed directory for inspection ($stage). $($_.Exception.Message)"
+}
 Write-Output "Installed and verified: $installed\app\PhotoArchive.Desktop.exe"

@@ -15,7 +15,7 @@ public sealed partial class SqliteCatalogue
         AND (@recursive=1 OR instr(substr(path,length(@folder)+2),'/')=0))
         """;
     private const string TemporalCurrentSql = """
-        r.generation=s.temporal_generation AND r.policy=ts.policy AND i.revision=json_extract(r.record_json,'$.Revision')
+        r.source_id=i.source_id AND r.generation=s.temporal_generation AND r.policy=ts.policy AND i.revision=json_extract(r.record_json,'$.Revision')
         AND i.binding=s.binding AND i.last_job>=s.authoritative_job AND (r.used_pack=0 OR r.pack IS @pack)
         AND json_extract(r.record_json,'$.Algorithm')='contextual-observed-location-v3'
         """;
@@ -179,7 +179,7 @@ public sealed partial class SqliteCatalogue
     {
         using var c = Open(); using var q = Command(c, $"""
             SELECT r.record_json,({TemporalCurrentSql}),d.decision,d.evidence_key FROM temporal_current tc JOIN temporal_runs r ON r.id=tc.run_id
-            JOIN occurrences i ON i.id=tc.occurrence_id JOIN sources s ON s.id=i.source_id JOIN temporal_settings ts ON ts.source_id=s.id
+            JOIN occurrences i ON i.id=tc.occurrence_id JOIN sources s ON s.id=i.source_id LEFT JOIN temporal_settings ts ON ts.source_id=s.id
             LEFT JOIN temporal_decisions d ON d.occurrence_id=i.id WHERE i.id=@id
             """, ("id", Id(occurrence)), ("pack", pack)); using var reader = q.ExecuteReader(); if (!reader.Read()) return null;
         var record = JsonSerializer.Deserialize<TemporalLocationRecord>(reader.GetString(0))!; var current = !reader.IsDBNull(1) && reader.GetBoolean(1);
@@ -193,7 +193,7 @@ public sealed partial class SqliteCatalogue
             using var q = Command(t, """
                 SELECT 1 FROM temporal_current tc JOIN temporal_runs r ON r.id=tc.run_id JOIN occurrences i ON i.id=tc.occurrence_id
                 JOIN sources s ON s.id=i.source_id JOIN temporal_settings ts ON ts.source_id=s.id
-                WHERE i.id=@id AND r.evidence_key=@key AND r.generation=s.temporal_generation AND r.policy=ts.policy
+                WHERE i.id=@id AND r.evidence_key=@key AND r.source_id=i.source_id AND r.generation=s.temporal_generation AND r.policy=ts.policy
                 AND i.revision=json_extract(r.record_json,'$.Revision') AND i.binding=s.binding AND i.last_job>=s.authoritative_job
                 AND json_extract(r.record_json,'$.Result.Outcome')=0
                 AND json_extract(r.record_json,'$.Algorithm')='contextual-observed-location-v3'

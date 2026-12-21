@@ -48,7 +48,7 @@ public sealed partial class SqliteCatalogue
         if(evidence==MapEvidence.Observed || !Enum.IsDefined(evidence) || query.Size is <1 or >200 || query.After<0)throw new ArgumentException("Invalid map page.");
         ValidateGeographicFolder(query.Folder);cancellation.ThrowIfCancellationRequested();
         var current=GeographicCurrentSql.Replace("i.","o.",StringComparison.Ordinal);
-        string Temporal(string condition) => $"EXISTS(SELECT 1 FROM temporal_current tc JOIN temporal_runs r ON r.id=tc.run_id JOIN occurrences i ON i.id=tc.occurrence_id JOIN sources s ON s.id=i.source_id JOIN temporal_settings ts ON ts.source_id=s.id WHERE i.row_id=o.row_id AND {condition})";
+        string Temporal(string condition) => $"EXISTS(SELECT 1 FROM temporal_current tc JOIN temporal_runs r ON r.id=tc.run_id JOIN occurrences i ON i.id=tc.occurrence_id JOIN sources s ON s.id=i.source_id LEFT JOIN temporal_settings ts ON ts.source_id=s.id WHERE i.row_id=o.row_id AND {condition})";
         var predicate=evidence switch {
             MapEvidence.ConfirmedPlace=>MapPlace("o.row_id"),
             MapEvidence.Contextual=>Temporal($"({TemporalCurrentSql}) AND json_extract(r.record_json,'$.Result.Outcome')=0"),

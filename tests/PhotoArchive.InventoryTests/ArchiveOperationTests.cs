@@ -237,6 +237,97 @@ public sealed class ArchiveOperationTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task Same_volume_cross_source_relocation_fences_both_archives_and_recovers_companions(bool restoreInterrupted)
+    {
+        using var f = new Fixture(); var (photo, original, backup, destination) = await Seed(f, companion: true);
+        var files = new WindowsArchiveFileSystem(); var originalSource = f.Store.Sources().Single();
+        var other = f.Service(files).Register(destination, "Second registered archive");
+        var service = new ArchiveOperationService(f.Store, f.Clock);
+        Assert.Throws<InventoryPolicyException>(() => service.Preview(photo, ArchiveOperationKind.Relocate, backup, destination));
+        f.Store.Enqueue(other.Id); while (await f.Worker(files).RunNextAsync()) { }
+        var bytes = File.ReadAllBytes(original); var companion = File.ReadAllBytes(original + ".xmp");
+        var review = f.Store.SaveReviewedDescription(new(photo, 1, 0, "Preserved review", null, [], "human", f.Clock.GetUtcNow()));
+        var plan = service.Preview(photo, ArchiveOperationKind.Relocate, backup, destination);
+        Assert.Equal(other.Id, plan.Relocation!.DestinationSource); f.Store.ApproveOperation(plan.Id);
+        var moved = Path.Combine(destination, "fixture.jpg");
+        File.WriteAllText(moved, "external collision");
+        Assert.Throws<InventoryPolicyException>(() => service.Execute(plan.Id));
+        Assert.Equal(bytes, File.ReadAllBytes(original)); Assert.Equal("external collision", File.ReadAllText(moved));
+        File.Move(moved, Path.Combine(f.Base, "collision-evidence.txt"));
+        Assert.Throws<IOException>(() => service.Execute(plan.Id, checkpoint: (boundary, index) =>
+        {
+            if (boundary == ArchiveOperationBoundary.FileRenamed && index == 2) throw new IOException("interrupted between image and companion relocation");
+        }));
+        Assert.Equal(bytes, File.ReadAllBytes(moved)); Assert.Equal(companion, File.ReadAllBytes(original + ".xmp"));
+        using (var handle = WindowsDirectoryHandles.OpenRead(moved))
+        {
+            var info = WindowsDirectoryHandles.Information(handle);
+            Assert.Equal(plan.Files[0].Source.Identity, WindowsDirectoryHandles.Identity(handle, info));
+            Assert.Equal(plan.Files[0].Source.CreatedTicks, DateTime.FromFileTimeUtc(info.Created).Ticks);
+            Assert.Equal(plan.Files[0].Source.ModifiedTicks, DateTime.FromFileTimeUtc(info.Modified).Ticks);
+            Assert.Equal(plan.Files[0].Source.Attributes, (FileAttributes)info.Attributes);
+        }
+        f.Store.Enqueue(originalSource.Id); f.Store.Enqueue(other.Id);
+        Assert.Null(f.Store.Claim(TimeSpan.FromMinutes(1)));
+        Assert.Throws<InventoryPolicyException>(() => f.Store.Rebind(other, other.Evidence, other.BoundPath));
+        using var reopened = new SqliteCatalogue(f.Catalogue, f.Clock);
+        var recovery = new ArchiveOperationService(reopened, f.Clock);
+        if (!restoreInterrupted)
+        {
+            recovery.Execute(plan.Id); recovery.Execute(plan.Id);
+            Assert.Equal(other.Id, reopened.OperationTarget(photo).Source.Id);
+            Assert.Equal(bytes, File.ReadAllBytes(moved)); Assert.Equal(companion, File.ReadAllBytes(moved + ".xmp"));
+            var worker = new ScanWorker(reopened, files, f.Clock, metadata: new MetadataWorker(reopened, reopened, files, new WindowsMetadataFiles(files), new MetadataTests.ProviderDouble(), f.Clock));
+            while (await worker.RunNextAsync()) { }
+            Assert.Equal(photo, Assert.Single(reopened.GetInventory(new()).Items).Id);
+        }
+        recovery.RestoreOriginal(plan.Id); recovery.RestoreOriginal(plan.Id);
+        Assert.Equal(originalSource.Id, reopened.OperationTarget(photo).Source.Id);
+        Assert.Equal(1, reopened.OperationTarget(photo).Target.Revision);
+        Assert.Equal(review.Version, reopened.ReadReviewedDescription(photo)!.Version);
+        Assert.Equal(bytes, File.ReadAllBytes(original)); Assert.Equal(companion, File.ReadAllBytes(original + ".xmp"));
+        Assert.False(File.Exists(moved)); Assert.False(File.Exists(moved + ".xmp"));
+    }
+
+    [Fact]
+    public async Task Cross_archive_relocation_refuses_different_current_binding_generations()
+    {
+        using var f = new Fixture(); var (photo, original, backup, destination) = await Seed(f);
+        var files = new WindowsArchiveFileSystem(); var other = f.Service(files).Register(destination, "Destination");
+        var replacement = Path.Combine(f.Base, "replacement-root"); Directory.CreateDirectory(replacement);
+        f.Store.Rebind(other, files.Probe(replacement).Evidence!, replacement);
+        f.Store.Enqueue(other.Id); while (await f.Worker(files).RunNextAsync()) { }
+        Assert.Throws<InventoryPolicyException>(() => new ArchiveOperationService(f.Store, f.Clock).Preview(photo, ArchiveOperationKind.Relocate, backup, replacement));
+        Assert.True(File.Exists(original)); Assert.Empty(Directory.EnumerateFiles(replacement));
+    }
+
+    [Fact]
+    public void Atomic_path_replacement_requires_releasing_the_protective_rename_fence()
+    {
+        using var f = new Fixture(); var original = Path.Combine(f.Archive, "atomic.jpg");
+        var stage = Path.Combine(f.Archive, "replacement.stage"); var retained = Path.Combine(f.Archive, "retained.jpg");
+        File.WriteAllBytes(original, MetadataFixtures.PlainJpeg); File.WriteAllBytes(stage, MetadataFixtures.RichJpeg());
+        using (var pin = new FileStream(original, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            var error = Record.Exception(() => File.Replace(stage, original, retained));
+            Assert.True(error is IOException or UnauthorizedAccessException);
+            Assert.Equal(MetadataFixtures.PlainJpeg, File.ReadAllBytes(original));
+            Assert.Equal(MetadataFixtures.RichJpeg(), File.ReadAllBytes(stage));
+        }
+        using (var deleteShared = new FileStream(original, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
+        {
+            // The source handle still refers to the old file, while an external operation can substitute the pathname.
+            var displaced = Path.Combine(f.Archive, "displaced.jpg"); File.Move(original, displaced);
+            File.WriteAllText(original, "external replacement");
+            using var observed = new MemoryStream(); deleteShared.CopyTo(observed);
+            Assert.Equal(MetadataFixtures.PlainJpeg, observed.ToArray());
+            Assert.Equal("external replacement", File.ReadAllText(original));
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task Embedded_copy_is_journalled_and_preserves_all_bytes_outside_the_standard_packet(bool extended)
     {
         using var f = new Fixture();
@@ -308,6 +399,65 @@ public sealed class ArchiveOperationTests
             MetadataFixtures.PaddedJpeg(true, missingChunk: true), MetadataFixtures.RichJpeg(), MetadataFixtures.PlainJpeg,
             MetadataFixtures.PaddedJpeg()[..^1], [.. MetadataFixtures.PaddedJpeg(), (byte)0] })
             Assert.Throws<InventoryPolicyException>(() => JpegEmbeddedXmp.Preview(bytes, review, [], [], [], default));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Embedded_copy_grows_a_qualified_unpadded_packet_with_exact_jpeg_segments(bool extended)
+    {
+        using var f = new Fixture(); var bytes = MetadataFixtures.PaddedJpeg(extended, padding: 0, ordinaryOnly: true);
+        var (photo, original, backup, destination) = await Seed(f, jpeg: bytes);
+        var reviewed = f.Store.SaveReviewedDescription(new(photo, 1, 0, "Longer title", new string('q', 7000), [], "human", f.Clock.GetUtcNow()));
+        var service = new ArchiveOperationService(f.Store, f.Clock);
+        Assert.Throws<InventoryPolicyException>(() => service.Preview(photo, ArchiveOperationKind.EmbeddedJpegReplace, backup));
+        var plan = service.Preview(photo, ArchiveOperationKind.EmbeddedJpegCopy, backup, destination);
+        Assert.True(plan.EmbeddedJpeg!.Resized); Assert.True(plan.EmbeddedJpeg.OutputSize > bytes.Length);
+        f.Store.ApproveOperation(plan.Id);
+        var limited = new ArchiveOperationService(f.Store, f.Clock, path => path == destination ? bytes.Length : long.MaxValue);
+        Assert.Throws<InventoryPolicyException>(() => limited.Execute(plan.Id));
+        Assert.Equal(bytes, File.ReadAllBytes(original));
+        Assert.False(File.Exists(Path.Combine(destination, "fixture.jpg")));
+        service.Execute(plan.Id); service.Execute(plan.Id);
+        var output = File.ReadAllBytes(Path.Combine(destination, "fixture.jpg"));
+        Assert.Equal(plan.EmbeddedJpeg.OutputSize, output.LongLength);
+        var prefix = "http://ns.adobe.com/xap/1.0/\0"u8;
+        var offset = bytes.AsSpan().IndexOf(prefix);
+        var oldEnd = offset + System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(offset - 2, 2)) - 2;
+        var newEnd = offset + System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(output.AsSpan(offset - 2, 2)) - 2;
+        Assert.Equal(bytes[..(offset - 2)], output[..(offset - 2)]);
+        Assert.Equal(bytes[oldEnd..], output[newEnd..]);
+        var before = XDocument.Parse(System.Text.Encoding.UTF8.GetString(bytes[(offset + prefix.Length)..oldEnd]));
+        var after = XDocument.Parse(System.Text.Encoding.UTF8.GetString(output[(offset + prefix.Length)..newEnd]));
+        foreach (var name in new[] { "Regions", "LocationCreated", "Unfamiliar", "HasExtendedXMP" })
+            Assert.True(XNode.DeepEquals(before.Descendants().SingleOrDefault(e => e.Name.LocalName == name), after.Descendants().SingleOrDefault(e => e.Name.LocalName == name)));
+        Assert.Contains(after.Descendants(), e => e.Name.LocalName == "li" && e.Value == reviewed.Description);
+        var decoder = new PhotoArchive.Infrastructure.VisualIdentity.SkiaImageDecoder(f.Store.VisualPolicy);
+        using var oldStream = new MemoryStream(bytes); using var newStream = new MemoryStream(output);
+        Assert.Equal(decoder.Decode(oldStream, default).Rgba, decoder.Decode(newStream, default).Rgba);
+        Assert.Equal(bytes, File.ReadAllBytes(original));
+        Assert.Throws<InventoryPolicyException>(() => JpegEmbeddedXmp.Preview(MetadataFixtures.RichJpeg(), reviewed, [], [], [], default, allowResize: true));
+    }
+
+    [ExifToolFact]
+    public async Task Resized_embedded_copy_roundtrips_real_provider_and_preserves_extended_graph()
+    {
+        using var f = new Fixture(); var bytes = MetadataFixtures.PaddedJpeg(true, padding: 0, ordinaryOnly: true);
+        var (photo, original, backup, destination) = await Seed(f, jpeg: bytes);
+        var files = new WindowsArchiveFileSystem(); using var provider = new ExifToolProvider(Environment.GetEnvironmentVariable("PHOTOARCHIVE_EXIFTOOL"));
+        var worker = new ScanWorker(f.Store, files, f.Clock, metadata: new MetadataWorker(f.Store, f.Store, files, new WindowsMetadataFiles(files), provider, f.Clock));
+        f.Store.EnqueueMetadata(f.Store.Sources()[0].Id, true); while (await worker.RunNextAsync()) { }
+        var review = f.Store.SaveReviewedDescription(new(photo, 1, 0, "Expanded packet", new string('q', 7000), [], "human", f.Clock.GetUtcNow()));
+        var service = new ArchiveOperationService(f.Store, f.Clock);
+        var plan = service.Preview(photo, ArchiveOperationKind.EmbeddedJpegCopy, backup, destination); f.Store.ApproveOperation(plan.Id); service.Execute(plan.Id);
+        var result = Path.Combine(destination, "fixture.jpg");
+        var before = await provider.ReadAsync(original, default); var after = await provider.ReadAsync(result, default);
+        Assert.False(before.Failed); Assert.False(after.Failed);
+        Assert.Contains(after.Tags, t => t.Tag.Equals("Title", StringComparison.OrdinalIgnoreCase) && t.Raw.ToString() == review.Title);
+        Assert.Contains(after.Tags, t => t.Tag.Equals("Description", StringComparison.OrdinalIgnoreCase) && t.Raw.ToString() == review.Description);
+        foreach (var tag in before.Tags.Where(t => t.Tag is "RegionInfo" or "LocationCreated" or "Large" or "ImageWidth" or "ImageHeight"))
+            Assert.Contains(after.Tags, candidate => candidate.Tag == tag.Tag && candidate.Group == tag.Group && candidate.Raw.GetRawText() == tag.Raw.GetRawText());
+        Assert.Equal(bytes, File.ReadAllBytes(original));
     }
     [Fact]
     public async Task Explicit_sidecar_publication_verifies_backup_original_and_round_trip_and_refuses_existing_companion()
@@ -693,6 +843,25 @@ public sealed class ArchiveOperationTests
         }
         else File.WriteAllText(Path.Combine(output, "original-native-workspace.json"), System.Text.Json.JsonSerializer.Serialize(new
         { Workspace = f.Catalogue, Photograph = photo, Original = original, Hash = hash, Backup = backup, Relocated = Path.Combine(f.Archive, "renamed-native.jpg") }));
+    }
+
+    [Fact]
+    public async Task Opt_in_prepare_release_candidate_archive_workspace()
+    {
+        if (Environment.GetEnvironmentVariable("PHOTOARCHIVE_RC_NATIVE") != "1") return;
+        using var f = new Fixture(preserve: true);
+        var (photo, original, backup, destination) = await Seed(f, jpeg: MetadataFixtures.PaddedJpeg(true, padding: 0, ordinaryOnly: true));
+        var files = new WindowsArchiveFileSystem(); var other = f.Service(files).Register(destination, "Second synthetic archive");
+        f.Store.Enqueue(other.Id); while (await f.Worker(files).RunNextAsync()) { }
+        var copy = Path.Combine(f.Base, "embedded-output"); Directory.CreateDirectory(copy);
+        f.Store.SaveReviewedDescription(new(photo, 1, 0, "Release candidate expanded title", new string('r', 7000), [], "human", f.Clock.GetUtcNow()));
+        var plan = new ArchiveOperationService(f.Store, f.Clock).Preview(photo, ArchiveOperationKind.EmbeddedJpegCopy, backup, copy);
+        Assert.True(plan.EmbeddedJpeg!.Resized);
+        File.WriteAllText(Path.Combine(f.Catalogue, "workspace-settings.json"), System.Text.Json.JsonSerializer.Serialize(new { WelcomeCompleted = true, Theme = "Light", DefaultBackup = backup }));
+        var output = Path.Combine(Path.GetDirectoryName(Fixture.FixtureRoot)!, "completion"); Directory.CreateDirectory(output);
+        File.WriteAllText(Path.Combine(output, "rc-archive-workspace.json"), System.Text.Json.JsonSerializer.Serialize(new
+        { Workspace = f.Catalogue, Photograph = photo, Original = original, OriginalHash = Digest(original), Copy = Path.Combine(copy, "fixture.jpg"), plan.EmbeddedJpeg.OutputDigest,
+            Destination = Path.Combine(destination, "rc-relocated.jpg"), DestinationSource = other.Id, OriginalSource = plan.Source }));
     }
     [Fact]
     public async Task Opt_in_prepare_native_sidecar_merge_workspace()

@@ -177,6 +177,7 @@ public sealed partial class SqliteCatalogue
 
     internal void RestoreOperationCompanion(ArchiveOperationPlan plan, Action restore) => Write(t =>
     {
+        CheckOtherMutation(t, plan.Source, plan.Id);
         using var check = Command(t, """
             SELECT 1 FROM occurrences i JOIN sources s ON s.id=i.source_id JOIN archive_operations op ON op.id=@operation
             WHERE i.id=@photo AND i.revision=@revision AND i.binding=@binding AND i.binding=s.binding AND i.source_id=@source AND s.bound_path=@path

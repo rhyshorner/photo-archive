@@ -15,6 +15,7 @@ internal sealed record WorkspacePreferences(ExperienceMode Mode = ExperienceMode
     };
     public static WorkspacePreferences Active { get; private set; } = new();
     private static readonly HashSet<string> AppliedVariables = new(StringComparer.Ordinal);
+    public static bool IsEnvironmentOverride(string key) => Environment.GetEnvironmentVariable(key) is not null && !AppliedVariables.Contains(key);
     private static string FilePath(string workspace) => Path.Combine(ArchivePaths.NormalizeRoot(workspace), "workspace-settings.json");
     private static void CheckPath(string path)
     {
