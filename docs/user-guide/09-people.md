@@ -1,0 +1,24 @@
+# 9. People and facial recognition
+
+![People and facial recognition in the installed PhotoArchive Engineering RC 1](images/09-people/screen.png)
+
+*Actual installed RC 1. Authorised test catalogue, with disposable fixture information.*
+
+PhotoArchive can suggest faces that may belong to the same person. You supply and confirm the names. **Recurring people** contains candidate groups. **Named people** contains the people you have reviewed.
+
+1. Configure the supplied YuNet and SFace components if you want face suggestions.
+2. Use **Process folder** for a small source and select the available face-related operations. Allow them to finish.
+3. Open **Recurring people**. Select a candidate group and inspect its photographs or face instances.
+4. Choose **Review / name selected candidate group or face** to review the selection in Named people.
+5. Choose an existing person or create one with **Person name** and **Create person**. Select the intended face entries, then use **Confirm selected faces**.
+6. For a mistaken association, select the affected entry and review the reject/remove options. Replacing a previous human decision requires explicit confirmation.
+
+**What to expect** — confirmed associations become available to person search. Creating a person's name alone does not identify every photograph of that person. Inspect a whole group before confirming it together.
+
+Face suggestions can confuse relatives, miss faces, or group different people. Start by confirming individual clear examples. A face embedding is numerical comparison data used locally to suggest matches. It stays private in the catalogue. Confirmed names are published only when you deliberately include them in a publication plan.
+
+The screenshot shows the genuine recurring-person review screen using existing fixture evidence. The Named people screen also showed a generic error when opening the copied test catalogue. Refresh and retry if you see it, and ask the owner for help if it persists. No new recognition run was performed for this tutorial.
+
+[Previous](08-duplicates.md) · [Contents](README.md) · [Next](10-places.md)
+
+![Additional installed RC 1 view](images/09-people/people.png)

@@ -1,0 +1,30 @@
+# 4. Optional components and AI
+
+![Optional components and AI in the installed PhotoArchive Engineering RC 1](images/04-components/screen.png)
+
+*Actual installed RC 1. Authorised test catalogue, with disposable fixture information.*
+
+Essential setup needs no AI models. Start with ordinary discovery and filename searching. Optional components add metadata extraction, visual search, text recognition, face suggestions and richer geography.
+
+1. Open **Settings**, then **Local components**.
+2. Ask your supplier which approved components are already installed. Use the labelled **Browse** buttons to select the supplied files or folders.
+3. Read the path and status shown for each component. A missing file means the feature is unavailable.
+4. Select **Save workspace settings**, then **Reopen workspace to apply components**.
+5. Open **Process folder** and enable only the feature you want to try on a small source.
+
+**What to expect** — installed components make their related processing options available. Saving a path alone does not process existing photographs.
+
+| Component label | What it adds |
+| --- | --- |
+| ExifTool executable | Reads camera and other existing metadata. |
+| Local CLIP model folder | Supports searching by visual meaning. |
+| Local OCR data folder | Reads printed words in pictures. OCR means optical character recognition. |
+| YuNet detector file | Suggests where faces appear in photographs. |
+| SFace embedding file | Compares faces for recurring-person suggestions. |
+| Worldwide / Australian offline geography pack | Adds geographic names and regional context. |
+
+These files are supplied separately from PhotoArchive. This tutorial uses existing approved local resources and does not include download instructions. If settings mention an **environment override**, a launch configuration is taking precedence over your saved setting. Ask the supplier to resolve it.
+
+AI suggestions can be inaccurate, especially for names, dates and locations. Check them yourself. Local visual descriptions additionally need an approved running local provider and model. Ask your supplier to configure that provider. Training, downloading models and provider installation are outside this tutorial.
+
+[Previous](03-workspaces.md) · [Contents](README.md) · [Next](05-processing.md)

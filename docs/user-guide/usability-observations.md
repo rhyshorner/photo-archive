@@ -1,0 +1,24 @@
+# Tutorial usability observations for owner review
+
+Observed on 22 December 2026 in the installed Engineering RC 1, using a separate copy of the authorised fixture catalogue. These findings are for subsequent defect review. Application functionality was held at the evaluation baseline throughout tutorial preparation.
+
+| Finding | Observed behaviour and effect | Suggested follow-up |
+| --- | --- | --- |
+| Installation needs technical assistance | The private package uses a PowerShell installer and requires a separately installed runtime. A beginner cannot follow a conventional graphical installation wizard. | Evaluate an assisted installation journey with an independent beginner. |
+| Two settings entry points | The home window includes both a Settings button and a Settings tab. The tutorial directs users to the button that opens Workspace settings. | Check whether the distinction is apparent to a new user. |
+| Publication action is below the visible fields | At the captured 1200 × 900 size, Publish shows field and conflict choices, while the sidecar preview action requires scrolling the left panel. Organise also hides original relocation controls below its initial view. | Review action discoverability and scroll cues. See the publication and organisation chapters. |
+| Place tools expose specialist language | Saved places opens with “circular WGS84 definitions”, explicit scope and parent/containment wording. Some browse and association controls are below the visible area. | Test whether a beginner can create and browse a place without understanding geodesy or database scope. |
+| Named people opens with a generic error | The copied fixture catalogue displayed “Unable to complete the requested action. Refresh and retry; saved decisions are retained.” Names were listed, while the association panel was empty. The first capture used an incorrect window-title selector, which was corrected before this screen was captured. | Reproduce using the isolated tutorial workspace and inspect application evidence privately. The cause and impact on actual identity review remain unverified. See the additional Named people illustration in chapter 9. |
+| Selected photograph and status disagree | Review and archive management showed crew-cabin.jpg and its review controls, while the footer still said to choose a photograph in Photo explorer. | Check whether the initial status is updated when opened with an existing selection. |
+| Component configuration is technical | The settings form requires knowledge of model file/folder choices and mentions environment overrides. Saving paths still requires reopening and later processing. | Test the distinction between configured, active and processed with a beginner. |
+| Date and location gaps need explanation | The fixture gallery shows Date unknown even with visible photographs. Some fixtures lack usable metadata or are intentionally malformed. | Ensure empty values are clearly distinguishable from failed processing in owner acceptance. |
+
+## Capture and verification coverage
+
+All committed illustrations are unaltered captures of actual RC 1 windows at 1200 × 900 pixels, in the light theme. Technical local workspace/component paths may appear in setup and settings. The pictures and names are authorised fixture material. No personal photograph collection was opened.
+
+The tutorial used an isolated workspace under `.artifacts/user-tutorial/workspace`. It opened home, setup, processing, explorer, inspector, recurring people, named people, saved places, map, events, albums, review/publication/organisation and settings. Text search for crew returned three existing fixture photographs. A photograph was selected and inspected. Existing approved component paths were saved in the isolated workspace. The additional explorer illustration shows the initial filter panel, with More filters still collapsed.
+
+Tutorial preparation did not repeat installation, run new optional model inference, create new face/event/place decisions, publish metadata, move originals, interrupt hardware or establish independent accessibility acceptance. Instructions for those actions were checked against RC 1 controls and the existing documented profiles. Their screenshots show forms or existing fixture evidence. The manual Windows folder chooser remains an outstanding verification item. New processing outcomes and recovery successes are not asserted by this tutorial.
+
+The intermittent temporal-location regression failure and successful subsequent verification remain in the existing engineering records. The separate [owner acceptance guide](../release.md) retains physical interruption, constrained-capacity testing and the remaining acceptance requirements. Final programme acceptance, authoritative licensing clearance, trusted signing, commercial clearance and public release approval remain outstanding.

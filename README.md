@@ -6,6 +6,8 @@ PhotoArchive Engineering RC 1 is the owner-accepted baseline for controlled priv
 
 Archive management supports reviewed compatible XMP companions, virtual albums, organised copies, bounded embedded JPEG copies including qualified packet expansion, original JPEG packet updates and restricted NTFS relocation within or between registered archives on the same volume. Each original-file operation requires explicit saved-plan approval, an independently verified backup and a recoverable journal. Other storage or file profiles retain copy and compatible companion options. Read the [Windows engineering release candidate and owner acceptance guide](docs/release.md) and [programme checkpoint](docs/programme.md) for current capabilities, outstanding work, setup and limitations.
 
+Start with the [illustrated beginner tutorial](docs/user-guide/README.md) for installation, quick start and everyday workflows.
+
 ## Build and run
 
 Install the .NET 10 SDK in the 10.0.400 feature band and run these commands from the repository root.
