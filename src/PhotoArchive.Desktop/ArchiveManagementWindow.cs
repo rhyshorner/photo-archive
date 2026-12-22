@@ -38,7 +38,7 @@ internal sealed class ArchiveManagementWindow : Window
     {
         Title = "Review and archive management"; Width = 1120; Height = 790; MinWidth = 700; MinHeight = 480;
         var service = new ArchiveOperationService(store, TimeProvider.System); var lifetime = new CancellationTokenSource(); CancellationTokenSource? running = null;
-        var status = new TextBlock { Text = "Choose a photograph in Photo explorer to review and prepare a new plan. Saved plans can be inspected and resumed here.", TextWrapping = TextWrapping.Wrap };
+        var status = new TextBlock { Text = photograph is null ? "Choose a photograph in Photo explorer to prepare a new plan, or select a saved plan to inspect and recover it." : $"Selected photograph: {photograph.Name}. Review its information or choose Publish or Organise to preview an operation.", TextWrapping = TextWrapping.Wrap };
         var title = new TextBox { PlaceholderText = "Reviewed title" }; var description = new TextBox { PlaceholderText = "Reviewed description", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 100 };
         var rights = new TextBox { PlaceholderText = "Reviewed rights statement" };
         var headline = new TextBox { PlaceholderText = "Reviewed headline" };
@@ -308,15 +308,50 @@ internal sealed class ArchiveManagementWindow : Window
         var publishTab = new TabItem { Header = "Publish", Content = Section(
             new TextBlock { Text = "Select which confirmed fields to publish. Blank fields are omitted.", TextWrapping = TextWrapping.Wrap },
             publishFieldPanel, publishPeople, publishEvents, new TextBlock { Text = "Explicit conflict resolution", FontWeight = FontWeight.SemiBold }, replacementPanel,
-            new TextBlock { Text = "Compatible existing companions are preserved in verified backups and retained files. Original photograph bytes are preserved.", TextWrapping = TextWrapping.Wrap }, sidecar,
-            new Separator(), new TextBlock { Text = "Original JPEG update requires a compatible padded packet and an ordinary single-link file without companions or extra streams. It updates the original bytes using a journalled, verified stage and backup.", TextWrapping = TextWrapping.Wrap, IsVisible = replaceOriginal.IsVisible }, replaceOriginal) };
+            new TextBlock { Text = "Compatible existing companions are preserved in verified backups and retained files. Original photograph bytes are preserved.", TextWrapping = TextWrapping.Wrap },
+            new Separator(), new TextBlock { Text = "Original JPEG update requires a compatible padded packet and an ordinary single-link file without companions or extra streams. It updates the original bytes using a journalled, verified stage and backup.", TextWrapping = TextWrapping.Wrap, IsVisible = replaceOriginal.IsVisible }) };
         var copyTab = new TabItem { Header = "Organise", Content = Section(
             Labelled("Copy destination", destination), pickDestination,
             new TextBlock { Text = "Templates: {year}, {month}, {date}, {name}, {ext}", TextWrapping = TextWrapping.Wrap },
-            Labelled("Folder template", folderRule), Labelled("Filename template", nameRule), copy,
-            new Separator(), new TextBlock { Text = "JPEG copies can include reviewed XMP with a compatible existing packet. Some ordinary JPEGs can expand the packet. Uses the fields selected on Publish; original bytes remain unchanged.", TextWrapping = TextWrapping.Wrap }, embeddedCopy,
-            new Separator(), new TextBlock { Text = "Original relocation uses the templates relative to an existing folder in the registered archive. Verified backups include compatible companions.", TextWrapping = TextWrapping.Wrap, IsVisible = relocate.IsVisible }, relocate,
-            new TextBlock { Text = "Relocate between registered archives on the same NTFS volume with matching current bindings and successful inventories. Other storage combinations use organised copies.", TextWrapping = TextWrapping.Wrap, IsVisible = destinationArchive.IsVisible }, destinationArchive, relocateBetween) };
+            Labelled("Folder template", folderRule), Labelled("Filename template", nameRule),
+            new Separator(), new TextBlock { Text = "JPEG copies can include reviewed XMP with a compatible existing packet. Some ordinary JPEGs can expand the packet. Uses the fields selected on Publish; original bytes remain unchanged.", TextWrapping = TextWrapping.Wrap },
+            new Separator(), new TextBlock { Text = "Original relocation uses the templates relative to an existing folder in the registered archive. Verified backups include compatible companions.", TextWrapping = TextWrapping.Wrap, IsVisible = relocate.IsVisible },
+            new TextBlock { Text = "Relocate between registered archives on the same NTFS volume with matching current bindings and successful inventories. Other storage combinations use organised copies.", TextWrapping = TextWrapping.Wrap, IsVisible = destinationArchive.IsVisible }, destinationArchive) };
+        Control PreviewActions(Control fields, string label, params (string Name, Button Button)[] choices)
+        {
+            var available = choices.Where(choice => choice.Button.IsVisible).ToArray();
+            var picker = new ComboBox { ItemsSource = available.Select(choice => choice.Name).ToArray(), SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
+            Avalonia.Automation.AutomationProperties.SetName(picker, label);
+            var actions = new StackPanel { Spacing = 5 };
+            foreach (var choice in available)
+            {
+                var name = choice.Button.Content?.ToString() ?? choice.Name;
+                Avalonia.Automation.AutomationProperties.SetName(choice.Button, name);
+                choice.Button.Content = new TextBlock { Text = name, TextWrapping = TextWrapping.Wrap };
+                choice.Button.HorizontalAlignment = HorizontalAlignment.Stretch;
+                actions.Children.Add(choice.Button);
+            }
+            void SelectAction()
+            {
+                for (var index = 0; index < available.Length; index++)
+                    available[index].Button.IsVisible = index == picker.SelectedIndex;
+            }
+            picker.SelectionChanged += (_, _) => SelectAction();
+            SelectAction();
+            var footer = new StackPanel { Spacing = 5, Children = { new Separator(), new TextBlock { Text = label }, picker, actions } };
+            var layout = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 6, Children = { fields, footer } };
+            Grid.SetRow(footer, 1);
+            return layout;
+        }
+        var publicationFields = (Control)publishTab.Content!;
+        publishTab.Content = null;
+        publishTab.Content = PreviewActions(publicationFields, "Publication action",
+            ("XMP companion", sidecar), ("Update original JPEG metadata", replaceOriginal));
+        var organisationFields = (Control)copyTab.Content!;
+        copyTab.Content = null;
+        copyTab.Content = PreviewActions(organisationFields, "Organisation action",
+            ("Organised copy", copy), ("JPEG copy with embedded XMP", embeddedCopy),
+            ("Move within archive", relocate), ("Move to selected archive", relocateBetween));
         var tabs = new TabControl { ItemsSource = new[] { reviewTab, publishTab, copyTab }, SelectedIndex = 0 };
         var backupPanel = new StackPanel { Spacing = 5, Children = { Labelled("Independent backup folder", backup), pickBackup } };
         var left = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 8, IsVisible = photograph is not null, Children = { imageName, tabs, backupPanel } };

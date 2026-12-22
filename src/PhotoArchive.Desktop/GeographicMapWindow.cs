@@ -78,7 +78,7 @@ internal sealed class GeographicMapWindow : Window
                 next.IsEnabled=after.HasValue;
                 status.Text=mode==MapEvidence.Observed?$"{result.clusters.Sum(x=>x.Count)} observed photographs · {result.clusters.Count} marker groups · page up to 50. Select a cluster to zoom and browse its group.":"Unlocated evidence list: source/folder/date/name/place scope; viewport is not an asserted photograph position.";
                 if(filter.Place.HasValue)status.Text+=" Place filter uses current confirmed associations, not automatic membership.";
-                status.Text+=" Blue = observed GPS; orange = saved-place boundaries. Up to 256 boundaries. Plate-carree projection; polar/area distortion, not a distance ruler.";
+                status.Text += WorkspacePreferences.Active.Mode == ExperienceMode.Simple ? " Blue markers show camera locations; orange circles show your saved places. The map is approximate. Missing locations remain unknown." : " Blue = observed GPS; orange = saved-place boundaries. Up to 256 boundaries. Plate-carree projection; polar/area distortion, not a distance ruler.";
             }
             catch(OperationCanceledException) { }
             catch(Exception error)when(error is ArgumentException or FormatException or OverflowException or Microsoft.Data.Sqlite.SqliteException or System.Text.Json.JsonException){if(own==generation)status.Text="Map query unavailable. Check relative folder, date range and catalogue evidence. Retry with Apply map filters. ("+error.GetType().Name+")";}
@@ -127,7 +127,7 @@ internal sealed class GeographicMapWindow : Window
         var filters=new WrapPanel {Orientation=Orientation.Horizontal};foreach(var c in new Control[]{source,folder,recursive,from,through,name,places,evidence,apply}){c.Margin=new Thickness(3);filters.Children.Add(c);}
         var commands=new WrapPanel();foreach(var c in new[]{plus,minus,fit,reset,create,edit,browsePlace,manage}){c.Margin=new Thickness(3);commands.Children.Add(c);}
         var header=new StackPanel {Spacing=4,Children={filters,commands,status,attribution,creditPanel}};
-        var side=new Grid {RowDefinitions=new("Auto,*,Auto,Auto"),Margin=new Thickness(8,0,0,0)};side.Children.Add(new TextBlock{Text="Photographs (bounded pages)",FontWeight=FontWeight.SemiBold});Grid.SetRow(list,1);side.Children.Add(list);
+        var side=new Grid {RowDefinitions=new("Auto,*,Auto,Auto"),Margin=new Thickness(8,0,0,0)};side.Children.Add(new TextBlock{Text="Photographs on this page",FontWeight=FontWeight.SemiBold});Grid.SetRow(list,1);side.Children.Add(list);
         var paging=new WrapPanel {Children={previous,next,inspect}};Grid.SetRow(paging,2);side.Children.Add(paging);Grid.SetRow(selected,3);side.Children.Add(selected);
         var body=new Grid {ColumnDefinitions=new("*,360")};body.Children.Add(map);Grid.SetColumn(side,1);body.Children.Add(side);
         var root=new Grid {Margin=new Thickness(12),RowDefinitions=new("Auto,*")};root.Children.Add(header);Grid.SetRow(body,1);root.Children.Add(body);Content=root;

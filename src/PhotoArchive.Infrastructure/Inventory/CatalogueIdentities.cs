@@ -90,7 +90,7 @@ public sealed partial class SqliteCatalogue
     public IReadOnlyList<IdentityFace> IdentityFaces(Guid? photograph = null, Guid? person = null, int offset = 0)
     {
         using var c = Open();
-        using var q = Command(c, FaceIdentitySelect + """
+        using var q = Command(c, FaceIdentitySelect + "\n" + """
             WHERE (@photo IS NULL OR i.id=@photo) AND ((@person IS NULL AND fc.run_id=fr.id) OR (@person IS NOT NULL AND ir.person=@person AND ir.face=fd.id))
             ORDER BY fd.id LIMIT 100 OFFSET @offset
             """, ("photo", photograph is { } photo ? Id(photo) : null), ("person", person is { } p ? Id(p) : null), ("offset", Math.Max(0, offset)));

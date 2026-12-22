@@ -76,7 +76,7 @@ internal sealed class PhotoExplorerWindow : Window
             var tile = new Border { Width = 180, Padding = new Thickness(6), Child = new StackPanel { Spacing = 5, Children = {
                 new Grid { Height = 125, Children = { image, placeholder } },
                 new TextBlock { Text = card?.Photo.Name, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap },
-                new TextBlock { Text = card is null ? "" : $"{card.Photo.CaptureDate ?? "Date unknown"}\n{card.Photo.Source} · {card.Photo.Availability}" + (card.Photo.Score is { } score ? $"\nSimilarity {score:F3}" : ""), TextWrapping = TextWrapping.Wrap } } } };
+                new TextBlock { Text = card is null ? "" : $"{card.Photo.CaptureDate ?? "Date not available"}\n{card.Photo.Source} · {card.Photo.Availability}\n{ProcessingFeedback.MetadataInformation(card.Photo.Metadata)}" + (card.Photo.Score is { } score ? $"\nSimilarity {score:F3}" : ""), TextWrapping = TextWrapping.Wrap } } } };
             Avalonia.Automation.AutomationProperties.SetName(tile, card?.Photo.Name ?? "Photograph");
             return tile;
         });

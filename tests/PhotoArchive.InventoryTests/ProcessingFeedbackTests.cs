@@ -5,6 +5,19 @@ namespace PhotoArchive.InventoryTests;
 
 public sealed class ProcessingFeedbackTests
 {
+    [Theory]
+    [InlineData(PhotoArchive.Application.Metadata.MetadataStatus.Pending, "not yet processed")]
+    [InlineData(PhotoArchive.Application.Metadata.MetadataStatus.Complete, "completed")]
+    [InlineData(PhotoArchive.Application.Metadata.MetadataStatus.Partial, "limited information")]
+    [InlineData(PhotoArchive.Application.Metadata.MetadataStatus.Failed, "failed")]
+    [InlineData(PhotoArchive.Application.Metadata.MetadataStatus.Stale, "updating")]
+    public void Metadata_feedback_distinguishes_missing_information_from_failed_processing(PhotoArchive.Application.Metadata.MetadataStatus state, string expected)
+    {
+        var text = ProcessingFeedback.MetadataInformation(state);
+        Assert.Contains(expected, text);
+        if (state != PhotoArchive.Application.Metadata.MetadataStatus.Failed)
+            Assert.DoesNotContain("failed", text);
+    }
     [Fact]
     public void Completion_with_failures_is_explicit()
     {

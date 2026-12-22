@@ -2,7 +2,7 @@
 
 Welcome to PhotoArchive. This tutorial helps you build a searchable photographic catalogue, review what you know about your pictures and prepare carefully approved copies or metadata publications.
 
-The instructions use the installed **Engineering RC 1** and repository checkpoint **e29b74e**. Screenshots were captured from that installed application on 22 December 2026 using a separate workspace copied from the authorised fixture catalogue. They contain test photographs and earlier fixture decisions. Your names, results and available optional features will differ. Open an image in your Markdown viewer to see it at full size.
+The initial tutorial baseline uses installed **Engineering RC 1** and repository checkpoint **e29b74e**. The affected instructions and illustrations now describe **Engineering RC 2**, the next private build with owner-reported defect corrections. RC 1 remains the historical evaluation baseline. Screenshots were captured from the identified application version on 22 December 2026 using a separate workspace copied from the authorised fixture catalogue. They contain test photographs and earlier fixture decisions. Your names, results and available optional features will differ. Open an image in your Markdown viewer to see it at full size.
 
 Start with a small folder of expendable photograph copies. Keep the originals and your independent backups safe. The owner has accepted RC 1 as a baseline for controlled private evaluation. Final owner programme acceptance and commercial release clearance remain outstanding.
 
@@ -40,6 +40,6 @@ Start with a small folder of expendable photograph copies. Keep the originals an
 
 ## Reading the illustrations
 
-Each chapter explains why the feature helps, provides numbered steps and states the expected result. Screenshots show genuine application forms, with no simulated interface or invented processing outcomes. Some chapters reuse the same screen to explain related tasks. Opening a form verifies its controls, while new optional processing, publication and movement were not repeated for this documentation task. Specific limits are identified in the relevant chapters.
+Each chapter explains why the feature helps, provides numbered steps and states the expected result. Screenshots show genuine application forms, with no simulated interface or invented processing outcomes. Some chapters reuse the same screen to explain related tasks. RC 2 captions identify replacement illustrations, while other images retain their RC 1 baseline. Opening a form verifies its controls, while new optional processing, publication and movement were not repeated for this documentation task. Specific limits are identified in the relevant chapters.
 
 The separate [owner acceptance guide](../release.md) contains engineering and hardware qualification procedures. [Tutorial usability observations](usability-observations.md) records issues for subsequent owner review.

@@ -24,7 +24,7 @@ internal sealed class SavedPlacesWindow : Window
         var category = new TextBox { PlaceholderText = "Category filter (user-defined)" };
         var archived = new CheckBox { Content = "Include archived places" };
         var places = new ListBox { Height = 150 };
-        var status = new TextBlock { TextWrapping = TextWrapping.Wrap, Text = "Private catalogue state. Save definitions first; matching runs only when explicitly requested." };
+        var status = new TextBlock { TextWrapping = TextWrapping.Wrap, Text = "Saved places are private. Save a place, then choose whether to look for matching photographs." };
         var counts = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var find = new Button { Content = "Find places" };
         var create = new Button { Content = "Create circular place" };
@@ -35,11 +35,11 @@ internal sealed class SavedPlacesWindow : Window
         var manual = new Button { Content = "Manually associate selected inventory photograph (GPS optional)", IsEnabled = photograph is not null };
         var registered = store.Sources();
         var source = new ComboBox { ItemsSource = new[] { "Choose source (all sources for browsing)" }.Concat(registered.Select(s => s.Name)).ToArray(), SelectedIndex = 0 };
-        var folder = new TextBox { PlaceholderText = "Explicit relative folder; blank = selected source root" };
+        var folder = new TextBox { PlaceholderText = "Folder within your source; leave blank for the whole source" };
         Avalonia.Automation.AutomationProperties.SetName(source, "Saved-place photograph source");
         Avalonia.Automation.AutomationProperties.SetName(folder, "Saved-place relative folder");
         var recursive = new CheckBox { Content = "Include subfolders", IsChecked = false };
-        var children = new CheckBox { Content = "Include descendant places when browsing (no inferred membership)" };
+        var children = new CheckBox { Content = "Include places grouped beneath this place" };
         var force = new CheckBox { Content = "Force matching recalculation" };
         var all = new CheckBox { Content = "Match all active places instead of the selected place" };
         var match = new Button { Content = "Calculate matching suggestions in selected scope" };
@@ -171,9 +171,9 @@ internal sealed class SavedPlacesWindow : Window
             await new MetadataInspector(row, metadata, store.ReadDescription(a.Occurrence), store.ReadOcr(a.Occurrence), store.ReadGeography(a.Occurrence),catalogue:store).ShowDialog(this);
         };
         Content = new ScrollViewer { Content = new StackPanel { Margin = new Thickness(20), Spacing = 10, Children = {
-            new TextBlock { Text = "Saved places (private, circular WGS84 definitions)", FontSize = 22 }, text, category, archived, find, places, counts,
+            new TextBlock { Text = (WorkspacePreferences.Active.Mode == ExperienceMode.Simple ? "Your saved places" : "Saved places (private, circular WGS84 definitions)"), FontSize = 22 }, text, category, archived, find, places, counts,
             new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { create, edit, archive, fromPhoto, manual } },
-            new TextBlock { Text = "Explicit photograph scope; parent relationships organise places without implying containment.", TextWrapping = TextWrapping.Wrap },
+            new TextBlock { Text = (WorkspacePreferences.Active.Mode == ExperienceMode.Simple ? "Choose the photograph folder to search. Places can be grouped for browsing." : "Explicit photograph scope; parent relationships organise places without implying containment."), TextWrapping = TextWrapping.Wrap },
             source, folder, recursive, children, force, all, jobs, states, new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { search, next } },
             status, selection, results, new WrapPanel { ItemSpacing = 8, Children = { confirm, reject, inspect } }, preview
         } } };
@@ -239,8 +239,8 @@ internal sealed class SavedPlaceEditor : Window
             name, description, category, new TextBlock { Text = "Category suggestions: " + string.Join(", ", PlaceMatcher.CategorySuggestions), TextWrapping = TextWrapping.Wrap },
             aliases, new TextBlock { Text = "Centre latitude (decimal degrees, -90 to 90)" }, latitude,
             new TextBlock { Text = "Centre longitude (decimal degrees, -180 to 180)" }, longitude,
-            new TextBlock { Text = "Radius (metres, 1 to 1,000,000)" }, radius, start, end, new TextBlock { Text = "Optional organisational parent (not geographic containment)" }, parent,
-            new TextBlock { Text = "Circular places only in Phase 5C. Polygon editing is deferred. Missing GPS accuracy uses a versioned 25 m uncertainty policy; this is not survey-grade positioning.", TextWrapping = TextWrapping.Wrap }, save, status
+            new TextBlock { Text = "Radius (metres, 1 to 1,000,000)" }, radius, start, end, new TextBlock { Text = "Optional place group for browsing" }, parent,
+            new TextBlock { Text = (WorkspacePreferences.Active.Mode == ExperienceMode.Simple ? "A saved place covers a circle around its centre. Camera locations can be approximate. Saving a place does not change your photographs." : "Circular places only. Missing GPS accuracy uses a versioned 25 m uncertainty policy; this is not survey-grade positioning."), TextWrapping = TextWrapping.Wrap }, save, status
         } } };
     }
 }

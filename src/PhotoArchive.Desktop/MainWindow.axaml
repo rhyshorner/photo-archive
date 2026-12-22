@@ -441,7 +441,7 @@
           </TabItem>
         </TabControl>
       </TabItem>
-      <TabItem Header="Settings">
+      <TabItem Header="Workspace information">
         <Border Classes="panel" Margin="0,18,0,0" VerticalAlignment="Top">
           <StackPanel Spacing="8">
             <TextBlock Classes="heading" Text="Local workspace" />

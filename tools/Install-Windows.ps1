@@ -91,3 +91,5 @@ try {
     throw "Installation could not be verified. Preserve the staged or installed directory for inspection ($stage). $($_.Exception.Message)"
 }
 Write-Output "Installed and verified: $installed\app\PhotoArchive.Desktop.exe"
+Write-Output 'Next: open the installed app folder and double-click PhotoArchive.Desktop.exe. Choose a small photograph folder in guided setup.'
+Write-Output 'Keep your workspace and photographs outside the application folder. See release.md and the repository beginner tutorial for help.'

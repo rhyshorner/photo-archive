@@ -48,8 +48,28 @@ internal sealed class WorkspaceSettingsWindow : Window
             void UpdateAvailability()
             {
                 var path = field.Text?.Trim() ?? "";
-                var setting = WorkspacePreferences.IsEnvironmentOverride(key) ? $"Environment override active ({key}). Saved values apply after it is removed." :
-                    path.Length == 0 ? "Optional · not configured" : (fileComponent ? File.Exists(path) : Directory.Exists(path)) ? "Path available · applied when reopened" : "Path unavailable";
+                var overridden = WorkspacePreferences.IsEnvironmentOverride(key);
+                var activePath = Environment.GetEnvironmentVariable(key)?.Trim() ?? "";
+                var effective = overridden ? activePath : path;
+                var exists = fileComponent ? File.Exists(effective) : Directory.Exists(effective);
+                var ready = key switch
+                {
+                    "PHOTOARCHIVE_EXIFTOOL" => File.Exists(activePath),
+                    "PHOTOARCHIVE_CLIP_MODEL" => model.Semantic is not null,
+                    "PHOTOARCHIVE_OCR_DATA" => model.Ocr is not null,
+                    "PHOTOARCHIVE_FACE_MODEL" => model.Faces is not null,
+                    "PHOTOARCHIVE_FACIAL_MODEL" => model.Facial is not null,
+                    "PHOTOARCHIVE_GEO_PACK" => model.Geocoder is not null,
+                    _ => false
+                };
+                var setting = effective.Length == 0 ? "Not configured. Choose an installed file or folder to enable this optional feature." :
+                    !exists ? "Configured but unavailable. Check the selected file or folder." :
+                    !string.Equals(effective, activePath, StringComparison.OrdinalIgnoreCase) ? "Path available. Save settings and reopen the workspace to activate it." :
+                    ready ? "Available and ready. Use Process folder to analyse your photographs." :
+                    "Path available, but readiness is unconfirmed. Reopen and check Installed capabilities in Process folder.";
+                if (overridden) setting += prefs.Mode == ExperienceMode.Simple
+                    ? " A launch setting controls this component. Ask your supplier before changing it."
+                    : $" Environment override active ({key}). Saved values apply after it is removed.";
                 availability.Text = description + " · " + setting;
             }
             field.TextChanged += (_, _) => UpdateAvailability(); UpdateAvailability();
@@ -63,7 +83,7 @@ internal sealed class WorkspaceSettingsWindow : Window
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { status.Text = "The component picker could not open."; }
             };
-            components.Children.Add(new TextBlock { Text = label, FontWeight = FontWeight.SemiBold }); components.Children.Add(row); components.Children.Add(availability);
+            components.Children.Add(new TextBlock { Text = prefs.Mode == ExperienceMode.Simple ? description : label, FontWeight = FontWeight.SemiBold }); components.Children.Add(row); components.Children.Add(availability);
         }
         var backup = new TextBox { Text = prefs.DefaultBackup ?? "", PlaceholderText = "Optional default independent backup folder" }; var chooseBackup = new Button { Content = "Choose backup folder" };
         Avalonia.Automation.AutomationProperties.SetName(backup, "Default independent backup folder");
@@ -105,7 +125,8 @@ internal sealed class WorkspaceSettingsWindow : Window
             new TextBlock { Text = "Colour theme", FontWeight = FontWeight.SemiBold }, theme,
             new Expander { Header = "Local hardware and installed capabilities", Content = capability }) };
         var local = new TabItem { Header = "Local components", Content = Section(
-            new TextBlock { Text = "Select already approved, installed components. Optional AI uses local processing; no models are downloaded automatically. Save settings and reopen the workspace to apply changes.", TextWrapping = TextWrapping.Wrap }, components) };
+            new TextBlock { Text = "Choose components already installed by your supplier. These optional tools run locally. Save settings and reopen to activate changes, then use Process folder. Component readiness and completed photograph processing are separate.", TextWrapping = TextWrapping.Wrap }, components,
+            new TextBlock { Text = "Check processing in Jobs. Not started means photographs still need analysis. Completed means the selected stage finished; missing dates or locations may simply be absent from the photograph. Completed with warnings or errors needs review. Failed means that stage could not finish; read its message before retrying.", TextWrapping = TextWrapping.Wrap }) };
         var storage = new TabItem { Header = "Backups & speed", Content = Section(
             new TextBlock { Text = "Privacy and backups", FontWeight = FontWeight.SemiBold },
             new TextBlock { Text = "The workspace contains private metadata and biometric evidence. Protect the catalogue and its backups. Archive operations require explicit plan approval and a verified independent backup.", TextWrapping = TextWrapping.Wrap },

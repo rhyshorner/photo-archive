@@ -17,7 +17,7 @@ PhotoArchive can suggest faces that may belong to the same person. You supply an
 
 Face suggestions can confuse relatives, miss faces, or group different people. Start by confirming individual clear examples. A face embedding is numerical comparison data used locally to suggest matches. It stays private in the catalogue. Confirmed names are published only when you deliberately include them in a publication plan.
 
-The screenshot shows the genuine recurring-person review screen using existing fixture evidence. The Named people screen also showed a generic error when opening the copied test catalogue. Refresh and retry if you see it, and ask the owner for help if it persists. No new recognition run was performed for this tutorial.
+The screenshot shows the genuine recurring-person review screen using existing fixture evidence. RC 2 corrects the association retrieval error observed in RC 1. Opening Named people and browsing associations no longer raises that SQL error. Existing identity decisions are retained. No new recognition run was performed for this tutorial.
 
 [Previous](08-duplicates.md) · [Contents](README.md) · [Next](10-places.md)
 

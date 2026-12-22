@@ -40,12 +40,19 @@ public sealed class CompletionDiscoveryTests
         var run = store.PeopleRuns()[0]; var group = Assert.Single(store.PeopleGroups(run.Id));
         var faces = store.PeopleMembers(run.Id, group.Id).Select(m => store.IdentityFace(m.Evidence.Face)!).ToArray();
         store.ConfirmPeopleGroup(run.Id, group.Id, faces.Select(x => new IdentityChoice(x.Face, x.DecisionVersion)).ToArray(), a.Id);
+        Assert.Equal(faces.Length, store.IdentityFaces(person: a.Id).Count);
+        Assert.Empty(store.IdentityFaces(person: b.Id));
+        Assert.Single(store.IdentityFaces(photograph: faces[0].Photograph));
+        Assert.Empty(store.IdentityFaces(person: a.Id, offset: 100));
+        using (var reopened = new SqliteCatalogue(f.Catalogue, f.Clock))
+            Assert.Equal(faces.Select(x => x.Face).Order(), reopened.IdentityFaces(person: a.Id).Select(x => x.Face).Order());
         Assert.Equal(3, store.SearchPhotos(new(People: [a.Id])).Items.Count);
         Assert.Empty(store.SearchPhotos(new(People: [a.Id, b.Id])).Items);
         var first = store.IdentityFace(faces[0].Face)!; Assert.Equal(a.Id, first.Person);
         Assert.Throws<InventoryPolicyException>(() => store.ReviewFaces([new(first.Face, 0)], b.Id, replace: true));
         Assert.Throws<InventoryPolicyException>(() => store.ReviewFaces([new(first.Face, first.DecisionVersion)], b.Id));
         store.ReviewFaces([new(first.Face, first.DecisionVersion)], b.Id, replace: true);
+        Assert.True(Assert.Single(store.IdentityFaces(person: b.Id)).DecisionVersion > first.DecisionVersion);
         Assert.Single(store.SearchPhotos(new(People: [b.Id])).Items);
         var enriched = store.EnrichWithConfirmedPeople(first.Photograph); Assert.True(store.ReadIdentityDescription(first.Photograph)!.Value.Current); Assert.Contains(b.Name, enriched.Text); Assert.DoesNotContain(a.Name, enriched.Text);
         store.RejectSimilarity(first.Face, faces[1].Face); Assert.True(store.SimilarityRejected(faces[1].Face, first.Face));

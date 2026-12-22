@@ -8,11 +8,11 @@ Essential setup needs no AI models. Start with ordinary discovery and filename s
 
 1. Open **Settings**, then **Local components**.
 2. Ask your supplier which approved components are already installed. Use the labelled **Browse** buttons to select the supplied files or folders.
-3. Read the path and status shown for each component. A missing file means the feature is unavailable.
+3. Read the status beneath each component. **Not configured** means you can choose an optional installed component. **Configured but unavailable** means its path needs attention. **Available and ready** means the running application can use it. A newly selected path needs saving and reopening before activation. Some tools report unconfirmed readiness until they are checked after reopening.
 4. Select **Save workspace settings**, then **Reopen workspace to apply components**.
 5. Open **Process folder** and enable only the feature you want to try on a small source.
 
-**What to expect** — installed components make their related processing options available. Saving a path alone does not process existing photographs.
+**What to expect** — installed components make their related processing options available. Saving a path alone does not process existing photographs. Open **Jobs** to check processing separately. Not started requires processing, Completed means that stage finished, and Failed requires reading its message before retrying. Warnings and limited information need review.
 
 | Component label | What it adds |
 | --- | --- |

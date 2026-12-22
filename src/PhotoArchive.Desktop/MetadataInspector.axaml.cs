@@ -97,8 +97,10 @@ internal sealed partial class MetadataInspector : Window
         Bitmap? image = null;
         PhotoHit? hit = null;
         var date = record?.Projection.CaptureDate;
-        PhotographDetails.Text = $"{row.Name}\n{row.Source}\n{date ?? "Capture date unknown"}\n{record?.Projection.Format ?? row.Format}\n" +
-            (record?.Projection.Width is int width && record.Projection.Height is int height ? $"{width} × {height} pixels" : "Dimensions unknown");
+        PhotographDetails.Text = $"{row.Name}\n{row.Source}\n{date ?? "Capture date not available"}\n{record?.Projection.Format ?? row.Format}\n" +
+            (record?.Projection.Width is int width && record.Projection.Height is int height ? $"{width} × {height} pixels" : "Dimensions not available") +
+            "\n" + ProcessingFeedback.MetadataInformation(record?.Status ?? row.MetadataState) +
+            "\nA missing camera location is unknown. It does not establish a processing failure.";
         async Task ReadReview()
         {
             var review = await Task.Run(() => catalogue.ReadReviewedDescription(row.Id), tokenSource.Token);

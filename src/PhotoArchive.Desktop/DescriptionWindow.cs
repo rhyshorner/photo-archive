@@ -143,7 +143,7 @@ internal sealed class DescriptionWindow : Window
             if(facial.IsChecked==true&&facialProvider is null){status.Text=facialAvailability;return;}
             if(faces.IsChecked==true&&faceProvider is null){status.Text=faceAvailability;return;}
             if (metadata.IsChecked == true && !File.Exists(Environment.GetEnvironmentVariable("PHOTOARCHIVE_EXIFTOOL")))
-            { status.Text = "Set PHOTOARCHIVE_EXIFTOOL to the trusted exiftool.exe and restart PhotoArchive, or deselect metadata."; return; }
+            { status.Text = "Open Settings, choose the installed ExifTool file, save and reopen the workspace. You can also untick Extract existing metadata to continue with discovery."; return; }
             LocalModel model = new("unused", "1", "ollama", "unused", "unused:unused", new string('0', 64), null, 0, true);
             if (ai.IsChecked == true)
             {

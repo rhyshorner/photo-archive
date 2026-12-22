@@ -2,6 +2,15 @@ namespace PhotoArchive.Application.Inventory;
 
 public static class ProcessingFeedback
 {
+    public static string MetadataInformation(PhotoArchive.Application.Metadata.MetadataStatus status) => status switch
+    {
+        PhotoArchive.Application.Metadata.MetadataStatus.Pending => "Information not yet processed. Run Extract existing metadata in Process folder.",
+        PhotoArchive.Application.Metadata.MetadataStatus.Complete => "Metadata processing completed. Dates and locations may be absent from the photograph.",
+        PhotoArchive.Application.Metadata.MetadataStatus.Partial => "Metadata processing completed with limited information. Review the extraction warnings.",
+        PhotoArchive.Application.Metadata.MetadataStatus.Failed => "Metadata processing failed. Check Jobs before retrying extraction.",
+        PhotoArchive.Application.Metadata.MetadataStatus.Stale => "Information needs updating. Run Extract existing metadata again.",
+        _ => "Information status is unavailable. Check Jobs."
+    };
     public static string Outcome(ScanJob job) => job.State == JobState.Completed
         ? job.Errors > 0 ? "Completed with errors" : job.Partial || job.Unsupported > 0
             ? "Completed with warnings" : "Completed successfully"

@@ -22,3 +22,23 @@ The tutorial used an isolated workspace under `.artifacts/user-tutorial/workspac
 Tutorial preparation did not repeat installation, run new optional model inference, create new face/event/place decisions, publish metadata, move originals, interrupt hardware or establish independent accessibility acceptance. Instructions for those actions were checked against RC 1 controls and the existing documented profiles. Their screenshots show forms or existing fixture evidence. The manual Windows folder chooser remains an outstanding verification item. New processing outcomes and recovery successes are not asserted by this tutorial.
 
 The intermittent temporal-location regression failure and successful subsequent verification remain in the existing engineering records. The separate [owner acceptance guide](../release.md) retains physical interruption, constrained-capacity testing and the remaining acceptance requirements. Final programme acceptance, authoritative licensing clearance, trusted signing, commercial clearance and public release approval remain outstanding.
+
+## Defect correction block 1 resolution — 22 December 2026
+
+The historical observations above remain the RC 1 evidence. Engineering RC 2 addresses the following findings.
+
+| Finding | Resolution |
+| --- | --- |
+| Named people error | Reproduced in the isolated tutorial catalogue and a synthetic regression. IdentityFaces concatenated SQL without separating whitespace, producing SQLite syntax error near the WHERE predicate. The read failed before any review write. Adding the separator restores association retrieval. Regression coverage checks person/photograph retrieval, empty pages, reopening, human correction and existing stale-decision fences. No catalogue migration or identity rewrite is required. |
+| Hidden publication and organisation actions | Anchored action selectors expose one clearly selected preview button below the scrolling fields. Existing preview handlers, backups, exact approvals and storage restrictions apply. |
+| Selected photograph/status disagreement | Initial footer names the selected photograph and directs the user to review or preview. The no-selection flow continues to direct users to Photo explorer or saved recovery plans. |
+| Geographic terminology | Simple mode uses Your saved places, folder and place-group explanations and approximate camera-location wording. Advanced/Developer retain geographic precision. |
+| Component feedback | Status separates absent configuration, unavailable paths, pending activation, ready providers and unconfirmed readiness. Jobs and per-photo metadata messages distinguish pending, completed, limited, stale and failed processing. A missing date/location alone is not a failure. |
+| Duplicate settings entry points | The summary tab is now Workspace information. The Settings button continues to open configuration. |
+| Installation assistance | Installer completion now explains the next launch/setup step and points to help. Script installation and trusted-runtime assistance remain necessary. |
+
+### Installation proposal for owner consideration
+
+A substantial graphical installer remains a separate proposal. A future approved installer could guide prerequisite checking, installation-folder choice, side-by-side versions, verification and launch. Selecting a packaging technology, adding installer dependencies, signing or changing distribution requires owner direction. This block uses the existing manifest-verified PowerShell installation infrastructure.
+
+Independent beginner/assistive-technology acceptance, manual folder-picker verification, actual physical-device interruption and constrained-volume qualification remain open. New readiness wording does not certify model accuracy or upstream redistribution rights. RC 1 and its intermittent temporal test evidence remain in the engineering record.

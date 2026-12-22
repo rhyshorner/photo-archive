@@ -1,18 +1,20 @@
-# PhotoArchive engineering RC 1 — owner acceptance guide
+# PhotoArchive engineering RC 2 — owner acceptance guide
 
 The owner accepts this private Windows x64 Engineering RC 1 at repository checkpoint `670e404` as the stable baseline for controlled private owner evaluation, subject to its documented limitations. All archive modifications in this guide require disposable photographs. Programme acceptance, independent human acceptance, physical-device qualification and commercial clearance remain open. Work entirely in an isolated collection and workspace.
+
+Engineering RC 2 is the subsequent private defect-correction evaluation build. The accepted RC 1 package remains the historical baseline. Existing approved deferrals and all outstanding acceptance and release gates continue to apply. In RC 2, choose the anchored Publication action or Organisation action before using its preview button.
 
 ## 1. Install and prepare
 
 Use a trusted installed .NET 10 x64 runtime. From the repository, open PowerShell and set the package and short installation parent:
 
 ```powershell
-$package = (Resolve-Path '.artifacts/release/PhotoArchive-win-x64-engineering-rc-1').Path
+$package = (Resolve-Path '.artifacts/release/PhotoArchive-win-x64-engineering-rc-2').Path
 $installParent = Join-Path $PWD '.artifacts/owner-install'
 New-Item -ItemType Directory -Force -Path $installParent | Out-Null
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$package/Install-Windows.ps1" -Destination $installParent
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$package/Install-Windows.ps1" -Destination $installParent -VerifyOnly
-$exe = Join-Path $installParent 'PhotoArchive-engineering-rc-1/app/PhotoArchive.Desktop.exe'
+$exe = Join-Path $installParent 'PhotoArchive-engineering-rc-2/app/PhotoArchive.Desktop.exe'
 ```
 
 The installer checks the package manifest, stages and verifies the entire version, then moves the verified directory into place. It refuses an existing version, unexpected files, changed hashes or reparse points. Keep the package for verification. If installation fails, inspect the error and preserve any partial staging evidence. A different short installation parent allows a fresh attempt. Installation is per-version and side by side. This build is unsigned and for private evaluation. No administrator account is needed for ordinary use.

@@ -13,7 +13,7 @@ The explorer presents photographs with catalogue information. Inspection helps y
 5. In the inspector, open **Photograph** to view the picture. Inspect the available metadata views to compare its information.
 6. Close the inspector to return to the explorer.
 
-**What to expect** — the inspector shows the selected photograph. Some values can be missing, conflicting or outdated. Unknown values should stay unknown until you have evidence.
+**What to expect** — the inspector shows the selected photograph. Each result explains whether metadata is not yet processed, completed, limited, failed or in need of updating. A missing date or location alone does not indicate processing failure. Some values can be missing, conflicting or outdated. Unknown values should stay unknown until you have evidence.
 
 The tutorial's crew photographs are authorised disposable fixtures. Its catalogue includes earlier synthetic reviews and test records. Their names and descriptions are examples, not identifications to copy to your own photographs.
 
