@@ -59,7 +59,8 @@ internal sealed class WorkspaceSettingsWindow : Window
                     "PHOTOARCHIVE_OCR_DATA" => model.Ocr is not null,
                     "PHOTOARCHIVE_FACE_MODEL" => model.Faces is not null,
                     "PHOTOARCHIVE_FACIAL_MODEL" => model.Facial is not null,
-                    "PHOTOARCHIVE_GEO_PACK" => model.Geocoder is not null,
+                    "PHOTOARCHIVE_GEO_PACK" => model.Geocoder?.Availability.Components?.ElementAtOrDefault(0)?.Available == true,
+                    "PHOTOARCHIVE_AU_GEO_PACK" => model.Geocoder?.Availability.Components?.ElementAtOrDefault(1)?.Available == true,
                     _ => false
                 };
                 var setting = effective.Length == 0 ? "Not configured. Choose an installed file or folder to enable this optional feature." :
