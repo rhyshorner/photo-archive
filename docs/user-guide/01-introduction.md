@@ -1,8 +1,8 @@
 # 1. Introduction and privacy
 
-![Introduction and privacy in the installed PhotoArchive Engineering RC 1](images/01-introduction/screen.png)
+![Introduction and privacy in the installed PhotoArchive Engineering RC 2](images/rc2/01-introduction/screen.png)
 
-*Actual installed RC 1. Authorised test catalogue, with disposable fixture information.*
+*RC 2 replacement illustrations were captured from the installed evaluation build at its default window size. Authorised disposable fixture information is shown. Earlier illustrations retain their RC 1 baseline.*
 
 PhotoArchive helps you find photographs, describe them and bring related pictures together. Start with a small collection of expendable copies while you learn. Engineering RC 1 is a private evaluation version with some experimental features.
 

@@ -1,8 +1,8 @@
 # 14. Publish XMP and embedded metadata
 
-![Publish XMP and embedded metadata in the installed PhotoArchive Engineering RC 1](images/14-publication/screen.png)
+![Publish XMP and embedded metadata in the installed PhotoArchive Engineering RC 2](images/rc2/14-publication/screen.png)
 
-*Actual installed RC 1. Authorised test catalogue, with disposable fixture information.*
+*RC 2 replacement illustrations were captured from the installed evaluation build at its default window size. Authorised disposable fixture information is shown. Earlier illustrations retain their RC 1 baseline.*
 
 Publication writes selected confirmed descriptions into a portable form. An **XMP sidecar** sits beside the photograph. Embedded XMP is stored inside a JPEG or a separate JPEG copy. Keep a backup before publishing.
 

@@ -1,8 +1,8 @@
 # 3. Workspaces and photograph sources
 
-![Workspaces and photograph sources in the installed PhotoArchive Engineering RC 1](images/03-workspaces/screen.png)
+![Workspaces and photograph sources in the installed PhotoArchive Engineering RC 2](images/rc2/03-workspaces/screen.png)
 
-*Actual installed RC 1. Authorised test catalogue, with disposable fixture information.*
+*RC 2 replacement illustrations were captured from the installed evaluation build at its default window size. Authorised disposable fixture information is shown. Earlier illustrations retain their RC 1 baseline.*
 
 A workspace keeps your private catalogue and preferences together. Photograph folders are registered as sources. This arrangement lets you catalogue several folders without gathering all their images into one physical directory.
 

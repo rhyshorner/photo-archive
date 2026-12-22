@@ -1,8 +1,8 @@
 # 13. Review and correct metadata
 
-![Review and correct metadata in the installed PhotoArchive Engineering RC 1](images/13-review/screen.png)
+![Review and correct metadata in the installed PhotoArchive Engineering RC 2](images/rc2/13-review/screen.png)
 
-*Actual installed RC 1. Authorised test catalogue, with disposable fixture information.*
+*RC 2 replacement illustrations were captured from the installed evaluation build at its default window size. Authorised disposable fixture information is shown. Earlier illustrations retain their RC 1 baseline.*
 
 Review lets you record descriptions you trust. Original observations, AI suggestions and your confirmation have different roles. **Provenance** means where a value came from.
 

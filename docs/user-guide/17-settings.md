@@ -1,8 +1,8 @@
 # 17. Settings and experience modes
 
-![Settings and experience modes in the installed PhotoArchive Engineering RC 1](images/17-settings/screen.png)
+![Settings and experience modes in the installed PhotoArchive Engineering RC 2](images/rc2/17-settings/screen.png)
 
-*Actual installed RC 1. Authorised test catalogue, with disposable fixture information.*
+*RC 2 replacement illustrations were captured from the installed evaluation build at its default window size. Authorised disposable fixture information is shown. Earlier illustrations retain their RC 1 baseline.*
 
 Settings controls how PhotoArchive presents its tools and which local capabilities it uses. Experience modes change visibility, so use Simple while learning.
 

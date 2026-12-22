@@ -42,3 +42,9 @@ The historical observations above remain the RC 1 evidence. Engineering RC 2 add
 A substantial graphical installer remains a separate proposal. A future approved installer could guide prerequisite checking, installation-folder choice, side-by-side versions, verification and launch. Selecting a packaging technology, adding installer dependencies, signing or changing distribution requires owner direction. This block uses the existing manifest-verified PowerShell installation infrastructure.
 
 Independent beginner/assistive-technology acceptance, manual folder-picker verification, actual physical-device interruption and constrained-volume qualification remain open. New readiness wording does not certify model accuracy or upstream redistribution rights. RC 1 and its intermittent temporal test evidence remain in the engineering record.
+
+### Installed RC 2 verification
+
+The installed final RC 2 passed Named people opening and association browsing with no generic retrieval error, photograph search/inspection, matching selection status, preview selector and backup/action visibility at default and reduced management sizes, Simple-mode place/map wording and settings navigation. In Local components, actual controls were exercised through available-and-ready, configured-but-unavailable and not-configured states. These path edits were not saved. Component activation was checked against existing local provider availability, without acquiring or running new models.
+
+Affected chapter illustrations are labelled RC 2 and stored under images/rc2. Earlier RC 1 screenshots remain as historical tutorial evidence. Default window captures and the reduced-size management evidence retain actual rendered dimensions. A corrected automation list-item selector and a longer model-startup wait were needed to finish the native checks. These harness corrections did not change application behaviour.

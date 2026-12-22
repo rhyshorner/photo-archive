@@ -1,8 +1,8 @@
 # 18. Troubleshooting and known limitations
 
-![Troubleshooting and known limitations in the installed PhotoArchive Engineering RC 1](images/18-troubleshooting/screen.png)
+![Troubleshooting and known limitations in the installed PhotoArchive Engineering RC 2](images/rc2/18-troubleshooting/screen.png)
 
-*Actual installed RC 1. Authorised test catalogue, with disposable fixture information.*
+*RC 2 replacement illustrations were captured from the installed evaluation build at its default window size. Authorised disposable fixture information is shown. Earlier illustrations retain their RC 1 baseline.*
 
 Start with the current workspace, selected source, processing status and filters. These account for many unexpected empty results.
 

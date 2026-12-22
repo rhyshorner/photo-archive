@@ -1,8 +1,8 @@
 # 4. Optional components and AI
 
-![Optional components and AI in the installed PhotoArchive Engineering RC 1](images/04-components/screen.png)
+![Optional components and AI in the installed PhotoArchive Engineering RC 2](images/rc2/04-components/screen.png)
 
-*Actual installed RC 1. Authorised test catalogue, with disposable fixture information.*
+*RC 2 replacement illustrations were captured from the installed evaluation build at its default window size. Authorised disposable fixture information is shown. Earlier illustrations retain their RC 1 baseline.*
 
 Essential setup needs no AI models. Start with ordinary discovery and filename searching. Optional components add metadata extraction, visual search, text recognition, face suggestions and richer geography.
 
@@ -16,14 +16,14 @@ Essential setup needs no AI models. Start with ordinary discovery and filename s
 
 | Component label | What it adds |
 | --- | --- |
-| ExifTool executable | Reads camera and other existing metadata. |
-| Local CLIP model folder | Supports searching by visual meaning. |
-| Local OCR data folder | Reads printed words in pictures. OCR means optical character recognition. |
-| YuNet detector file | Suggests where faces appear in photographs. |
-| SFace embedding file | Compares faces for recurring-person suggestions. |
-| Worldwide / Australian offline geography pack | Adds geographic names and regional context. |
+| Read existing photograph metadata (ExifTool) | Reads camera and other existing metadata. |
+| Visual meaning search and similarity (CLIP) | Supports searching by visual meaning. |
+| Recognise visible text (OCR) | Reads printed words in pictures. OCR means optical character recognition. |
+| Detect face regions locally (YuNet) | Suggests where faces appear in photographs. |
+| Suggest recurring faces for human review (SFace) | Compares faces for recurring-person suggestions. |
+| Offline country and regional place names / Optional detailed Australian place names | Adds geographic names and regional context. |
 
-These files are supplied separately from PhotoArchive. This tutorial uses existing approved local resources and does not include download instructions. If settings mention an **environment override**, a launch configuration is taking precedence over your saved setting. Ask the supplier to resolve it.
+These files are supplied separately from PhotoArchive. This tutorial uses existing approved local resources and does not include download instructions. In Simple mode, a message about a **launch setting** means the supplier controls that component. Advanced and Developer modes call this an **environment override**. If you see that message, a launch configuration is taking precedence over your saved setting. Ask the supplier to resolve it.
 
 AI suggestions can be inaccurate, especially for names, dates and locations. Check them yourself. Local visual descriptions additionally need an approved running local provider and model. Ask your supplier to configure that provider. Training, downloading models and provider installation are outside this tutorial.
 

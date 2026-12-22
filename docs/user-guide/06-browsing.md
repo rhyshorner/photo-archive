@@ -1,8 +1,8 @@
 # 6. Browse and inspect photographs
 
-![Browse and inspect photographs in the installed PhotoArchive Engineering RC 1](images/06-browsing/screen.png)
+![Browse and inspect photographs in the installed PhotoArchive Engineering RC 2](images/rc2/06-browsing/screen.png)
 
-*Actual installed RC 1. Authorised test catalogue, with disposable fixture information.*
+*RC 2 replacement illustrations were captured from the installed evaluation build at its default window size. Authorised disposable fixture information is shown. Earlier illustrations retain their RC 1 baseline.*
 
 The explorer presents photographs with catalogue information. Inspection helps you check an image before naming a person, correcting text or preparing a publication.
 

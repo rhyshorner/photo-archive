@@ -1,8 +1,8 @@
 # 7. Find photographs with intelligent search
 
-![Find photographs with intelligent search in the installed PhotoArchive Engineering RC 1](images/07-search/screen.png)
+![Find photographs with intelligent search in the installed PhotoArchive Engineering RC 2](images/rc2/07-search/screen.png)
 
-*Actual installed RC 1. Authorised test catalogue, with disposable fixture information.*
+*RC 2 replacement illustrations were captured from the installed evaluation build at its default window size. Authorised disposable fixture information is shown. Earlier illustrations retain their RC 1 baseline.*
 
 Start with words you know. Optional visual search is useful when you remember what a picture looks like but cannot remember its filename.
 

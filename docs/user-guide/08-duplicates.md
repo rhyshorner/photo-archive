@@ -1,8 +1,8 @@
 # 8. Find duplicate photographs
 
-![Find duplicate photographs in the installed PhotoArchive Engineering RC 1](images/08-duplicates/screen.png)
+![Find duplicate photographs in the installed PhotoArchive Engineering RC 2](images/rc2/08-duplicates/screen.png)
 
-*Actual installed RC 1. Authorised test catalogue, with disposable fixture information.*
+*RC 2 replacement illustrations were captured from the installed evaluation build at its default window size. Authorised disposable fixture information is shown. Earlier illustrations retain their RC 1 baseline.*
 
 Exact duplicate detection helps identify repeated files before deciding what to keep. An **exact duplicate** has the same complete file contents. Two pictures of the same scene can still be different files.
 

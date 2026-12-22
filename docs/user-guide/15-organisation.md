@@ -1,8 +1,8 @@
 # 15. Organise physical photograph files
 
-![Organise physical photograph files in the installed PhotoArchive Engineering RC 1](images/15-organisation/screen.png)
+![Organise physical photograph files in the installed PhotoArchive Engineering RC 2](images/rc2/15-organisation/screen.png)
 
-*Actual installed RC 1. Authorised test catalogue, with disposable fixture information.*
+*RC 2 replacement illustrations were captured from the installed evaluation build at its default window size. Authorised disposable fixture information is shown. Earlier illustrations retain their RC 1 baseline.*
 
 Use albums for collections that need no file movement. Use organised copies when you want a separate set of files for a project or destination. Moving originals is an advanced, restricted operation.
 

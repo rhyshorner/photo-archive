@@ -1,8 +1,8 @@
 # 9. People and facial recognition
 
-![People and facial recognition in the installed PhotoArchive Engineering RC 1](images/09-people/screen.png)
+![People and facial recognition in the installed PhotoArchive Engineering RC 2](images/09-people/screen.png)
 
-*Actual installed RC 1. Authorised test catalogue, with disposable fixture information.*
+*RC 2 replacement illustrations were captured from the installed evaluation build at its default window size. Authorised disposable fixture information is shown. Earlier illustrations retain their RC 1 baseline.*
 
 PhotoArchive can suggest faces that may belong to the same person. You supply and confirm the names. **Recurring people** contains candidate groups. **Named people** contains the people you have reviewed.
 
@@ -21,4 +21,4 @@ The screenshot shows the genuine recurring-person review screen using existing f
 
 [Previous](08-duplicates.md) · [Contents](README.md) · [Next](10-places.md)
 
-![Additional installed RC 1 view](images/09-people/people.png)
+![Additional installed RC 1 view](images/rc2/09-people/people.png)

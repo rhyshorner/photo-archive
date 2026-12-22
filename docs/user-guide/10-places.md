@@ -1,8 +1,8 @@
 # 10. Places and geographic browsing
 
-![Places and geographic browsing in the installed PhotoArchive Engineering RC 1](images/10-places/screen.png)
+![Places and geographic browsing in the installed PhotoArchive Engineering RC 2](images/rc2/10-places/screen.png)
 
-*Actual installed RC 1. Authorised test catalogue, with disposable fixture information.*
+*RC 2 replacement illustrations were captured from the installed evaluation build at its default window size. Authorised disposable fixture information is shown. Earlier illustrations retain their RC 1 baseline.*
 
 A photograph may have GPS coordinates recorded by its camera. GPS gives a location, while a saved place gives a useful name such as Harbour picnic area. An inferred location is a suggestion requiring review.
 
@@ -17,8 +17,8 @@ A photograph may have GPS coordinates recorded by its camera. GPS gives a locati
 
 For a photograph already selected in a suitable review window, the place workflow can create a place from its GPS or manually associate it when GPS is absent. Keep observed camera coordinates, your manual association and machine suggestions distinct.
 
-The illustrated map is an empty coordinate grid because this view had no observed GPS results and its geography pack was unavailable. Map and place forms were opened with fixture evidence. A new place and matching job were not created for these illustrations. The owner acceptance guide separately records the outstanding real-world location and storage checks.
+The illustrated map has no observed GPS results in this selected catalogue view. The map explains whether the geographic background is available. Map and place forms were opened with fixture evidence. A new place and matching job were not created for these illustrations. The owner acceptance guide separately records the outstanding real-world location and storage checks.
 
 [Previous](09-people.md) · [Contents](README.md) · [Next](11-events.md)
 
-![Additional installed RC 1 view](images/10-places/places.png)
+![Additional installed RC 1 view](images/rc2/10-places/places.png)
