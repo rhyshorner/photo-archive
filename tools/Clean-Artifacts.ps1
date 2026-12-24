@@ -1,0 +1,270 @@
+# Dry run unless -Execute is supplied. Run from any directory with Windows PowerShell 5.1+.
+[CmdletBinding()]
+param(
+    [switch]$Execute,
+    [switch]$IncludeSyntheticFixtures,
+    [string[]]$WorkspacePath = @(),
+    [string[]]$ProtectedPath = @(),
+    [string]$CurrentRelease = 'engineering-rc-2',
+    [string]$PreviousRelease = 'engineering-rc-1',
+    [string[]]$RollbackRelease = @('completion-preview-11')
+)
+$ErrorActionPreference = 'Stop'
+$root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..')).TrimEnd('\')
+$artifacts = Join-Path $root '.artifacts'
+function Within([string]$parent, [string]$child) {
+    return $child.Equals($parent, [StringComparison]::OrdinalIgnoreCase) -or
+        $child.StartsWith($parent.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)
+}
+function Assert-PlainPath([string]$path) {
+    for ($part = $path; $part; $part = [IO.Path]::GetDirectoryName($part)) {
+        if ((Test-Path -LiteralPath $part) -and ((Get-Item -LiteralPath $part -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'Refusing a redirected path.'
+        }
+    }
+}
+Assert-PlainPath $root
+if (-not (Test-Path -LiteralPath (Join-Path $root 'PhotoArchive.slnx'))) { throw 'Repository root not found.' }
+# Enumeration inspects names/attributes only, never photograph or sidecar contents.
+if (-not ('PhotoArchiveCleanupTree' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.IO;
+using System.Collections.Generic;
+public static class PhotoArchiveCleanupTree {
+    public static List<FileInfo> Files(string root) {
+        var result = new List<FileInfo>();
+        var pending = new Stack<DirectoryInfo>();
+        pending.Push(new DirectoryInfo(root));
+        while (pending.Count > 0) {
+            var directory = pending.Pop();
+            if ((directory.Attributes & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("Redirected directory; retain for manual review.");
+            foreach (var entry in directory.EnumerateFileSystemInfos()) {
+                if ((entry.Attributes & FileAttributes.ReparsePoint) != 0)
+                    throw new IOException("Redirected entry; retain for manual review.");
+                var child = entry as DirectoryInfo;
+                if (child != null) pending.Push(child);
+                else result.Add((FileInfo)entry);
+            }
+        }
+        return result;
+    }
+}
+'@
+}
+if ($Execute -and (Get-Process -Name PhotoArchive.Desktop,dotnet,testhost,MSBuild -ErrorAction SilentlyContinue)) {
+    throw 'Close PhotoArchive and stop builds/tests before cleanup. Ollama may remain running.'
+}
+$protected = New-Object 'System.Collections.Generic.List[string]'
+function Protect([string]$path) {
+    if (-not [string]::IsNullOrWhiteSpace($path)) {
+        $protected.Add([IO.Path]::GetFullPath($path).TrimEnd('\'))
+    }
+}
+foreach ($relative in @('irc2','owner-acceptance','user-tutorial','manual-review-catalogue',
+    'exiftool','semantic-model','ocr','geography','phase6a/models','phase6a/photos','phase6b/models',
+    'ai-evaluation/models','ai-evaluation/runtime','packages','maintenance')) {
+    Protect (Join-Path $artifacts $relative)
+}
+foreach ($version in @($CurrentRelease,$PreviousRelease) + $RollbackRelease) {
+    if ($version -notmatch '^[a-z0-9-]+$') { throw 'Invalid release name.' }
+    Protect (Join-Path $artifacts "release/PhotoArchive-win-x64-$version")
+}
+foreach ($path in $ProtectedPath) { Protect $path }
+$localProtection = Join-Path $artifacts 'maintenance/protected-paths.txt'
+if (Test-Path -LiteralPath $localProtection) {
+    foreach ($path in Get-Content -LiteralPath $localProtection) { Protect $path }
+}
+foreach ($scope in @('Process','User','Machine')) {
+    foreach ($entry in [Environment]::GetEnvironmentVariables($scope).GetEnumerator()) {
+        if ($entry.Key -match '^(PHOTOARCHIVE_(EXIFTOOL|CLIP_MODEL|OCR_DATA|FACE_MODEL|FACIAL_MODEL|GEO_PACK|AU_GEO_PACK)|OLLAMA_MODELS)$') {
+            Protect $entry.Value
+        }
+    }
+}
+$workspaces = @($WorkspacePath)
+if ($env:LOCALAPPDATA) { $workspaces += Join-Path $env:LOCALAPPDATA 'PhotoArchive' }
+foreach ($workspace in $workspaces) {
+    Protect $workspace
+    $settings = Join-Path $workspace 'workspace-settings.json'
+    if (Test-Path -LiteralPath $settings) {
+        $preferences = Get-Content -LiteralPath $settings -Raw | ConvertFrom-Json
+        if ($preferences.Components) {
+            foreach ($component in $preferences.Components.PSObject.Properties) { Protect $component.Value }
+        }
+        Protect $preferences.DefaultBackup
+    }
+}
+# Protect every tracked file and non-ignored uncommitted file, including user additions.
+$gitFiles = @(& git -C $root -c core.quotepath=false ls-files --cached --others --exclude-standard)
+if ($LASTEXITCODE -ne 0) { throw 'Cannot establish Git file protection.' }
+foreach ($file in $gitFiles) { Protect (Join-Path $root $file) }
+# Native smoke pointers identify retained fixtures, even when the application is closed.
+foreach ($parent in @('inventory-tests','phase6a','phase6b','phase6c')) {
+    $directory = Join-Path $artifacts $parent
+    if (Test-Path -LiteralPath $directory) {
+        foreach ($pointer in Get-ChildItem -LiteralPath $directory -File -Filter '*workspace.txt') {
+            $value = (Get-Content -LiteralPath $pointer.FullName -Raw).Trim()
+            if ([IO.Path]::IsPathRooted($value)) { Protect $value }
+        }
+    }
+}
+$candidates = New-Object 'System.Collections.Generic.List[object]'
+function Candidate([string]$relative, [string]$kind) {
+    $path = [IO.Path]::GetFullPath((Join-Path $root $relative))
+    if (-not (Within $root $path) -or $path -eq $root -or $path -eq $artifacts) { throw 'Unsafe cleanup root.' }
+    if (Test-Path -LiteralPath $path) { $candidates.Add([pscustomobject]@{Path=$path;Kind=$kind}) }
+}
+foreach ($parent in @('src','tools','tests')) {
+    foreach ($project in Get-ChildItem -LiteralPath (Join-Path $root $parent) -Directory) {
+        foreach ($output in @('bin','obj')) { Candidate "$parent/$($project.Name)/$output" 'Build' }
+    }
+}
+foreach ($relative in @('completion/build','manual-diagnosis/bin','manual-diagnosis/obj',
+    'phase1-ui-seed/bin','phase1-ui-seed/obj','phase2-check/bin','phase2-check/obj',
+    'phase2-validator/bin','phase3-check/bin','phase3-check/obj','phase3b-profile/bin','phase3b-profile/obj',
+    'phase5c/corrections-bin','phase5c/diagnosis/bin','phase5c/diagnosis/obj',
+    'phase5d1/bin','phase5d1/desktop-bin','phase5d2/desktop-bin','phase5d34/desktop-bin',
+    'phase5e/desktop-bin','phase6a/desktop-bin','phase6b/desktop-bin','phase6c/build',
+    'ai-evaluation/release-verification')) { Candidate ".artifacts/$relative" 'Build' }
+foreach ($project in @('PhotoArchive.Application','PhotoArchive.Desktop')) {
+    foreach ($output in @('bin','obj')) { Candidate ".artifacts/phase0-checkpoint/src/$project/$output" 'Build' }
+}
+foreach ($output in @('bin','obj')) { Candidate ".artifacts/phase0-checkpoint/tests/PhotoArchive.ArchitectureTests/$output" 'Build' }
+$release = Join-Path $artifacts 'release'
+if (Test-Path -LiteralPath $release) {
+    foreach ($directory in Get-ChildItem -LiteralPath $release -Directory) {
+        if ($directory.Name -match '^publish-[a-f0-9]{32}$') { Candidate ".artifacts/release/$($directory.Name)" 'Build' }
+        elseif ($directory.Name -match '^PhotoArchive-win-x64-(completion-preview-\d+|engineering-rc-\d+)$') {
+            $version = $directory.Name.Substring('PhotoArchive-win-x64-'.Length)
+            # Unknown/newer releases are retained until the operator updates the retention pair.
+            $superseded = $false
+            if ($version -match '^engineering-rc-(\d+)$' -and $CurrentRelease -match '^engineering-rc-(\d+)$') {
+                $superseded = [int]($version -replace '^engineering-rc-','') -le [int]($CurrentRelease -replace '^engineering-rc-','')
+            } elseif ($version -match '^completion-preview-(\d+)$') {
+                $superseded = [int]$Matches[1] -le 11
+            }
+            if ($superseded) { Candidate ".artifacts/release/$($directory.Name)" 'Package' }
+        }
+    }
+}
+foreach ($relative in @('i9','i10','i11','irc1','rc2/initial-installation','rc2/initial-package')) {
+    Candidate ".artifacts/$relative" 'Package'
+}
+$installTests = Join-Path $artifacts 'completion/install-test'
+if (Test-Path -LiteralPath $installTests) {
+    foreach ($directory in Get-ChildItem -LiteralPath $installTests -Directory) {
+        if ($directory.Name -match '^PhotoArchive-completion-preview-\d+$') { Candidate ".artifacts/completion/install-test/$($directory.Name)" 'Package' }
+    }
+}
+Candidate '.artifacts/http-cache' 'Cache'
+Candidate '.artifacts/nuget-scratch' 'Cache'
+# Exact duplicate acquisition archive; retain the extracted runtime, models and acquisition record.
+$runtime = Join-Path $artifacts 'ai-evaluation/runtime/ollama.exe'
+if (Test-Path -LiteralPath $runtime) { Candidate '.artifacts/ai-evaluation/acquisition/ollama-windows-amd64.zip' 'Archive' }
+if ($IncludeSyntheticFixtures) {
+    $fixtures = Join-Path $artifacts 'inventory-tests'
+    if (Test-Path -LiteralPath $fixtures) {
+        foreach ($directory in Get-ChildItem -LiteralPath $fixtures -Directory) {
+            if ($directory.Name -match '^[a-f0-9]{32}$' -and
+                (Test-Path -LiteralPath (Join-Path $directory.FullName '.cleanup-disposable'))) {
+                Candidate ".artifacts/inventory-tests/$($directory.Name)" 'Synthetic'
+            }
+        }
+        foreach ($benchmark in @('performance','binary-performance','metadata-performance')) {
+            $benchmarkRoot = Join-Path $fixtures $benchmark
+            if (Test-Path -LiteralPath $benchmarkRoot) {
+                foreach ($directory in Get-ChildItem -LiteralPath $benchmarkRoot -Directory) {
+                    if ($directory.Name -match '^[a-f0-9]{32}$' -and
+                        (Test-Path -LiteralPath (Join-Path $directory.FullName '.cleanup-disposable'))) {
+                        Candidate ".artifacts/inventory-tests/$benchmark/$($directory.Name)" 'Synthetic'
+                    }
+                }
+            }
+        }
+    }
+    if (Test-Path -LiteralPath (Join-Path $artifacts 'phase6c/scale-desktop/.cleanup-disposable')) {
+        Candidate '.artifacts/phase6c/scale-desktop' 'Synthetic'
+    }
+}
+$stamp = Get-Date -Format 'yyyyMMdd-HHmmss-fff'
+$evidenceRoot = Join-Path $artifacts "maintenance/evidence/$stamp"
+$removed = [long]0
+$eligible = [long]0
+$removedCount = 0
+$archiveNumber = 0
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+Add-Type -AssemblyName System.IO.Compression
+foreach ($candidate in $candidates) {
+    $path = $candidate.Path
+    $relative = $path.Substring($root.Length + 1)
+    if ($protected | Where-Object { (Within $path $_) -or (Within $_ $path) } | Select-Object -First 1) {
+        Write-Output "RETAIN protected: $relative"; continue
+    }
+    try {
+        try {
+            Assert-PlainPath $path
+            $item = Get-Item -LiteralPath $path -Force
+            if ($item.PSIsContainer) { $files = [PhotoArchiveCleanupTree]::Files($path) }
+            else { $files = @($item) }
+        } catch {
+            Write-Output "RETAIN inaccessible/redirected: $relative"; continue
+        }
+        # Never infer that a workspace or recovery environment is disposable from its age.
+        $unsafe = $false
+        $size = [long]0
+        foreach ($file in $files) {
+            $size += $file.Length
+            $local = $file.FullName.Substring($path.Length)
+            if ($file.Name -eq 'workspace-settings.json' -or $local -match '(?i)[\\/][^\\/]*(backup|recovery|journal)[^\\/]*([\\/]|$)') { $unsafe = $true }
+            if ($candidate.Kind -ne 'Synthetic' -and ($file.Name -match '(?i)\.(sqlite|db)(-wal|-shm|-journal)?$|\.(onnx|gguf|safetensors|traineddata|jpe?g|png|tiff?|webp|dng|xmp)$')) { $unsafe = $true }
+        }
+        if ($unsafe) { Write-Output "RETAIN workspace/data/recovery: $relative"; continue }
+        $eligible += $size
+        if (-not $Execute) { Write-Output ("WOULD REMOVE {0:N3} GiB: {1}" -f ($size / 1GB),$relative); continue }
+        # Keep compact reports and release/licence identities before removing their historical payload.
+        if ($candidate.Kind -in @('Package','Synthetic')) {
+            New-Item -ItemType Directory -Path $evidenceRoot -Force | Out-Null
+            $archiveNumber++
+            $evidenceFile = Join-Path $evidenceRoot ("{0:D5}.zip" -f $archiveNumber)
+            $zip = [IO.Compression.ZipFile]::Open($evidenceFile, [IO.Compression.ZipArchiveMode]::Create)
+            try {
+              $origin = $zip.CreateEntry('cleanup-origin.txt')
+              $writer = New-Object IO.StreamWriter($origin.Open())
+              try { $writer.Write($relative) } finally { $writer.Dispose() }
+              foreach ($file in $files) {
+                $local = $file.FullName.Substring($path.Length).TrimStart('\')
+                $retain = if ($candidate.Kind -eq 'Package') {
+                    $local -match '(?i)(^|\\)(manifest\.json|signatures\.json|release\.md|third-party\\.*)$'
+                } else { $file.DirectoryName -eq $path -and $file.Extension -in @('.json','.trx','.csv','.txt') }
+                if ($retain) {
+                    if ($file.Length -gt 16MB) { throw 'Oversized evidence; retain for manual review.' }
+                    [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $file.FullName, $local.Replace('\','/')) | Out-Null
+                }
+              }
+            } finally { $zip.Dispose() }
+            # ZIP entries preserve long licence filenames without extending Windows filesystem paths.
+            $zip = [IO.Compression.ZipFile]::OpenRead($evidenceFile)
+            try {
+                foreach ($entry in $zip.Entries) {
+                    if ($entry.FullName -eq 'cleanup-origin.txt') { continue }
+                    $original = Join-Path $path $entry.FullName
+                    $stream = $entry.Open(); $sha = [Security.Cryptography.SHA256]::Create()
+                    try { $hash = [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','') }
+                    finally { $stream.Dispose(); $sha.Dispose() }
+                    if ((Get-FileHash -LiteralPath $original).Hash -ne $hash) { throw 'Evidence copy verification failed.' }
+                }
+            } finally { $zip.Dispose() }
+        }
+        # Recheck resolved absolute boundaries immediately before a native PowerShell deletion.
+        Assert-PlainPath $path
+        if (-not (Within $root $path) -or $path -eq $root -or $path -eq $artifacts) { throw 'Unsafe deletion target.' }
+        Remove-Item -LiteralPath $path -Recurse -Force
+        $removed += $size; $removedCount++
+        Write-Output ("REMOVED {0:N3} GiB: {1}" -f ($size / 1GB),$relative)
+    } catch {
+        throw "Cleanup stopped at $relative. $($_.Exception.Message)"
+    }
+}
+[pscustomobject]@{Execute=[bool]$Execute;EligibleBytes=$eligible;RemovedBytes=$removed;RemovedDirectories=$removedCount;Evidence=if($Execute){$evidenceRoot}else{$null}}

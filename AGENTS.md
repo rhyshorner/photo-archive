@@ -38,6 +38,14 @@ Once the requested functionality is implemented and sufficiently verified, stop.
 - Update the applicable requirements, architecture decisions, metadata contract or phase acceptance criteria with behavioural changes. Record actual verification and any skipped checks.
 - Keep development writes inside the repository and test catalogues and archives under approved repository-local fixture directories. Obtain explicit owner approval before committing or pushing. Phase 3A covers read-only binary hashing, and Phase 3B covers canonical pixels and perceptual suggestions using private catalogue writes. Start later phases only after owner approval.
 
+## Artifact retention and cleanup
+
+- Follow the artifact retention section in `docs/development.md`. Use `tools/Clean-Artifacts.ps1` in dry-run mode first; deletion requires `-Execute`. Never use blanket `git clean` or remove `.artifacts` wholesale.
+- Retain the current and previous accepted release packages, active installation, required rollback version, owner workspaces, acceptance fixtures, private state, recovery backups, validation evidence and licensing notices. Identify active settings and registered archive/component roots before cleanup. Keep uncertain artifacts.
+- Reuse acquired models, runtimes, data packs and package caches. Remove duplicate build/publish/install outputs after verification, rather than acquiring replacements. Inspect phase6a/phase6b dependencies before touching their contents.
+- After successful validation, keep compact reports and remove reproducible synthetic datasets and temporary test workspaces once no acceptance, dependency or recovery use remains. Only mark reviewed generated fixture roots with `.cleanup-disposable`; never mark personal photographs or sidecars. Preserve explicitly retained fixture dependencies in the local protection list.
+- Keep cleanup logs, protection lists and compact evidence under ignored `.artifacts/maintenance/`. Do not commit generated artifacts. Verify protected workspace/component availability and release manifests after cleanup without processing personal photographs.
+
 ## Privacy and file safety
 
 - Exclude personal archives from development and automation. Keep paths, names, coordinates, OCR, images, fingerprints and embeddings out of diagnostics by default.

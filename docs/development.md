@@ -17,6 +17,28 @@ Use the SDK band specified in `global.json` and run the commands in the [README]
 
 For a constrained development environment, set the dotnet CLI home, NuGet caches and temporary directory to ignored paths under `.artifacts/` before running the build. An offline restore can use a trusted local package cache as a source and temporarily skip the network advisory audit on the command line. The [verification record](phase-0-verification.md) gives the exact Phase 0 invocation.
 
+## Artifact retention and cleanup
+
+Retain the current and previous accepted release packages, the active installation and any version needed to reopen a recovery backup. During RC2 acceptance these are `.artifacts/irc2`, release packages `engineering-rc-2` and `engineering-rc-1`, and the `completion-preview-11` rollback package. Keep one active installation instead of installing every historical build. Verified package manifests, signatures and third-party notices identify retired payloads without retaining their executables.
+
+Keep owner catalogues, SQLite companion files, settings, thumbnails, journals, migration/operation backups and acceptance fixtures together. The default owner workspace is `%LOCALAPPDATA%/PhotoArchive`; do not assume a repository-local test workspace is the active owner catalogue. Inspect launch arguments, settings and registered archive roots before cleanup, without opening photographs or sidecars. Pass other active workspaces with `-WorkspacePath` and protect archive, backup or component roots with `-ProtectedPath`. An optional ignored `.artifacts/maintenance/protected-paths.txt` also accepts one absolute protected path per line; retain and update this dependency list during later maintenance. Stop application, test, build and packaging work before execution. Shut down idle build servers with `dotnet build-server shutdown` if needed.
+
+Run the repository cleanup tool in dry-run mode first:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/Clean-Artifacts.ps1
+# After inspecting the candidates and active dependencies:
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/Clean-Artifacts.ps1 -Execute
+```
+
+The default pass removes reviewed build outputs, publish staging, redundant historical installations and HTTP/scratch caches. It retains acquired models, runtimes, NuGet packages, geography source downloads, configured components, active RC2, current/previous/rollback packages and uncertain data. Release defaults are explicit; update `-CurrentRelease`, `-PreviousRelease` and `-RollbackRelease` as acceptance advances. Unrecognised/newer versions remain for review. Deleted build outputs require a normal locked restore/build before the next development run; cleanup itself does not restore, rebuild or download anything.
+
+After successful validation, retain compact JSON/CSV/TRX reports, smoke results, required screenshots, provenance and licensing instead of entire historical synthetic datasets. Remove temporary workspaces only after checking that they are generated, unreferenced and unnecessary for recovery. For the tool's supported synthetic fixture roots, create a `.cleanup-disposable` marker only after that review, then preview and execute with `-IncludeSyntheticFixtures`. A marker does not override protected roots, workspace settings, recovery files or redirected/inaccessible paths. Never mark personal photographs or sidecars. Failed, ambiguous and acceptance-dependent fixtures stay for review. Historical reproduction paths elsewhere in this document may be retired after report retention; regenerate synthetic inputs only when another validation needs them.
+
+The tool checks repository boundaries and tracked/uncommitted files and refuses redirected trees. Before removing historical packages or marked fixtures, it preserves their compact evidence in verified ZIPs under ignored `.artifacts/maintenance/evidence`; `cleanup-origin.txt` records each original location. Keep cleanup logs there too. Reuse acquired dependencies rather than downloading replacements. Do not use blanket `git clean`, delete `.artifacts` wholesale, or commit generated evidence. Verify retained release manifests and workspace/component availability after cleanup without processing personal photographs.
+
+24 December 2026 maintenance reduced repository file sizes from **59.35 GiB to 12.09 GiB**, reclaiming **47.25 GiB**; `.artifacts` fell from **54.38 GiB to 12.08 GiB**. Current RC2 package/installation manifest verification passed. All 484 protected owner-workspace, component, Ollama and acceptance files retained their sizes/timestamps; the owner catalogue returned read-only `quick_check=ok`. Disposable safety fixtures checked dry-run behaviour, explicit deletion, tracked/data/settings/release protection, verified evidence retention and junction refusal. The final dry run found no further eligible candidates. Models/runtime (7.14 GiB), reusable NuGet packages (1.82 GiB), geography packs/source downloads (1.65 GiB), retained releases and private/recovery dependencies prevent a practical sub-10-GiB footprint under this policy. Full application builds/tests and personal-photo processing were not run; no application code changed. Detailed cleanup/protection records remain local under `.artifacts/maintenance/`.
+
 ## Test discipline
 
 Use synthetic files under `.artifacts/inventory-tests/` and explicitly register only those fixture roots. For durable changes, exercise interruptions and replays as well as the success path. Log bounded categories, operation IDs and counts instead of file paths or extracted fields. The catalogue workspace holds `operations.jsonl` with local job lifecycle events. Keep this file and the catalogue out of source control.
