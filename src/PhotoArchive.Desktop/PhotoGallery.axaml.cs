@@ -1,0 +1,519 @@
+using System.ComponentModel;
+using System.Globalization;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Media.Imaging;
+using Microsoft.Data.Sqlite;
+using PhotoArchive.Application.Discovery;
+using PhotoArchive.Application.Faces;
+using PhotoArchive.Application.Geography;
+using PhotoArchive.Application.Inventory;
+using PhotoArchive.Application.Metadata;
+using PhotoArchive.Application.Semantics;
+using PhotoArchive.Infrastructure.Inventory;
+
+namespace PhotoArchive.Desktop;
+
+internal sealed partial class PhotoGallery : UserControl, IDisposable
+{
+    private sealed class Card(PhotoHit photo, double width) : INotifyPropertyChanged
+    {
+        public PhotoHit Photo { get; } = photo;
+        public Bitmap? Image { get; private set; }
+        public double Width { get; private set; } = width;
+        public double Height => Math.Round((Width - 12) * 0.73);
+        public string PreviewName => $"Preview: {Photo.Name}";
+        public string Tooltip => $"{Photo.Name}\n{Photo.Source} · {Photo.Path}";
+        public string Caption => Photo.Availability == FileAvailability.Present
+            ? DateLabel(Photo.CaptureDate) : AvailabilityLabel(Photo.Availability);
+        public string PreviewStatus { get; private set; } = photo.Availability == FileAvailability.Present
+            ? "Loading preview…" : AvailabilityLabel(photo.Availability);
+        public override string ToString() => Photo.Name;
+        public event PropertyChangedEventHandler? PropertyChanged;
+
+        public void Resize(double value)
+        {
+            Width = value;
+            PropertyChanged?.Invoke(this, new(nameof(Width)));
+            PropertyChanged?.Invoke(this, new(nameof(Height)));
+        }
+
+        public void SetPreview(Bitmap? image)
+        {
+            Image = image;
+            PreviewStatus = image is null ? "Preview unavailable" : "";
+            PropertyChanged?.Invoke(this, new(nameof(Image)));
+            PropertyChanged?.Invoke(this, new(nameof(PreviewStatus)));
+        }
+    }
+
+    private sealed record Choice(Guid Id, string Name)
+    {
+        public override string ToString() => Name;
+    }
+
+    private readonly MainWindow main = null!;
+    private readonly SqliteCatalogue store = null!;
+    private readonly MapThumbnails thumbnails = null!;
+    private readonly bool contextual;
+    private readonly Guid? initialPerson;
+    private readonly Guid? initialEvent;
+    private readonly Guid? initialAlbum;
+    private CancellationTokenSource? request;
+    private CancellationTokenSource? previewRequest;
+    private PhotoQuery? last;
+    private SemanticQuery? similarity;
+    private Card[] visible = [];
+    private int detailIndex;
+    private string? visualText;
+    private bool disposed;
+
+    public PhotoGallery() => InitializeComponent();
+
+    public PhotoGallery(MainWindow main, SqliteCatalogue store, Guid? person = null, Guid? eventId = null, Guid? albumId = null) : this()
+    {
+        this.main = main;
+        this.store = store;
+        thumbnails = new(store);
+        contextual = person.HasValue || eventId.HasValue || albumId.HasValue;
+        if (contextual) Heading.Text = "Collection";
+        PageSize.ItemsSource = new[] { 30, 60, 100 };
+        PageSize.SelectedIndex = 0;
+        Availability.ItemsSource = new[] { "Any availability", "Available", "Missing", "Source unavailable", "Previous folder binding" };
+        Metadata.ItemsSource = new[] { "Any metadata status" }.Concat(Enum.GetNames<MetadataStatus>()).ToArray();
+        ReviewStatus.ItemsSource = new[] { "Any review status" }.Concat(Enum.GetNames<DescriptionReviewState>()).ToArray();
+        Availability.SelectedIndex = Metadata.SelectedIndex = ReviewStatus.SelectedIndex = 0;
+        Mode.SelectionChanged += (_, _) => UpdateMode();
+        SearchText.KeyDown += async (_, e) =>
+        {
+            if (e.Key != Key.Enter || !Search.IsEnabled) return;
+            e.Handled = true;
+            await LoadAsync();
+        };
+        Search.Click += async (_, _) => await LoadAsync();
+        Sort.SelectionChanged += async (_, _) =>
+        {
+            if (last is not null && similarity is null) await LoadAsync();
+        };
+        Configure.Click += async (_, _) => await new WorkspaceSettingsWindow(main.Model, true).ShowDialog(Owner);
+        AddFolder.Click += async (_, _) => await main.AddFolderAsync();
+        Filters.Click += async (_, _) =>
+        {
+            if (FilterPanel.IsVisible) CloseFilters();
+            else if (await RefreshOptionsAsync())
+            {
+                FilterPanel.IsVisible = true;
+                SourceChoice.Focus();
+            }
+        };
+        Apply.Click += async (_, _) => await LoadAsync();
+        Dismiss.Click += (_, _) => CloseFilters();
+        Reset.Click += async (_, _) => await ResetAsync();
+        Previous.Click += async (_, _) => await LoadAsync(-1);
+        Next.Click += async (_, _) => await LoadAsync(1);
+        Cancel.Click += (_, _) => request?.Cancel();
+        Smaller.Click += (_, _) => Zoom.Value -= Zoom.TickFrequency;
+        Larger.Click += (_, _) => Zoom.Value += Zoom.TickFrequency;
+        Zoom.ValueChanged += (_, _) => ResizeCards();
+        Cards.SizeChanged += (_, _) => ResizeCards();
+        Cards.SelectionChanged += (_, _) => UpdateSelection();
+        SelectAll.Click += (_, _) => Cards.SelectAll();
+        Cards.DoubleTapped += async (_, _) => await InspectAsync();
+        Cards.AddHandler(KeyDownEvent, InspectWithKeyboard, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        Inspect.Click += async (_, _) => await InspectAsync();
+        Back.Click += (_, _) => BackToGallery();
+        PriorPhoto.Click += async (_, _) => await ShowDetailAsync(detailIndex - 1);
+        NextPhoto.Click += async (_, _) => await ShowDetailAsync(detailIndex + 1);
+        Advanced.Click += async (_, _) => await ShowEvidenceAsync();
+        Identity.Click += async (_, _) => await OpenActionAsync(new NamedPeopleWindow(store, visible[detailIndex].Photo.Id));
+        Review.Click += async (_, _) => await ManageAsync();
+        Manage.Click += async (_, _) => await ManageAsync();
+        AddAlbum.Click += async (_, _) => await OpenActionAsync(new AlbumsWindow(store, Selection()));
+        AddEvent.Click += async (_, _) =>
+        {
+            var selection = Selection();
+            await OpenActionAsync(new EventsWindow(store, selection[0], selection));
+        };
+        UpdateMode();
+        UpdateSelection();
+        initialPerson = person;
+        initialEvent = eventId;
+        initialAlbum = albumId;
+    }
+
+    private Window Owner => (Window)TopLevel.GetTopLevel(this)!;
+
+    public async Task StartAsync()
+    {
+        if (await RefreshOptionsAsync()) await LoadAsync();
+        else if (!disposed)
+        {
+            EmptyTitle.Text = "Library unavailable";
+            EmptyMessage.Text = "Check your workspace and try again.";
+        }
+    }
+
+    private async Task<bool> RefreshOptionsAsync()
+    {
+        var selectedPeople = People.SelectedItems!.OfType<NamedPerson>().Select(p => p.Id).ToHashSet();
+        if (last is null && initialPerson is { } person) selectedPeople.Add(person);
+        var selectedEvent = SelectedId(EventChoice) ?? (last is null ? initialEvent : null);
+        var selectedAlbum = SelectedId(AlbumChoice) ?? (last is null ? initialAlbum : null);
+        try
+        {
+            var options = await Task.Run(() =>
+            {
+                var names = store.NamedPeople(archived: true).ToList();
+                foreach (var id in selectedPeople)
+                    if (names.All(p => p.Id != id) && store.NamedPersonById(id) is { } extra) names.Add(extra);
+                var events = store.ArchiveEvents().Where(e => e.Confirmed).ToList();
+                if (selectedEvent is { } key && events.All(e => e.Id != key) &&
+                    store.ArchiveEventById(key) is { Confirmed: true, Archived: false } extraEvent) events.Add(extraEvent);
+                return (Sources: store.Sources(), Names: names, Places: store.Places(), Events: events, Albums: store.Albums(archived: true));
+            });
+            if (disposed) return false;
+            SetChoices(SourceChoice, "All folders", options.Sources.Select(s => new Choice(s.Id,
+                s.Availability == SourceAvailability.Available ? s.Name : $"{s.Name} · unavailable")), SelectedId(SourceChoice));
+            SetChoices(PlaceChoice, "Any saved place", options.Places.Select(p => new Choice(p.Id, p.Name)), SelectedId(PlaceChoice));
+            SetChoices(EventChoice, "Any confirmed event", options.Events.Select(e => new Choice(e.Id, e.Name)), selectedEvent);
+            SetChoices(AlbumChoice, "Any album", options.Albums.Select(a => new Choice(a.Id, a.Name)), selectedAlbum);
+            People.ItemsSource = options.Names;
+            foreach (var name in options.Names.Where(p => selectedPeople.Contains(p.Id))) People.SelectedItems!.Add(name);
+            return true;
+        }
+        catch (Exception e) when (IsReadError(e))
+        {
+            Summary.Text = "Could not load filters. Check the workspace and try again.";
+            return false;
+        }
+    }
+
+    private static Guid? SelectedId(ComboBox box) => (box.SelectedItem as Choice)?.Id;
+
+    private static void SetChoices(ComboBox box, string label, IEnumerable<Choice> choices, Guid? selected)
+    {
+        var items = choices.ToList();
+        if (selected is { } id && items.All(c => c.Id != id)) items.Add(new(id, "Unavailable collection"));
+        box.ItemsSource = new object[] { label }.Concat(items).ToArray();
+        box.SelectedIndex = items.FindIndex(c => c.Id == selected) + 1;
+    }
+
+    private void UpdateMode()
+    {
+        var visual = Mode.SelectedIndex == 1;
+        VisualHint.IsVisible = visual;
+        Configure.IsVisible = main.Model.Semantic is null;
+        VisualExplanation.Text = Configure.IsVisible
+            ? "Visual search needs a local model. Configure it, reopen the workspace and process your photographs."
+            : "Describe what you see. Results rank processed photographs by visual similarity.";
+        SearchText.PlaceholderText = visual ? "Describe a scene or subject" : "Search names, filenames and descriptions";
+        Search.IsEnabled = !visual || !Configure.IsVisible;
+        Sort.IsEnabled = !visual;
+    }
+
+    private void CloseFilters()
+    {
+        FilterPanel.IsVisible = false;
+        Filters.Focus();
+    }
+
+    public async Task BrowseFolderAsync(Guid source)
+    {
+        if (await RefreshOptionsAsync())
+        {
+            ClearFilters();
+            SourceChoice.SelectedItem = SourceChoice.Items.OfType<Choice>().FirstOrDefault(c => c.Id == source);
+            if (SelectedId(SourceChoice) == source) await LoadAsync();
+        }
+    }
+
+    private void ClearFilters()
+    {
+        SearchText.Text = PathFilter.Text = Ocr.Text = Camera.Text = BoundsFilter.Text = "";
+        Mode.SelectedIndex = 0;
+        foreach (var choice in new[] { SourceChoice, Availability, Metadata, ReviewStatus, PlaceChoice, EventChoice, AlbumChoice })
+            choice.SelectedIndex = 0;
+        FromDate.SelectedDate = ThroughDate.SelectedDate = null;
+        People.SelectedItems!.Clear();
+        Duplicates.IsChecked = false;
+    }
+
+    private async Task ResetAsync()
+    {
+        ClearFilters();
+        await LoadAsync();
+    }
+
+    private PhotoQuery ReadQuery()
+    {
+        GeographicBox? box = null;
+        if (!string.IsNullOrWhiteSpace(BoundsFilter.Text))
+        {
+            var values = BoundsFilter.Text.Split(',').Select(v => double.Parse(v, CultureInfo.InvariantCulture)).ToArray();
+            if (values.Length != 4) throw new ArgumentException("Enter four coordinate bounds.");
+            box = new(values[0], values[1], values[2], values[3]);
+        }
+        return new(Mode.SelectedIndex == 0 ? SearchText.Text ?? "" : "", PathFilter.Text ?? "", Ocr.Text ?? "",
+            SelectedId(SourceChoice), FromDate.SelectedDate is { } f ? DateOnly.FromDateTime(f.Date) : null,
+            ThroughDate.SelectedDate is { } t ? DateOnly.FromDateTime(t.Date) : null, Camera.Text ?? "",
+            People.SelectedItems!.OfType<NamedPerson>().Select(p => p.Id).ToArray(), SelectedId(PlaceChoice),
+            SelectedId(EventChoice), box, Duplicates.IsChecked == true,
+            Availability.SelectedIndex > 0 ? (FileAvailability)(Availability.SelectedIndex - 1) : null,
+            Metadata.SelectedIndex > 0 ? (MetadataStatus)(Metadata.SelectedIndex - 1) : null,
+            (PhotoSort)Sort.SelectedIndex, Size: (int)PageSize.SelectedItem!,
+            Review: ReviewStatus.SelectedIndex > 0 ? (DescriptionReviewState)(ReviewStatus.SelectedIndex - 1) : null,
+            Album: SelectedId(AlbumChoice));
+    }
+
+    private string FilterLabels(PhotoQuery query, string? visual)
+    {
+        var labels = new List<string>();
+        if (visual is not null) labels.Add($"Visual meaning · {visual}");
+        if (!string.IsNullOrWhiteSpace(query.Text)) labels.Add($"Text · {query.Text}");
+        foreach (var box in new[] { SourceChoice, PlaceChoice, EventChoice, AlbumChoice, Availability, Metadata, ReviewStatus })
+            if (box.SelectedIndex > 0) labels.Add(box.SelectedItem!.ToString()!);
+        labels.AddRange(People.SelectedItems!.OfType<NamedPerson>().Select(p => p.Name));
+        if (query.From is { } from) labels.Add($"From {from:d MMM yyyy}");
+        if (query.Through is { } through) labels.Add($"Through {through:d MMM yyyy}");
+        if (query.ExactDuplicates) labels.Add("Exact duplicates");
+        if (query.Bounds is not null) labels.Add("GPS bounds");
+        foreach (var value in new[] { query.Path, query.Ocr, query.Camera })
+            if (!string.IsNullOrWhiteSpace(value)) labels.Add(value);
+        return string.Join("  ·  ", labels);
+    }
+
+    public async Task RefreshAsync()
+    {
+        if (last is null || disposed) return;
+        if (await RefreshOptionsAsync()) await LoadAsync(reload: true);
+    }
+
+    private async Task LoadAsync(int direction = 0, bool reload = false)
+    {
+        if (disposed) return;
+        var reuse = last is not null && (direction != 0 || reload);
+        PhotoQuery query;
+        try
+        {
+            query = reuse ? last! with { Offset = Math.Max(0, last!.Offset + direction * last.Size) } : ReadQuery();
+            if (query.From > query.Through) throw new ArgumentException();
+        }
+        catch (Exception e) when (e is ArgumentException or FormatException or OverflowException)
+        {
+            Summary.Text = "Check the dates and coordinate bounds, then try again.";
+            return;
+        }
+        var visual = reuse ? visualText : Mode.SelectedIndex == 1 ? SearchText.Text?.Trim() ?? "" : null;
+        if (visual is not null && (visual.Length == 0 || main.Model.Semantic is null))
+        {
+            Summary.Text = "Enter a description and check that a local model is available.";
+            return;
+        }
+        if (FilterPanel.IsVisible) CloseFilters();
+        var labels = reuse ? FilterSummary.Text : FilterLabels(query, visual);
+        HashSet<Guid> selected = reload ? Selection().Select(h => h.Id).ToHashSet() : [];
+        request?.Cancel();
+        request?.Dispose();
+        request = new();
+        var token = request.Token;
+        Previous.IsEnabled = Next.IsEnabled = false;
+        Cancel.IsVisible = true;
+        Summary.Text = "Searching your library…";
+        try
+        {
+            var semantic = reuse ? similarity : null;
+            if (semantic is null && visual is not null && main.Model.Semantic is { } provider)
+            {
+                var vector = await Task.Run(() => provider.TextAsync(visual, token), token);
+                semantic = new(provider.Space, vector);
+            }
+            var pageQuery = semantic is null ? query : query with { Size = Math.Min(query.Size, 100 - query.Offset) };
+            var page = await Task.Run(() => store.SearchPhotos(pageQuery, semantic, token), token);
+            token.ThrowIfCancellationRequested();
+            last = query;
+            similarity = semantic;
+            visualText = visual;
+            FilterSummary.Text = labels;
+            Active.IsVisible = !string.IsNullOrEmpty(labels);
+            Sort.IsEnabled = semantic is null && Mode.SelectedIndex == 0;
+            ClearCards();
+            visible = page.Items.Select(hit => new Card(hit, CardWidth())).ToArray();
+            Cards.ItemsSource = visible;
+            foreach (var card in visible.Where(c => selected.Contains(c.Photo.Id))) Cards.SelectedItems!.Add(card);
+            SelectAll.IsVisible = visible.Length > 0;
+            Previous.IsVisible = query.Offset > 0;
+            Next.IsVisible = page.More;
+            Empty.IsVisible = visible.Length == 0;
+            AddFolder.IsVisible = !contextual && !Active.IsVisible && SourceChoice.ItemCount == 1;
+            EmptyTitle.Text = AddFolder.IsVisible ? "Your photograph library" : Active.IsVisible ? "No matches" : "No photographs yet";
+            EmptyMessage.Text = AddFolder.IsVisible ? "Choose a folder to browse photographs in their original location."
+                : Active.IsVisible ? "Try different words or clear your filters."
+                : "Check Jobs for scan progress or choose a folder to process.";
+            var end = query.Offset + visible.Length;
+            var total = page.More && !Active.IsVisible && !contextual ? main.Model.Overview.Candidates : end;
+            var result = visible.Length == 0 ? "0 photographs"
+                : $"Showing {query.Offset + 1:N0}–{end:N0}" +
+                  (page.More && total <= end ? " photographs" : $" of {Math.Max(end, total):N0} photographs");
+            if (semantic is not null) result += " · Up to 100 closest matches";
+            var missing = visible.Count(c => c.Photo.Availability != FileAvailability.Present);
+            if (missing > 0) result += $" · {missing} unavailable";
+            Summary.Text = result;
+            var available = visible.Where(card => card.Photo.Availability == FileAvailability.Present).ToArray();
+            for (var i = 0; i < available.Length; i += 2)
+            {
+                token.ThrowIfCancellationRequested();
+                await Task.WhenAll(available.Skip(i).Take(2).Select(card => LoadThumbnailAsync(card, token)));
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception e) when (IsReadError(e) || e is ArgumentException or Microsoft.ML.OnnxRuntime.OnnxRuntimeException)
+        {
+            if (!token.IsCancellationRequested)
+            {
+                Summary.Text = "Search unavailable. Check your filters and local components and try again.";
+                if (last is null) EmptyTitle.Text = "Could not open your photographs";
+            }
+        }
+        finally
+        {
+            if (request?.Token == token && !disposed)
+            {
+                Cancel.IsVisible = false;
+                Previous.IsEnabled = Next.IsEnabled = true;
+                if (token.IsCancellationRequested)
+                {
+                    Summary.Text = "Search cancelled.";
+                    foreach (var card in visible.Where(c => c.Image is null && c.Photo.Availability == FileAvailability.Present))
+                        card.SetPreview(null);
+                }
+            }
+        }
+    }
+
+    private static bool IsReadError(Exception e) => e is IOException or UnauthorizedAccessException or InventoryPolicyException or SqliteException;
+
+    private async Task<Bitmap> DecodeAsync(PhotoHit photo, int edge, CancellationToken token)
+    {
+        var bytes = await thumbnails.Read(new(photo.Row, photo.Id, photo.SourceId, photo.Name, photo.Path, ""), token, edge);
+        token.ThrowIfCancellationRequested();
+        using var stream = new MemoryStream(bytes);
+        return new Bitmap(stream);
+    }
+
+    private async Task LoadThumbnailAsync(Card card, CancellationToken token)
+    {
+        try { card.SetPreview(await DecodeAsync(card.Photo, 360, token)); }
+        catch (Exception e) when (IsReadError(e))
+        {
+            if (!token.IsCancellationRequested) card.SetPreview(null);
+        }
+    }
+
+    private double CardWidth()
+    {
+        var available = Math.Max(120, Cards.Bounds.Width - 24);
+        var columns = Math.Max(1, (int)Math.Round(available / (Zoom.Value + 8)));
+        return Math.Min(Zoom.Maximum, Math.Floor(available / columns) - 8);
+    }
+
+    private void ResizeCards()
+    {
+        var width = CardWidth();
+        foreach (var card in visible) card.Resize(width);
+        Smaller.IsEnabled = Zoom.Value > Zoom.Minimum;
+        Larger.IsEnabled = Zoom.Value < Zoom.Maximum;
+    }
+
+    private PhotoHit[] Selection() => Cards.SelectedItems!.OfType<Card>().Select(c => c.Photo).ToArray();
+
+    private void UpdateSelection()
+    {
+        var count = Cards.SelectedItems!.Count;
+        SelectionCount.Text = count == 0 ? "" : $"{count} selected";
+        Inspect.IsVisible = count == 1;
+        Manage.IsVisible = AddAlbum.IsVisible = AddEvent.IsVisible = count > 0;
+    }
+
+    private async Task InspectAsync()
+    {
+        if (Cards.SelectedItem is Card card && Inspect.IsVisible) await ShowDetailAsync(Array.IndexOf(visible, card));
+    }
+
+    private async Task ManageAsync()
+    {
+        var selection = Selection();
+        if (selection.Length > 0) await OpenActionAsync(new ArchiveManagementWindow(store, selection[0], selection));
+    }
+
+    private async Task OpenActionAsync(Window window)
+    {
+        await window.ShowDialog(Owner);
+        if (disposed) return;
+        if (Detail.IsVisible) await ShowDetailAsync(detailIndex);
+        else await RefreshAsync();
+    }
+
+    private async Task ShowEvidenceAsync()
+    {
+        var hit = visible[detailIndex].Photo;
+        await OpenActionAsync(new MetadataInspector(new(hit.Id, hit.Name, hit.Path, hit.Source, "", "", "",
+            hit.Availability.ToString(), hit.Metadata, ""), store.ReadMetadata(hit.Id), store.ReadDescription(hit.Id),
+            store.ReadOcr(hit.Id), store.ReadGeography(hit.Id), catalogue: store));
+    }
+
+    private void ClearPreview()
+    {
+        previewRequest?.Cancel();
+        previewRequest?.Dispose();
+        previewRequest = null;
+        var image = Preview.Source as Bitmap;
+        Preview.Source = null;
+        image?.Dispose();
+    }
+
+    private void BackToGallery()
+    {
+        ClearPreview();
+        Detail.IsVisible = false;
+        Browse.IsVisible = true;
+        Cards.Focus();
+        if (Cards.SelectedItem is Card card) Cards.ScrollIntoView(card);
+    }
+
+    private void ClearCards()
+    {
+        if (Detail.IsVisible) BackToGallery();
+        Cards.ItemsSource = null;
+        foreach (var card in visible) card.Image?.Dispose();
+        visible = [];
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape && (Detail.IsVisible || FilterPanel.IsVisible))
+        {
+            e.Handled = true;
+            if (Detail.IsVisible) BackToGallery();
+            else CloseFilters();
+        }
+        base.OnKeyDown(e);
+    }
+
+    private async void InspectWithKeyboard(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || !Inspect.IsVisible) return;
+        e.Handled = true;
+        await InspectAsync();
+    }
+
+    public void Dispose()
+    {
+        disposed = true;
+        request?.Cancel();
+        request?.Dispose();
+        request = null;
+        ClearCards();
+        ClearPreview();
+        thumbnails.Clear();
+    }
+}

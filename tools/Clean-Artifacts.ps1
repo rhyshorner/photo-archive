@@ -2,6 +2,9 @@
 [CmdletBinding()]
 param(
     [switch]$Execute,
+    [switch]$DevelopmentBuilds,
+    [switch]$KeepDesktop,
+    [switch]$GalleryFixtures,
     [switch]$IncludeSyntheticFixtures,
     [ValidatePattern('^[a-f0-9]{32}$')][string]$AcceptanceRun,
     [string[]]$WorkspacePath = @(),
@@ -13,6 +16,13 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..')).TrimEnd('\')
 $artifacts = Join-Path $root '.artifacts'
+if ($KeepDesktop -and !$DevelopmentBuilds) { throw '-KeepDesktop requires -DevelopmentBuilds.' }
+if ($GalleryFixtures -and (!$AcceptanceRun -or !$IncludeSyntheticFixtures)) {
+    throw 'Gallery cleanup requires a specific acceptance run and -IncludeSyntheticFixtures.'
+}
+if ($DevelopmentBuilds -and ($AcceptanceRun -or $IncludeSyntheticFixtures)) {
+    throw 'Select a single cleanup scope.'
+}
 function Within([string]$parent, [string]$child) {
     return $child.Equals($parent, [StringComparison]::OrdinalIgnoreCase) -or
         $child.StartsWith($parent.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)
@@ -33,6 +43,20 @@ using System;
 using System.IO;
 using System.Collections.Generic;
 public static class PhotoArchiveCleanupTree {
+    public static long Footprint(string root) {
+        long bytes = 0;
+        var pending = new Stack<DirectoryInfo>();
+        pending.Push(new DirectoryInfo(@"\\?\" + root));
+        while (pending.Count > 0) {
+            foreach (var entry in pending.Pop().EnumerateFileSystemInfos()) {
+                if ((entry.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+                var child = entry as DirectoryInfo;
+                if (child != null) pending.Push(child);
+                else bytes += ((FileInfo)entry).Length;
+            }
+        }
+        return bytes;
+    }
     public static List<FileInfo> Files(string root) {
         var result = new List<FileInfo>();
         var pending = new Stack<DirectoryInfo>();
@@ -54,8 +78,19 @@ public static class PhotoArchiveCleanupTree {
 }
 '@
 }
-if ($Execute -and (Get-Process -Name PhotoArchive.Desktop,dotnet,testhost,MSBuild -ErrorAction SilentlyContinue)) {
-    throw 'Close PhotoArchive and stop builds/tests before cleanup. Ollama may remain running.'
+function Measure-Repository {
+    $bytes = [PhotoArchiveCleanupTree]::Footprint($root)
+    if ($bytes -gt 15GB) { Write-Warning 'Repository exceeds the 15 GiB persistent limit.' }
+    elseif ($bytes -ge 14GB) { Write-Warning 'Repository at or above 14 GiB. Prefer below 13 GiB.' }
+    return $bytes
+}
+$before = Measure-Repository
+if ($Execute) {
+    foreach ($process in Get-Process -Name PhotoArchive.Desktop,dotnet,testhost,MSBuild -ErrorAction SilentlyContinue) {
+        if (($DevelopmentBuilds -or $GalleryFixtures) -and $process.Name -eq 'PhotoArchive.Desktop' -and $process.Path -and
+            ((Within (Join-Path $artifacts 'irc2') $process.Path) -or (Within (Join-Path $artifacts 'irc3') $process.Path))) { continue }
+        throw 'Close PhotoArchive and stop builds/tests before cleanup. Ollama may remain running.'
+    }
 }
 $protected = New-Object 'System.Collections.Generic.List[string]'
 function Protect([string]$path) {
@@ -88,7 +123,7 @@ $workspaces = @($WorkspacePath)
 if ($env:LOCALAPPDATA) {
     $default = Join-Path $env:LOCALAPPDATA 'PhotoArchive'
     Protect $default
-    if (!$AcceptanceRun) { $workspaces += $default }
+    if (!$AcceptanceRun -and !$DevelopmentBuilds) { $workspaces += $default }
 }
 foreach ($workspace in $workspaces) {
     Protect $workspace
@@ -121,8 +156,26 @@ function Candidate([string]$relative, [string]$kind) {
     if (-not (Within $root $path) -or $path -eq $root -or $path -eq $artifacts) { throw 'Unsafe cleanup root.' }
     if (Test-Path -LiteralPath $path) { $candidates.Add([pscustomobject]@{Path=$path;Kind=$kind}) }
 }
-if ($AcceptanceRun) {
+if ($DevelopmentBuilds) {
+    foreach ($parent in @('src','tests','tools')) {
+        if ($KeepDesktop -and $parent -eq 'src') { continue }
+        foreach ($project in Get-ChildItem -LiteralPath (Join-Path $root $parent) -Directory) {
+            if (Test-Path -LiteralPath (Join-Path $project.FullName "$($project.Name).csproj")) {
+                Candidate "$parent/$($project.Name)/bin/Release" 'Build'
+            }
+        }
+    }
+} elseif ($AcceptanceRun) {
     # An isolated run never selects other builds, releases, fixtures or evidence.
+    if ($GalleryFixtures) {
+        foreach ($name in @('gallery','diagnostics','empty')) {
+            $fixture = ".artifacts/rc3-acceptance/$AcceptanceRun/$name"
+            Assert-PlainPath (Join-Path $root $fixture)
+            if (Test-Path -LiteralPath (Join-Path $root "$fixture/.cleanup-disposable") -PathType Leaf) {
+                Candidate $fixture 'Gallery'
+            }
+        }
+    }
     $scratch = ".artifacts/rc3-acceptance/$AcceptanceRun/scratch"
     Assert-PlainPath (Join-Path $root $scratch)
     if (Test-Path -LiteralPath (Join-Path $root "$scratch/.cleanup-disposable") -PathType Leaf) {
@@ -228,9 +281,31 @@ foreach ($candidate in $candidates) {
         # Never infer that a workspace or recovery environment is disposable from its age.
         $unsafe = $false
         $size = [long]0
+        $gallery = $candidate.Kind -eq 'Gallery'
+        $baseline = $null
+        if ($gallery -and (Split-Path $path -Leaf) -ne 'empty') {
+            $baselinePath = Join-Path $path 'baseline.json'
+            if (!(Test-Path -LiteralPath $baselinePath -PathType Leaf)) { throw 'Missing gallery baseline.' }
+            $baseline = Get-Content -LiteralPath $baselinePath -Raw | ConvertFrom-Json
+        }
         foreach ($file in $files) {
             $size += $file.Length
             $local = $file.FullName.Substring($path.Length)
+            if ($gallery) {
+                if ($local -match '^\\(archive|rendering)\\[^\\]+\.(jpg|png)$') {
+                    $entry = $baseline.PSObject.Properties[$file.Name]
+                    if (!$entry -or (Get-FileHash -LiteralPath $file.FullName).Hash -ne $entry.Value) { $unsafe = $true }
+                } elseif ($local -eq '\catalogue\workspace-settings.json') {
+                    $settings = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json
+                    $exif = Join-Path $artifacts 'exiftool\exiftool-13.66_64\exiftool.exe'
+                    if ($settings.DefaultBackup -or @($settings.Components.PSObject.Properties | Where-Object {
+                        $_.Value -and ($_.Name -ne 'PHOTOARCHIVE_EXIFTOOL' -or $_.Value -ne $exif)
+                    }).Count) { $unsafe = $true }
+                } elseif ($local -notmatch '^\\(\.cleanup-disposable|baseline\.json|catalogue\\catalogue\.sqlite|catalogue\.sqlite)$') {
+                    $unsafe = $true
+                }
+                continue
+            }
             if ($AcceptanceRun -and $local -notmatch '^\\(\.cleanup-disposable|catalogue\.sqlite|operations\.jsonl)$') { $unsafe = $true }
             if ($file.Name -eq 'workspace-settings.json' -or $local -match '(?i)[\\/][^\\/]*(backup|recovery|journal)[^\\/]*([\\/]|$)') { $unsafe = $true }
             if ($candidate.Kind -ne 'Synthetic' -and ($file.Name -match '(?i)\.(sqlite|db)(-wal|-shm|-journal)?$|\.(onnx|gguf|safetensors|traineddata|jpe?g|png|tiff?|webp|dng|xmp)$')) { $unsafe = $true }
@@ -239,7 +314,7 @@ foreach ($candidate in $candidates) {
         $eligible += $size
         if (-not $Execute) { Write-Output ("WOULD REMOVE {0:N3} GiB: {1}" -f ($size / 1GB),$relative); continue }
         # Keep compact reports and release/licence identities before removing their historical payload.
-        if ($candidate.Kind -in @('Package','Synthetic')) {
+        if ($candidate.Kind -in @('Package','Synthetic','Gallery')) {
             New-Item -ItemType Directory -Path $evidenceRoot -Force | Out-Null
             $archiveNumber++
             $evidenceFile = Join-Path $evidenceRoot ("{0:D5}.zip" -f $archiveNumber)
@@ -282,4 +357,5 @@ foreach ($candidate in $candidates) {
         throw "Cleanup stopped at $relative. $($_.Exception.Message)"
     }
 }
-[pscustomobject]@{Execute=[bool]$Execute;EligibleBytes=$eligible;RemovedBytes=$removed;RemovedDirectories=$removedCount;Evidence=if($Execute){$evidenceRoot}else{$null}}
+$after = if ($Execute) { Measure-Repository } else { $before }
+[pscustomobject]@{Execute=[bool]$Execute;BeforeBytes=$before;AfterBytes=$after;EligibleBytes=$eligible;RemovedBytes=$removed;RemovedDirectories=$removedCount;Evidence=if($Execute){$evidenceRoot}else{$null}}

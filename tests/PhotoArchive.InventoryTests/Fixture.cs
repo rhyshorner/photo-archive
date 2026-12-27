@@ -15,7 +15,7 @@ internal sealed class Fixture : IDisposable
     public Fixture(bool preserve = false, Guid? acceptanceRun = null, string scenario = "fixture")
     {
         this.preserve = preserve;
-        if (scenario is not ("fixture" or "diagnostics" or "recovery" or "feedback"))
+        if (scenario is not ("fixture" or "diagnostics" or "recovery" or "feedback" or "gallery"))
             throw new ArgumentException("Unknown fixture type.", nameof(scenario));
         Base = acceptanceRun is { } run
             ? Path.Combine(Path.GetDirectoryName(FixtureRoot)!, "rc3-acceptance", run.ToString("N"), scenario)

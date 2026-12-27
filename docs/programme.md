@@ -1,5 +1,18 @@
 # PhotoArchive programme checkpoint
 
+## Consumer experience programme — 28 December 2026
+
+Phase 13A starts from the RC3 verification checkpoint `907e12b`. The desktop opens to a paged photograph gallery with a persistent sidebar, adjustable thumbnails, text and visual search, collection filters and an in-window inspector. A new workspace offers **Add photographs**. The gallery uses existing local search, preview and review services. The same controls serve contextual collections. Specialist workflows retain their existing approval and recovery steps.
+
+The [owner observations](user-guide/usability-observations.md) inform the following stages. Approval covers 13A. Later stages await the owner’s direction.
+
+- **13A — Application shell and photograph gallery.** Consolidate settings access, show missing dates explicitly and preserve selections when returning from detail.
+- **13B — Guided onboarding and components.** Address installation assistance, first use, local discovery, offline setup, hardware recommendations and the distinction between configured, active and processed.
+- **13C — People, places, events and albums.** Improve collection browsing, identity feedback and place terminology. Revisit the historical named-people error and location gaps.
+- **13D — Review, publication and organisation.** Improve selection feedback, action visibility and recovery navigation while retaining explicit approvals.
+- **13E — Processing experience.** Simplify presets, progress, completion summaries and actionable warnings.
+- **13F — Accessibility, consistency and qualification.** Check keyboard use, scaling, themes and integrated help. Run the full RC3 regression programme and qualify a new installed candidate.
+
 ## Engineering RC 3 functional correction — 27 December 2026
 
 The private Windows x64 candidate was built from clean commit `510de808aae9112f1cffbfb3d548aada8c65ad7b`. Package `.artifacts/release/PhotoArchive-win-x64-engineering-rc-3` and installation `.artifacts/irc3/PhotoArchive-engineering-rc-3` passed staged installation and independent VerifyOnly. The 171 files total 214,668,353 bytes. Manifest SHA256 is `A52C7417B36D3644A68A661BB4BD28B0CBB2DCC4B9209F0BD4D24AC6705D2E5A`. RC2 remains the rollback installation.

@@ -1,0 +1,181 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="using:PhotoArchive.Desktop"
+             x:Class="PhotoArchive.Desktop.PhotoGallery"
+             x:CompileBindings="False" Background="{DynamicResource LibraryBackground}">
+  <UserControl.Styles>
+    <Style Selector="ListBoxItem">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Margin" Value="0,0,8,8" />
+      <Setter Property="CornerRadius" Value="6" />
+    </Style>
+    <Style Selector="ListBoxItem:selected Border.tile">
+      <Setter Property="BorderBrush" Value="{DynamicResource LibraryAccent}" />
+      <Setter Property="Background" Value="{DynamicResource LibrarySelected}" />
+    </Style>
+    <Style Selector="ListBoxItem:pointerover Border.tile">
+      <Setter Property="Background" Value="{DynamicResource LibraryLine}" />
+    </Style>
+    <Style Selector="TextBlock.detail">
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+  </UserControl.Styles>
+  <Grid>
+    <Grid x:Name="Browse" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="12">
+      <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+        <TextBox x:Name="SearchText" PlaceholderText="Search names, filenames and descriptions"
+                 AutomationProperties.Name="Search photographs" MaxLength="512" />
+        <ComboBox x:Name="Mode" Grid.Column="1" SelectedIndex="0" AutomationProperties.Name="Search mode">
+          <ComboBoxItem>Text</ComboBoxItem>
+          <ComboBoxItem>Visual meaning</ComboBoxItem>
+        </ComboBox>
+        <Button Grid.Column="2" x:Name="Search" Content="Search photos" Classes="accent" />
+      </Grid>
+      <StackPanel Grid.Row="1" Spacing="6">
+        <StackPanel x:Name="VisualHint" IsVisible="False" Spacing="4">
+          <TextBlock x:Name="VisualExplanation" Classes="muted" TextWrapping="Wrap" />
+          <Button x:Name="Configure" Content="Configure components" />
+        </StackPanel>
+        <DockPanel>
+          <WrapPanel DockPanel.Dock="Right" ItemSpacing="8" LineSpacing="6" HorizontalAlignment="Right">
+            <Button x:Name="Filters" Content="Filters" />
+            <ComboBox x:Name="Sort" SelectedIndex="2" VerticalAlignment="Center" AutomationProperties.Name="Sort photographs">
+              <ComboBoxItem>Catalogue order</ComboBoxItem>
+              <ComboBoxItem>Filename</ComboBoxItem>
+              <ComboBoxItem>Newest first</ComboBoxItem>
+            </ComboBox>
+            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <Button x:Name="Smaller" Content="−" AutomationProperties.Name="Smaller thumbnails" />
+              <Slider x:Name="Zoom" Minimum="120" Maximum="360" Value="210" TickFrequency="30"
+                      IsSnapToTickEnabled="True" Width="90" AutomationProperties.Name="Thumbnail size" />
+              <Button x:Name="Larger" Content="+" AutomationProperties.Name="Larger thumbnails" />
+            </StackPanel>
+          </WrapPanel>
+          <TextBlock x:Name="Heading" Text="All photographs" Classes="section" VerticalAlignment="Center" TextWrapping="Wrap" />
+        </DockPanel>
+        <DockPanel x:Name="Active" IsVisible="False">
+          <Button DockPanel.Dock="Right" x:Name="Reset" Content="Clear filters" />
+          <TextBlock x:Name="FilterSummary" TextWrapping="Wrap" VerticalAlignment="Center" MaxLines="2"
+                     TextTrimming="CharacterEllipsis" Foreground="{DynamicResource LibraryAccent}" />
+        </DockPanel>
+      </StackPanel>
+      <Grid Grid.Row="2">
+        <ListBox x:Name="Cards" SelectionMode="Multiple" Background="Transparent" BorderThickness="0"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Photograph gallery">
+          <ListBox.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ListBox.ItemsPanel>
+          <ListBox.ItemTemplate>
+            <DataTemplate>
+              <Border Classes="tile" Width="{Binding Width}" Padding="4" CornerRadius="6"
+                      BorderThickness="2" BorderBrush="Transparent" ToolTip.Tip="{Binding Tooltip}">
+                <StackPanel Spacing="4">
+                  <Border Background="{DynamicResource LibrarySurface}" CornerRadius="4" ClipToBounds="True">
+                    <Grid Height="{Binding Height}">
+                      <Image Source="{Binding Image}" Stretch="Uniform" AutomationProperties.Name="{Binding PreviewName}" />
+                      <TextBlock Text="{Binding PreviewStatus}" TextWrapping="Wrap" TextAlignment="Center"
+                                 HorizontalAlignment="Center" VerticalAlignment="Center" Classes="muted" />
+                    </Grid>
+                  </Border>
+                  <TextBlock Text="{Binding Caption}" TextTrimming="CharacterEllipsis" Classes="muted" Margin="3,0" />
+                </StackPanel>
+              </Border>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+        <StackPanel x:Name="Empty" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12" MaxWidth="400">
+          <TextBlock x:Name="EmptyTitle" Classes="section" Text="Opening your library…" TextAlignment="Center" TextWrapping="Wrap" />
+          <TextBlock x:Name="EmptyMessage" Classes="muted" TextAlignment="Center" TextWrapping="Wrap" />
+          <Button x:Name="AddFolder" Content="Add photographs" Classes="accent" HorizontalAlignment="Center" IsVisible="False" />
+        </StackPanel>
+        <Border x:Name="FilterPanel" IsVisible="False" HorizontalAlignment="Right" Width="340" Padding="14"
+                Background="{DynamicResource LibrarySurface}" BorderBrush="{DynamicResource LibraryLine}" BorderThickness="1">
+          <DockPanel>
+            <WrapPanel DockPanel.Dock="Bottom" ItemSpacing="8" Margin="0,10,0,0">
+              <Button x:Name="Apply" Content="Apply filters" Classes="accent" />
+              <Button x:Name="Dismiss" Content="Close filters" />
+            </WrapPanel>
+            <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+              <StackPanel Spacing="8" Margin="0,0,8,0">
+                <TextBlock Text="Filters" Classes="section" />
+                <ComboBox x:Name="SourceChoice" HorizontalAlignment="Stretch" AutomationProperties.Name="Source" />
+                <TextBox x:Name="PathFilter" PlaceholderText="Folder or filename contains" AutomationProperties.Name="Folder or filename" />
+                <TextBlock Text="Capture date" FontWeight="SemiBold" />
+                <TextBlock Text="From" Classes="muted" />
+                <DatePicker x:Name="FromDate" AutomationProperties.Name="Capture date from" />
+                <TextBlock Text="Through" Classes="muted" />
+                <DatePicker x:Name="ThroughDate" AutomationProperties.Name="Capture date through" />
+                <TextBlock Text="Confirmed people" FontWeight="SemiBold" />
+                <ListBox x:Name="People" SelectionMode="Multiple" Height="90" AutomationProperties.Name="Confirmed people">
+                  <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Name}" /></DataTemplate></ListBox.ItemTemplate>
+                </ListBox>
+                <ComboBox x:Name="PlaceChoice" HorizontalAlignment="Stretch" AutomationProperties.Name="Saved place" />
+                <ComboBox x:Name="EventChoice" HorizontalAlignment="Stretch" AutomationProperties.Name="Confirmed event" />
+                <ComboBox x:Name="AlbumChoice" HorizontalAlignment="Stretch" AutomationProperties.Name="Album" />
+                <Expander Header="More filters" HorizontalAlignment="Stretch">
+                  <StackPanel Spacing="8">
+                    <TextBox x:Name="Ocr" PlaceholderText="Recognised text phrase" AutomationProperties.Name="Recognised text phrase" />
+                    <TextBox x:Name="Camera" PlaceholderText="Camera" AutomationProperties.Name="Camera" />
+                    <TextBox x:Name="BoundsFilter" PlaceholderText="GPS bounds (south, west, north, east)" AutomationProperties.Name="GPS bounds" />
+                    <ComboBox x:Name="Availability" AutomationProperties.Name="File availability" />
+                    <ComboBox x:Name="Metadata" AutomationProperties.Name="Metadata status" />
+                    <ComboBox x:Name="ReviewStatus" AutomationProperties.Name="Review status" />
+                    <CheckBox x:Name="Duplicates" Content="Exact duplicate photographs" />
+                    <TextBlock Text="Photographs per page" />
+                    <ComboBox x:Name="PageSize" AutomationProperties.Name="Photographs per page" />
+                  </StackPanel>
+                </Expander>
+              </StackPanel>
+            </ScrollViewer>
+          </DockPanel>
+        </Border>
+      </Grid>
+      <DockPanel Grid.Row="3">
+        <WrapPanel DockPanel.Dock="Right" ItemSpacing="8" LineSpacing="6" HorizontalAlignment="Right">
+          <Button x:Name="Previous" Content="Previous page" IsVisible="False" />
+          <Button x:Name="Next" Content="Next page" IsVisible="False" />
+          <Button x:Name="Cancel" Content="Cancel search" IsVisible="False" />
+          <Button x:Name="SelectAll" Content="Select displayed photos" IsVisible="False" />
+          <TextBlock x:Name="SelectionCount" VerticalAlignment="Center" Classes="muted" />
+          <Button x:Name="Inspect" Content="Inspect photograph" IsVisible="False" Classes="accent" />
+          <Button x:Name="Manage" Content="Review / publish / organise" IsVisible="False" />
+          <Button x:Name="AddAlbum" Content="Add to album" IsVisible="False" />
+          <Button x:Name="AddEvent" Content="Add to event" AutomationProperties.Name="Add selected photos to event" IsVisible="False" />
+        </WrapPanel>
+        <TextBlock x:Name="Summary" Classes="muted" TextWrapping="Wrap" VerticalAlignment="Center" />
+      </DockPanel>
+    </Grid>
+    <Grid x:Name="Detail" IsVisible="False" RowDefinitions="Auto,*" RowSpacing="12">
+      <WrapPanel ItemSpacing="8" LineSpacing="6">
+        <Button x:Name="Back" Content="Back to gallery" />
+        <Button x:Name="PriorPhoto" Content="Previous photograph" />
+        <Button x:Name="NextPhoto" Content="Next photograph" />
+        <Button x:Name="Review" Content="Review / publish / organise" Classes="accent" />
+        <Button x:Name="Identity" Content="Review people" />
+      </WrapPanel>
+      <Grid Grid.Row="1" ColumnDefinitions="*,310" ColumnSpacing="16">
+        <Border Background="{DynamicResource LibrarySurface}" CornerRadius="6">
+          <Grid>
+            <Image x:Name="Preview" Stretch="Uniform" AutomationProperties.Name="Selected photograph preview" />
+            <TextBlock x:Name="PreviewMessage" Classes="muted" TextWrapping="Wrap" HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Grid>
+        </Border>
+        <ScrollViewer Grid.Column="1" x:Name="DetailsScroll" HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Spacing="10" Margin="0,0,8,0">
+            <TextBlock x:Name="FileName" Classes="section detail" />
+            <TextBlock x:Name="Information" Classes="detail" />
+            <TextBlock x:Name="Warnings" Classes="detail" Foreground="{DynamicResource LibraryAccent}" />
+            <Separator />
+            <TextBlock Text="Private review" FontWeight="SemiBold" />
+            <TextBlock x:Name="Reviewed" Classes="detail" />
+            <TextBlock x:Name="Associations" Classes="detail" />
+            <Expander Header="Advanced details" HorizontalAlignment="Stretch">
+              <StackPanel Spacing="8">
+                <TextBlock x:Name="Evidence" Classes="detail muted" />
+                <Button x:Name="Advanced" Content="Metadata and processing evidence" />
+              </StackPanel>
+            </Expander>
+          </StackPanel>
+        </ScrollViewer>
+      </Grid>
+    </Grid>
+  </Grid>
+</UserControl>

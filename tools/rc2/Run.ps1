@@ -124,7 +124,8 @@ try {
             Out-File -FilePath (Join-Path $evidence 'cleanup.txt')
     }
     $after = Measure-Repository
-    if ($after - $before -gt 1GB) { Write-Warning 'Repository growth exceeded the 1 GiB acceptance budget. Review retained evidence.' }
+    if ($after -gt 15GB) { Write-Warning 'Repository exceeds the 15 GiB persistent limit.' }
+    elseif ($after -ge 14GB) { Write-Warning 'Repository at or above 14 GiB. Prefer below 13 GiB.' }
     [pscustomobject]@{Before=$before;After=$after;Delta=$after-$before} | ConvertTo-Json |
         Set-Content -Encoding UTF8 (Join-Path $evidence 'footprint.json')
     Write-Output $evidence

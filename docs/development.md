@@ -19,7 +19,21 @@ For a constrained development environment, set the dotnet CLI home, NuGet caches
 
 ## Artifact retention and cleanup
 
-Automated RC3 runs use `.artifacts/rc3-acceptance/<run-id>` and the installed RC3 payload. Preserve the RC2 baseline separately. Keep the compact matrix, TRX results, manifest, hashes, screenshots and required transaction evidence. Measure logical bytes before and after with a list-only traversal that excludes junctions. Target at most 1 GiB of additional persistent acceptance artifacts. Reuse the local cache and components. Generate only small fixtures unless a specific scale test requires more.
+The entire repository, including Git and ignored files, has a persistent limit of **15 GiB**. Warn at **14 GiB** and aim for **below 13 GiB** where practical. Measure logical bytes before and after development, excluding reparse points. Temporary build growth is permitted. Return below the limit before completing work or report the protected dependency that prevents compliance. Reuse local packages, models, runtimes and build outputs. Keep the current and previous qualified releases and required rollback packages. Use a development build for individual UX stages.
+
+Automated RC3 runs use `.artifacts/rc3-acceptance/<run-id>` and the installed RC3 payload. Preserve the RC2 baseline separately. Keep the compact matrix, TRX results, manifest, hashes, screenshots and required transaction evidence. Generate only small fixtures unless a specific scale test requires more.
+
+Use `tools/Clean-Artifacts.ps1 -DevelopmentBuilds` to measure the footprint and preview project Release binaries. Add `-KeepDesktop` to retain the runnable desktop and remove test and tool binaries. This scope excludes settings, installed releases and acceptance folders. It permits an installed RC2 or RC3 desktop to remain open. Close development builds and tests before executing the reviewed cleanup.
+
+For Phase 13A, build the Release desktop and inventory tests with the locked local packages. Set `PHOTOARCHIVE_RC3_RUN` to a fresh GUID in N format and `PHOTOARCHIVE_EXIFTOOL` to the approved local executable. Place a synthetic 1448 × 1086 PNG sheet of four columns and three rows in the new run as `synthetic-sheet.png`. Run the two fixture tests and then the Windows desktop checks from the repository root.
+
+```powershell
+$run = $env:PHOTOARCHIVE_RC3_RUN
+dotnet test tests/PhotoArchive.InventoryTests -c Release --no-build --filter 'FullyQualifiedName~Prepare_diagnostic_desktop_fixture|FullyQualifiedName~Prepare_gallery_fixture' --results-directory ".artifacts/rc3-acceptance/$run" --logger 'trx;LogFileName=setup.trx'
+tools/rc2/Gallery.ps1 -Run $run
+```
+
+Use the development executable with an explicit synthetic `--workspace` for manual checks. The gallery harness needs an interactive Windows session and the existing local visual model. Following successful verification, check source hashes and review the generated `gallery`, `diagnostics` and `empty` folders for dependencies and unfinished work. Mark only disposable fixture directories. Preview `tools/Clean-Artifacts.ps1 -AcceptanceRun $run -IncludeSyntheticFixtures -GalleryFixtures` before adding `-Execute`. The scope retains screenshots and archives the hash baselines.
 
 The 27 December RC3 checkpoint grew from 12.73 to approximately 14.09 GiB. The desktop build retained approximately 969 MiB including native dependencies. The verified package and installation each use about 205 MiB. Acceptance evidence and small synthetic workspaces use about 12 MiB. The scoped dry run found no eligible scratch. An existing desktop process and build servers prevented general cleanup, so the build outputs remain pending safe maintenance. No extra publish tree was created. The harness footprint covers its own run, while `phase-footprint.json` records the full correction phase.
 

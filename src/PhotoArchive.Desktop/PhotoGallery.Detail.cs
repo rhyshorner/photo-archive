@@ -1,0 +1,130 @@
+using System.Globalization;
+using PhotoArchive.Application.Discovery;
+using PhotoArchive.Application.Inventory;
+using PhotoArchive.Application.Metadata;
+
+namespace PhotoArchive.Desktop;
+
+internal sealed partial class PhotoGallery
+{
+    private static string AvailabilityLabel(FileAvailability value) => value switch
+    {
+        FileAvailability.Missing => "File missing",
+        FileAvailability.PreviousBinding => "Previous folder binding",
+        FileAvailability.SourceUnavailable => "Folder unavailable",
+        _ => "Available"
+    };
+
+    private static string DateLabel(string? value)
+    {
+        if (value is null) return "Date unknown";
+        if (value.Length >= 10 && DateOnly.TryParseExact(value[..10], "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                DateTimeStyles.None, out var date)) return date.ToString("d MMM yyyy");
+        if (value.Length == 7 && DateOnly.TryParseExact(value + "-01", "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                DateTimeStyles.None, out var month)) return month.ToString("MMMM yyyy");
+        return value.Length == 4 ? value : "Date unknown";
+    }
+
+    private async Task ShowDetailAsync(int index)
+    {
+        if (index < 0 || index >= visible.Length) return;
+        ClearPreview();
+        previewRequest = new();
+        var token = previewRequest.Token;
+        detailIndex = index;
+        var card = visible[index];
+        var hit = card.Photo;
+        Cards.SelectedItem = card;
+        Browse.IsVisible = false;
+        Detail.IsVisible = true;
+        Back.Focus();
+        PriorPhoto.IsEnabled = index > 0;
+        NextPhoto.IsEnabled = index + 1 < visible.Length;
+        DetailsScroll.Offset = default;
+        FileName.Text = hit.Name;
+        Information.Text = DateLabel(hit.CaptureDate);
+        Warnings.Text = hit.Availability == FileAvailability.Present ? "" : AvailabilityLabel(hit.Availability);
+        Reviewed.Text = "Loading details…";
+        Associations.Text = "";
+        Evidence.Text = $"{hit.Source}\n{hit.Path}\n{ProcessingFeedback.MetadataInformation(hit.Metadata)}";
+        PreviewMessage.Text = hit.Availability == FileAvailability.Present ? "Loading preview…" : Warnings.Text;
+        await Task.WhenAll(ReadDetailsAsync(hit, token), ShowPreviewAsync(hit, token));
+    }
+
+    private async Task ShowPreviewAsync(PhotoHit hit, CancellationToken token)
+    {
+        if (hit.Availability != FileAvailability.Present) return;
+        try
+        {
+            Preview.Source = await DecodeAsync(hit, 1024, token);
+            PreviewMessage.Text = "";
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception e) when (IsReadError(e))
+        {
+            if (!token.IsCancellationRequested) PreviewMessage.Text = "Preview unavailable. Saved details are still available.";
+        }
+    }
+
+    private async Task ReadDetailsAsync(PhotoHit hit, CancellationToken token)
+    {
+        try
+        {
+            var details = await Task.Run(() =>
+            {
+                var metadata = store.ReadMetadata(hit.Id);
+                var review = store.ReadReviewedDescription(hit.Id);
+                var people = store.ConfirmedPeople(hit.Id).Select(p => p.Name).ToArray();
+                var events = store.ConfirmedEventNames(hit.Id);
+                var collections = store.PhotoCollections(hit.Id);
+                return (metadata, review, people, events, collections);
+            }, token);
+            token.ThrowIfCancellationRequested();
+            var record = details.metadata;
+            if (record?.Revision != hit.Revision || hit.Metadata is not (MetadataStatus.Complete or MetadataStatus.Partial))
+                record = null;
+            var projection = record?.Projection;
+            var dimensions = projection?.Width is int width && projection.Height is int height
+                ? $"{width:N0} × {height:N0} pixels" : "Dimensions unknown";
+            var date = DateLabel(hit.CaptureDate);
+            if (record?.Conflicts.Contains("date/capture") == true) date += " · Capture details differ";
+            else if (hit.CaptureDate is { Length: > 10 } && record?.Assertions.Any(a => a.Field == "date" &&
+                a.Qualifier == "capture" && a.Value.TryGetProperty("offset", out var offset) &&
+                offset.ValueKind == System.Text.Json.JsonValueKind.Null) == true) date += " · Time zone unknown";
+            Information.Text = Lines(date, $"{projection?.Format ?? Path.GetExtension(hit.Name).TrimStart('.').ToUpperInvariant()} · {dimensions}",
+                projection?.Camera, Exposure(record));
+            if (record?.Conflicts.Count > 0)
+                Warnings.Text = Lines(Warnings.Text, "Conflicting metadata. Open advanced details to compare the observations.");
+            if (hit.Metadata is MetadataStatus.Failed or MetadataStatus.Stale)
+                Warnings.Text = Lines(Warnings.Text, ProcessingFeedback.MetadataInformation(hit.Metadata));
+            var review = details.review;
+            Reviewed.Text = review is null ? "No review yet" : review.Rejected ? "Review rejected"
+                : review.Revision != hit.Revision || hit.Availability == FileAvailability.PreviousBinding ? "Historical review"
+                : Lines(review.Title, review.Description, string.Join(", ", review.Keywords));
+            if (Reviewed.Text.Length == 0) Reviewed.Text = "No reviewed description";
+            Associations.Text = Lines(Names("People", details.people), Names("Places", details.collections.Places),
+                Names("Events", details.events), Names("Albums", details.collections.Albums));
+            if (review is not null) Evidence.Text += $"\nReview · {review.Provenance}";
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception e) when (IsReadError(e))
+        {
+            if (!token.IsCancellationRequested) Reviewed.Text = "Details unavailable. Try again.";
+        }
+    }
+
+    private static string Lines(params string?[] values) => string.Join("\n", values.Where(v => !string.IsNullOrWhiteSpace(v)));
+    private static string? Names(string label, IReadOnlyList<string> names) =>
+        names.Count == 0 ? null : $"{label} · {string.Join(", ", names)}";
+
+    private static string Exposure(MetadataRecord? record)
+    {
+        string? Value(string field, string prefix, string suffix)
+        {
+            var values = record?.Assertions.Where(a => a.Field == field).Select(a => a.Value.ToString()).Distinct().ToArray();
+            return values is { Length: 1 } ? prefix + values[0] + suffix : null;
+        }
+        return string.Join(" · ", new[] { Value("focalLengthMm", "", " mm"), Value("aperture", "f/", ""),
+            Value("exposureSeconds", "", " s"), Value("iso", "ISO ", "") }.Where(v => v is not null));
+    }
+}

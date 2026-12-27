@@ -374,14 +374,14 @@ internal sealed class MainWindowViewModel(InventoryService? service, string work
         var activeSource = selectSource ?? source?.Id;
         var activeTab = Tab;
         var coverageSelection = (activeTab, activeTab == 1 ? activeSource : null);
-        var refreshCoverage = (activeTab is 0 or 1) && (coverageSelection != lastCoverageSelection ||
+        var refreshCoverage = (activeTab is 6 or 1) && (coverageSelection != lastCoverageSelection ||
             Environment.TickCount64 >= nextCoverageRefresh);
         var snapshot = await Task.Run(() => (Counts: inventory.Overview(), Sources: inventory.Sources(), Jobs: inventory.Jobs(),
-            Metadata: refreshCoverage && activeTab == 0 ? metadata?.MetadataCounts() : null,
+            Metadata: refreshCoverage && activeTab == 6 ? metadata?.MetadataCounts() : null,
             Coverage: refreshCoverage && activeTab == 1 && activeSource is Guid id ? metadata?.MetadataCounts(id) : null,
-            BinaryTotal: refreshCoverage && activeTab == 0 ? binary?.BinaryCounts() : null,
+            BinaryTotal: refreshCoverage && activeTab == 6 ? binary?.BinaryCounts() : null,
             BinarySource: refreshCoverage && activeTab == 1 && activeSource is Guid hashSource ? binary?.BinaryCounts(hashSource) : null,
-            Visual: refreshCoverage && (activeTab == 0 || activeSource.HasValue)
+            Visual: refreshCoverage && (activeTab == 6 || activeSource.HasValue)
                 ? visual?.VisualCounts(coverageSelection.Item2) : null,
             Ocr: refreshCoverage ? OcrCatalogue?.OcrCounts() : null,
             Geography: refreshCoverage ? Geography?.GeographicCounts(coverageSelection.Item2) : null));
@@ -412,7 +412,7 @@ internal sealed class MainWindowViewModel(InventoryService? service, string work
                   $"{coverage.Pending:N0} awaiting · {coverage.Stale:N0} stale"
                 : "";
             BinaryCoverage = snapshot.BinarySource is { } hashCoverage ? Coverage(hashCoverage) : "";
-            if (activeTab == 0)
+            if (activeTab == 6)
             {
                 VisualSummary = VisualCoverageLine(snapshot.Visual);
             }

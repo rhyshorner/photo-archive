@@ -103,6 +103,33 @@ public sealed partial class SqliteCatalogue
         return (ReadSource(c, t, source), target);
     }
 
+    public (IReadOnlyList<string> Places, IReadOnlyList<string> Albums) PhotoCollections(Guid photo)
+    {
+        using var c = Open();
+        using var q = Command(c, $"""
+            SELECT 0,p.name {AssociationJoins}
+            WHERE i.id=@photo AND p.archived=0 AND ({AssociationStateSql})=1 AND NOT ({AssociationReview})
+            UNION ALL
+            SELECT 1,a.name FROM album_members am JOIN virtual_albums a ON a.id=am.album_id
+            JOIN occurrences i ON i.id=am.occurrence JOIN sources s ON s.id=i.source_id
+            WHERE i.id=@photo AND am.revision=i.revision AND am.binding=i.binding
+              AND i.binding=s.binding AND i.last_job>=s.authoritative_job
+            ORDER BY 1,2
+            """, ("photo", Id(photo)));
+        using var reader = q.ExecuteReader();
+        var places = new List<string>();
+        var albums = new List<string>();
+        while (reader.Read()) (reader.GetInt32(0) == 0 ? places : albums).Add(reader.GetString(1));
+        return (places, albums);
+    }
+
+    public bool NeedsRecoveryAttention()
+    {
+        using var c = Open();
+        using var q = Command(c, "SELECT EXISTS(SELECT 1 FROM archive_operations WHERE state IN (2,3,6))");
+        return (long)q.ExecuteScalar()! != 0;
+    }
+
     public IReadOnlyList<string> ConfirmedEventNames(Guid photo)
     {
         using var c = Open(); using var t = c.BeginTransaction(deferred: true); return ConfirmedEventNames(t, photo);

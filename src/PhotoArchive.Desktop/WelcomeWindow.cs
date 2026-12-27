@@ -73,7 +73,7 @@ internal sealed class WelcomeWindow : Window
         var scope = new ScrollViewer { Content = new StackPanel { Margin = new Thickness(0, 0, 10, 0), Spacing = 7, Children = {
             new TextBlock { Text = "PhotoArchive indexes photographs in their existing folders. Discovery reads files without modifying them.", TextWrapping = TextWrapping.Wrap },
             new TextBlock { Text = "Local workspace", FontWeight = FontWeight.SemiBold }, workspaceRow,
-            new Separator(), new TextBlock { Text = WorkspacePreferences.Active.WelcomeCompleted ? "Add a photograph folder" : "Add your first folder", FontSize = 22, FontWeight = FontWeight.SemiBold }, folderRow,
+            new Separator(), new TextBlock { Text = WorkspacePreferences.Active.WelcomeCompleted || model.Overview.Sources > 0 ? "Add a photograph folder" : "Add your first folder", FontSize = 22, FontWeight = FontWeight.SemiBold }, folderRow,
             new TextBlock { Text = "Source name" }, name, include, scan, metadata,
             new TextBlock { Text = "Local AI is optional. You can configure existing local components and choose processing later.", TextWrapping = TextWrapping.Wrap }, localSettings } } };
         add.Margin = skip.Margin = new Thickness(0, 0, 8, 5);

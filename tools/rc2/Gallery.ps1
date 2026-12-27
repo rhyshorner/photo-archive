@@ -1,0 +1,194 @@
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{32}$')][string]$Run
+)
+$ErrorActionPreference = 'Stop'
+$root = (Resolve-Path "$PSScriptRoot\..\..").Path
+$evidence = Join-Path $root ".artifacts\rc3-acceptance\$Run"
+$exe = Join-Path $root 'src\PhotoArchive.Desktop\bin\Release\net10.0\PhotoArchive.Desktop.exe'
+$exif = Join-Path $root '.artifacts\exiftool\exiftool-13.66_64\exiftool.exe'
+$clip = Join-Path $root '.artifacts\semantic-model\clip-vit-base-patch32'
+$workspace = Join-Path $evidence 'gallery\catalogue'
+$diagnosticWorkspace = Join-Path $evidence 'diagnostics\catalogue'
+foreach ($folder in $evidence,$workspace,$diagnosticWorkspace) {
+    if (!(Test-Path -LiteralPath $folder) -or ((Get-Item -LiteralPath $folder).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw 'Expected a fresh, local synthetic acceptance run.'
+    }
+}
+if (!(Test-Path "$evidence\setup.trx") -or (Test-Path "$evidence\empty")) {
+    throw 'Prepare both gallery and diagnostic fixtures in a new run.'
+}
+. "$PSScriptRoot\Desktop.ps1"
+
+function Choose-Option($label,$value) {
+    $box = Find-Control $label 4 ComboBox
+    $expand = $box.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern)
+    $expand.Expand()
+    Start-Sleep -Milliseconds 300
+    $choice = Find-Control $value 4 ListItem
+    $choice.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    if ($expand.Current.ExpandCollapseState -eq 'Expanded') { $expand.Collapse() }
+}
+function Check-Items($count) {
+    $items = @(Gallery-Items)
+    if ($items.Count -ne $count) { throw "Expected $count photographs, found $($items.Count)" }
+}
+function Gallery-Items {
+    List-Items 'Photograph gallery' | Where-Object { $_.Current.ControlType -eq [Windows.Automation.ControlType]::ListItem }
+}
+function Capture($name) {
+    Start-Sleep -Milliseconds 500
+    Save-Screenshot $name
+    Write-Output $name
+}
+
+function Verify-Previews {
+    if (@(Controls | Where-Object { $_.Current.Name -eq 'Preview unavailable' }).Count) { throw 'Unavailable thumbnail' }
+}
+function Send-GalleryKey([int]$key, [int]$scan) {
+    $handle = @(Windows)[0].Current.NativeWindowHandle
+    $data = 1 + ($scan -shl 16)
+    [PhotoArchiveCapture]::PostMessage($handle,0x100,$key,$data) | Out-Null
+    [PhotoArchiveCapture]::PostMessage($handle,0x101,$key,($data - 1073741824)) | Out-Null
+    Start-Sleep -Milliseconds 450
+}
+function Check-Hashes($scenario) {
+    $folder = Join-Path $evidence $scenario
+    $baseline = Get-Content -Raw (Join-Path $folder 'baseline.json') | ConvertFrom-Json
+    foreach ($file in $baseline.PSObject.Properties) {
+        $image = Join-Path $folder "archive\$($file.Name)"
+        if (!(Test-Path -LiteralPath $image)) { $image = Join-Path $folder "rendering\$($file.Name)" }
+        if ((Get-FileHash -LiteralPath $image).Hash -ne $file.Value) { throw 'Synthetic file changed' }
+    }
+}
+
+Start-Desktop (Join-Path $evidence 'empty') '' $exe
+try {
+    Find-Control 'Add photographs' 10 Button | Out-Null
+    Capture 'empty'
+    Invoke-Control 'Add photographs'
+    Find-Control 'Choose photograph folder' 5 Button | Out-Null
+    Close-Dialog 'Get started with PhotoArchive'
+} finally { Stop-Desktop }
+
+Start-Desktop $workspace '' $exe
+try {
+    Find-Control 'Sunset.jpg' 10 ListItem | Out-Null
+    Check-Items 12
+    Capture 'dark'
+    Verify-Previews
+    Invoke-Control 'Larger thumbnails'
+    Invoke-Control 'Larger thumbnails'
+    Invoke-Control 'Larger thumbnails'
+    Capture 'enlarged'
+    Invoke-Control 'Select displayed photos'
+    Find-Control '12 selected' 4 | Out-Null
+    Select-Control 'Sunset.jpg' ListItem
+    (Find-Control 'Sunset.jpg' 4 ListItem).SetFocus()
+    Send-GalleryKey 13 28
+    Find-Control 'Sunset.jpg' 4 Text | Out-Null
+    Capture 'inspector'
+    Find-Control 'Selected photograph preview' 3 Image | Out-Null
+    Invoke-Control 'Next photograph'
+    Invoke-Control 'Next photograph'
+    Invoke-Control 'Previous photograph'
+    Find-Control 'Gum flowers.jpg' 4 Text | Out-Null
+    Send-GalleryKey 27 1
+    Invoke-Control 'Filters'
+    Edit 'Folder or filename' 'Sunset'
+    Invoke-Control 'Apply filters'
+    Start-Sleep -Milliseconds 400
+    Check-Items 1
+    Invoke-Control 'Clear filters'
+    Find-Control 'Sailboat.jpg' 5 ListItem | Out-Null
+    Edit 'Search photographs' 'Coast'
+    Invoke-Control 'Search photos'
+    Start-Sleep -Milliseconds 500
+    Check-Items 1
+    Capture 'search'
+    Invoke-Control 'Clear filters'
+    Find-Control 'Sailboat.jpg' 5 ListItem | Out-Null
+    Choose-Option 'Search mode' 'Visual meaning'
+    Find-Control 'Configure components' 4 Button | Out-Null
+    Invoke-Control 'Configure components'
+    Find-Control 'Local CLIP model folder' 5 Edit | Out-Null
+    Close-Dialog 'Workspace settings'
+    Choose-Option 'Search mode' 'Text'
+    Invoke-Control 'Settings'
+    Choose-Option 'Colour theme' 'Light'
+    Invoke-Control 'Save workspace settings'
+    Close-Dialog 'Workspace settings'
+    Capture 'light'
+    if ((Get-Content -Raw "$workspace\workspace-settings.json" | ConvertFrom-Json).Theme -ne 'Light') { throw 'Theme not persisted' }
+} finally { Stop-Desktop }
+Check-Hashes 'gallery'
+
+Start-Desktop $diagnosticWorkspace $clip $exe
+try {
+    Find-Control 'gamma.png' 20 ListItem | Out-Null
+    Check-Items 6
+    Verify-Previews
+    Capture 'tagged'
+    Edit 'Search photographs' 'Synthetic Rowan'
+    Invoke-Control 'Search photos'
+    Start-Sleep -Milliseconds 500
+    Check-Items 1
+    $name = @(Gallery-Items)[0].Current.Name
+    Invoke-Control 'Clear filters'
+    Find-Control 'gamma.png' 4 ListItem | Out-Null
+    Choose-Option 'Search mode' 'Visual meaning'
+    if (!(Find-Control 'Search photos' 4 Button).Current.IsEnabled) { throw 'Visual search unavailable' }
+    Choose-Option 'Search mode' 'Text'
+    Invoke-Control 'People'
+    Invoke-Control 'Named people'
+    Select-Control 'Synthetic Rowan' ListItem
+    Invoke-Control 'Browse confirmed photographs'
+    Find-Control $name 5 ListItem | Out-Null
+    Choose-Option 'Search mode' 'Visual meaning'
+    if (!(Find-Control 'Search photos' 4 Button).Current.IsEnabled) { throw 'Context lost model' }
+    Capture 'person'
+    Close-Dialog 'Photo explorer'
+    Close-Dialog 'Named people'
+    Invoke-Control 'All photographs'
+    foreach ($collection in @(@('Events','First outing','Browse confirmed event photographs'),
+                              @('Albums','Synthetic album','Browse album photographs'))) {
+        Invoke-Control $collection[0]
+        Select-Control $collection[1] ListItem
+        Invoke-Control $collection[2]
+        $context = Find-Control 'Photo explorer' 5 Window
+        Start-Sleep -Milliseconds 600
+        $controls = $context.FindAll('Descendants',[Windows.Automation.Condition]::TrueCondition)
+        $list = $controls | Where-Object { $_.Current.Name -eq 'Photograph gallery' }
+        $items = @($list.FindAll('Children',[Windows.Automation.Condition]::TrueCondition) |
+            Where-Object { $_.Current.ControlType -eq [Windows.Automation.ControlType]::ListItem })
+        if ($items.Count -ne 1) { throw 'Collection mismatch' }
+        $box = $controls | Where-Object { $_.Current.Name -eq 'Search mode' }
+        $box.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
+        Start-Sleep -Milliseconds 400
+        Select-Control 'Visual meaning' ListItem
+        Start-Sleep -Milliseconds 400
+        $search = $controls | Where-Object { $_.Current.Name -eq 'Search photos' }
+        if (!$search.Current.IsEnabled) { throw 'Context lost model' }
+        Close-Dialog 'Photo explorer'
+        Close-Dialog $collection[0]
+    }
+    Invoke-Control 'Places'
+    Invoke-Control 'Offline map'
+    Close-Dialog 'Offline geographic map'
+    foreach ($section in 'Folders','Jobs','Duplicates','Help','Library tools','All photographs') {
+        Invoke-Control $section
+        Start-Sleep -Milliseconds 350
+    }
+    Find-Control 'gamma.png' 5 ListItem | Out-Null
+    $dialogs = [ordered]@{
+        'Process photographs' = 'Process folder'
+        Components = 'Workspace settings'
+        'Review and recovery' = 'Review and archive management'
+    }
+    foreach ($route in $dialogs.Keys) {
+        Invoke-Control $route
+        Close-Dialog $dialogs[$route]
+    }
+} finally { Stop-Desktop }
+Check-Hashes 'diagnostics'
+Write-Output 'Gallery checks passed and synthetic originals verified.'

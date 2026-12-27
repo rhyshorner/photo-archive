@@ -1,7 +1,53 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="PhotoArchive.Desktop.App">
+  <Application.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="LibraryBackground">#191B1E</SolidColorBrush>
+          <SolidColorBrush x:Key="LibrarySurface">#23262B</SolidColorBrush>
+          <SolidColorBrush x:Key="LibraryLine">#373B42</SolidColorBrush>
+          <SolidColorBrush x:Key="LibraryMuted">#B3BAC4</SolidColorBrush>
+          <SolidColorBrush x:Key="LibraryAccent">#92BFF8</SolidColorBrush>
+          <SolidColorBrush x:Key="LibrarySelected">#2C415A</SolidColorBrush>
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="LibraryBackground">#FAFAFB</SolidColorBrush>
+          <SolidColorBrush x:Key="LibrarySurface">#F0F1F3</SolidColorBrush>
+          <SolidColorBrush x:Key="LibraryLine">#D5DAE0</SolidColorBrush>
+          <SolidColorBrush x:Key="LibraryMuted">#535D69</SolidColorBrush>
+          <SolidColorBrush x:Key="LibraryAccent">#215FA7</SolidColorBrush>
+          <SolidColorBrush x:Key="LibrarySelected">#DCEBFC</SolidColorBrush>
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+    </ResourceDictionary>
+  </Application.Resources>
   <Application.Styles>
     <FluentTheme />
+    <Style Selector="TextBlock.muted">
+      <Setter Property="Foreground" Value="{DynamicResource LibraryMuted}" />
+      <Setter Property="FontSize" Value="13" />
+    </Style>
+    <Style Selector="TextBlock.section">
+      <Setter Property="FontSize" Value="23" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Button.nav">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Left" />
+      <Setter Property="Padding" Value="12,8" />
+      <Setter Property="CornerRadius" Value="6" />
+    </Style>
+    <Style Selector="Button.nav.current">
+      <Setter Property="Background" Value="{DynamicResource LibrarySelected}" />
+      <Setter Property="Foreground" Value="{DynamicResource LibraryAccent}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Button.nav:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource LibraryLine}" />
+    </Style>
   </Application.Styles>
 </Application>

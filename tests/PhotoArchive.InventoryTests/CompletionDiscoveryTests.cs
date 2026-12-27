@@ -129,6 +129,9 @@ public sealed class CompletionDiscoveryTests
             Assert.Equal(photo.Id, Assert.Single(store.SearchPhotos(new(Event: occasion.Id)).Items).Id);
             Assert.True(Assert.Single(store.AlbumPhotos(album.Id)).Current);
             Assert.Equal(PlaceDecision.Confirmed, Assert.Single(store.SearchPlaces(new(place.Id)).Items).Decision);
+            var collections = store.PhotoCollections(photo.Id);
+            Assert.Equal(place.Name, Assert.Single(collections.Places));
+            Assert.Equal(album.Name, Assert.Single(collections.Albums));
             Assert.Equal(expectedSource, Assert.Single(store.SearchPhotos(new(People: [person.Id])).Items).SourceId);
             Assert.Equal("Private confirmed title", store.ReadReviewedDescription(photo.Id)!.Title);
             var contextual = store.ReadTemporalLocation(photo.Id)!;

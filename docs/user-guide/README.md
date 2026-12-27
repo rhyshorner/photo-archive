@@ -8,6 +8,8 @@ Start with a small folder of expendable photograph copies. Keep the originals an
 
 ## Quick start
 
+In the Phase 13A development build, start in **All photographs**. Choose **Add photographs** in an empty library, **Process photographs** to run discovery and **Inspect photograph** to open the selected image. Use **Advanced details** for the evidence described in the installed tutorial.
+
 1. Follow [installation and first-time setup](02-installation.md), or open your existing installed RC 1.
 2. Add your small test folder using **Add a photo folder**. Give it a friendly source name and choose whether to include subfolders.
 3. Open **Process folder**, choose that source and run **Discover new and changed images**. Add metadata extraction if ExifTool is already configured.

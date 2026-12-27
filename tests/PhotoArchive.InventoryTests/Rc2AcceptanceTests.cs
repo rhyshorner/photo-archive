@@ -387,6 +387,53 @@ public sealed class Rc2AcceptanceTests
     }
 
     [AcceptanceFact]
+    public async Task Prepare_gallery_fixture()
+    {
+        var run = Guid.ParseExact(Environment.GetEnvironmentVariable("PHOTOARCHIVE_RC3_RUN")!, "N");
+        using var fixture = new Fixture(preserve: true, acceptanceRun: run, scenario: "gallery");
+        var sheet = Path.Combine(Directory.GetParent(fixture.Base)!.FullName, "synthetic-sheet.png");
+        using var image = SKBitmap.Decode(sheet);
+        Assert.Equal((1448, 1086), (image.Width, image.Height));
+        string[] names = ["Sunset", "Gum flowers", "Sailboat", "Kangaroo", "Mountain hut", "Bay", "Vintage car",
+            "Sandstone", "Lorikeet", "Snowy mountains", "Lighthouse", "Harbour bridge"];
+        for (var i = 0; i < names.Length; i++)
+        {
+            using var tile = new SKBitmap();
+            var x = i % 4 * 362;
+            var y = i / 4 * 362;
+            Assert.True(image.ExtractSubset(tile, new SKRectI(x + 2, y + 2, x + 360, y + 360)));
+            using var jpeg = tile.Encode(SKEncodedImageFormat.Jpeg, 95);
+            var path = Path.Combine(fixture.Archive, names[i] + ".jpg");
+            File.WriteAllBytes(path, jpeg.ToArray());
+            // Author test metadata before the synthetic files enter the catalogue.
+            var tool = new System.Diagnostics.ProcessStartInfo(Environment.GetEnvironmentVariable("PHOTOARCHIVE_EXIFTOOL")!)
+            {
+                UseShellExecute = false, CreateNoWindow = true
+            };
+            foreach (var argument in new[] { "-overwrite_original", $"-DateTimeOriginal=2026:12:{24 - i:00} 16:30:00",
+                "-OffsetTimeOriginal=+11:00", "-Model=Test Camera", "-FNumber=5.6", "-ISO=200", "-ExposureTime=1/250",
+                "-FocalLength=35", "-ColorSpace=sRGB", path }) tool.ArgumentList.Add(argument);
+            using var process = System.Diagnostics.Process.Start(tool)!;
+            await process.WaitForExitAsync();
+            Assert.Equal(0, process.ExitCode);
+            Assert.Equal(358, Browse(File.ReadAllBytes(path), 360).Width);
+        }
+        await Extract(fixture);
+        var photos = fixture.Store.SearchPhotos(new()).Items;
+        Assert.Equal(names.Length, photos.Count);
+        var coast = photos.Single(p => p.Name == "Sunset.jpg");
+        fixture.Store.SaveReviewedDescription(new(coast.Id, coast.Revision, 0, "Evening on the coast",
+            "Waves breaking over the rocks at sunset.", ["Coast", "Sunset"], "Synthetic fixture", fixture.Clock.GetUtcNow()));
+        var album = fixture.Store.SaveAlbum(new(Guid.NewGuid(), "By the sea"));
+        fixture.Store.AddToAlbum(album.Id, [coast]);
+        var occasion = fixture.Store.SaveArchiveEvent(new(Guid.NewGuid(), "Summer holiday", "Activity", null, true));
+        fixture.Store.AssociatePhotosToEvent(occasion.Id, [(coast.Id, coast.Revision)]);
+        File.WriteAllText(Path.Combine(fixture.Catalogue, "workspace-settings.json"), JsonSerializer.Serialize(new { Theme = "Dark" }));
+        File.WriteAllText(Path.Combine(fixture.Base, "baseline.json"), JsonSerializer.Serialize(
+            Directory.GetFiles(fixture.Archive).ToDictionary(path => Path.GetFileName(path), Hash)));
+    }
+
+    [AcceptanceFact]
     public async Task Prepare_mixed_job_feedback()
     {
         var run = Guid.ParseExact(Environment.GetEnvironmentVariable("PHOTOARCHIVE_RC3_RUN")!, "N");

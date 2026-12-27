@@ -4,25 +4,90 @@ using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using PhotoArchive.Application.Inventory;
 using PhotoArchive.Application.VisualIdentity;
+using PhotoArchive.Infrastructure.Inventory;
 
 namespace PhotoArchive.Desktop;
 
 internal sealed partial class MainWindow : Window
 {
     private readonly DispatcherTimer refresh = new() { Interval = TimeSpan.FromSeconds(1) };
+    private PhotoGallery? gallery;
+    private Overview? lastOverview;
+    private bool libraryChanged;
+    private bool closing;
     internal MainWindowViewModel Model => (MainWindowViewModel)DataContext!;
 
     public MainWindow()
     {
         InitializeComponent();
-        refresh.Tick += async (_, _) => await Model.PollAsync();
+        refresh.Tick += async (_, _) => await RefreshWorkspaceAsync();
         Opened += async (_, _) =>
         {
+            UpdateNavigation();
+            if (Model.Descriptions is not SqliteCatalogue store)
+            {
+                Home.Content = new TextBlock { Text = "Your workspace could not open. Check its location in Settings.", TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+                return;
+            }
+            gallery = new PhotoGallery(this, store);
+            Home.Content = gallery;
+            await RefreshWorkspaceAsync();
+            if (closing) return;
             refresh.Start();
-            await Model.PollAsync();
-            if (Model.Ready && Model.Overview.Sources == 0 && !WorkspacePreferences.Active.WelcomeCompleted) await new WelcomeWindow(Model).ShowDialog(this);
+            await gallery.StartAsync();
         };
-        Closed += (_, _) => refresh.Stop();
+        Closed += (_, _) =>
+        {
+            closing = true;
+            refresh.Stop();
+            gallery?.Dispose();
+        };
+    }
+
+    private async Task RefreshWorkspaceAsync()
+    {
+        await Model.PollAsync();
+        if (closing || Model.Descriptions is not SqliteCatalogue store) return;
+        var previous = lastOverview;
+        lastOverview = Model.Overview;
+        if (previous is null || previous.ActiveJobs != 0 && lastOverview.ActiveJobs == 0)
+            await CheckRecoveryAsync(store);
+        if (previous is not null && previous != lastOverview &&
+            (lastOverview.ActiveJobs == 0 || previous.Candidates == 0 && lastOverview.Candidates > 0))
+        {
+            libraryChanged = true;
+            if (Model.Tab == 0) await UpdateGalleryAsync();
+        }
+    }
+
+    private async Task UpdateGalleryAsync()
+    {
+        libraryChanged = false;
+        if (gallery is not null) await gallery.RefreshAsync();
+    }
+
+    private async Task CheckRecoveryAsync(SqliteCatalogue store)
+    {
+        try { RecoveryNotice.IsVisible = await Task.Run(store.NeedsRecoveryAttention); }
+        catch (Microsoft.Data.Sqlite.SqliteException) { Model.SetStatus("Could not check saved plans. Open Review and recovery to retry."); }
+    }
+
+    private void Navigate(object? sender, RoutedEventArgs args)
+    {
+        if (sender is Button { Tag: string index }) Model.Tab = int.Parse(index, System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private async void BrowseFolder(object? sender, RoutedEventArgs args)
+    {
+        if (gallery is null || Model.SelectedSource is not { } source) return;
+        Model.Tab = 0;
+        await gallery.BrowseFolderAsync(source.Id);
+    }
+
+    private void UpdateNavigation()
+    {
+        foreach (var button in Navigation.Children.OfType<Button>())
+            button.Classes.Set("current", button.Tag?.ToString() == Sections.SelectedIndex.ToString());
     }
 
     private async void ChooseFolder(object? sender, RoutedEventArgs args)
@@ -62,16 +127,21 @@ internal sealed partial class MainWindow : Window
             await new DescriptionWindow(store, Model.SelectedSource, Model.Semantic, Model.Ocr, Model.OcrAvailability, Model.Geocoder, Model.Faces, Model.FaceAvailability, Model.Facial, Model.FacialAvailability, simple: !Model.AdvancedExperience).ShowDialog(this);
     }
     private async void OpenSettings(object? sender, RoutedEventArgs args) => await new WorkspaceSettingsWindow(Model).ShowDialog(this);
-    private async void OpenWelcome(object? sender, RoutedEventArgs args) => await new WelcomeWindow(Model).ShowDialog(this);
+    private async void OpenComponents(object? sender, RoutedEventArgs args) => await new WorkspaceSettingsWindow(Model, true).ShowDialog(this);
+    private async void OpenWelcome(object? sender, RoutedEventArgs args) => await AddFolderAsync();
+    internal async Task AddFolderAsync()
+    {
+        await new WelcomeWindow(Model).ShowDialog(this);
+        await RefreshWorkspaceAsync();
+    }
     private async void OpenManagement(object? sender, RoutedEventArgs args)
     {
-        if (Model.Descriptions is PhotoArchive.Infrastructure.Inventory.SqliteCatalogue store)
+        if (Model.Descriptions is SqliteCatalogue store)
+        {
             await new ArchiveManagementWindow(store).ShowDialog(this);
-    }
-    private async void OpenPhotoExplorer(object? sender, RoutedEventArgs args)
-    {
-        if (Model.Descriptions is PhotoArchive.Infrastructure.Inventory.SqliteCatalogue store)
-            await PhotoExplorerWindow.OpenAsync(this, store);
+            await CheckRecoveryAsync(store);
+            if (Model.Tab == 0 && gallery is not null) await gallery.RefreshAsync();
+        }
     }
     private async void OpenAlbums(object? sender, RoutedEventArgs args)
     {
@@ -134,6 +204,9 @@ internal sealed partial class MainWindow : Window
     private async void ForceVisual(object? sender, RoutedEventArgs args) => await Model.ProcessVisualAsync(true);
     private async void TabChanged(object? sender, SelectionChangedEventArgs args)
     {
+        if (!ReferenceEquals(sender, args.Source) || DataContext is not MainWindowViewModel) return;
+        UpdateNavigation();
+        if (Sections.SelectedIndex == 0 && libraryChanged) await UpdateGalleryAsync();
         if (ReferenceEquals(sender, args.Source) && sender is TabControl { SelectedIndex: 4 } && DataContext is MainWindowViewModel model)
         {
             if (RelationshipTabs.SelectedIndex == 0)

@@ -9,9 +9,9 @@ public static class PhotoArchiveCapture {
     public static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
 }
 '@
-function Start-Desktop([string]$workspace, [string]$clip = '') {
+function Start-Desktop([string]$workspace, [string]$clip = '', [string]$executable = '') {
     $info = New-Object Diagnostics.ProcessStartInfo
-    $info.FileName = Join-Path $installation 'app\PhotoArchive.Desktop.exe'
+    $info.FileName = if ($executable) { $executable } else { Join-Path $installation 'app\PhotoArchive.Desktop.exe' }
     $info.Arguments = '--workspace "' + $workspace + '"'
     $info.UseShellExecute = $false
     foreach ($key in @($info.EnvironmentVariables.Keys)) {

@@ -5,7 +5,7 @@
         xmlns:binary="using:PhotoArchive.Application.BinaryIdentity"
         x:Class="PhotoArchive.Desktop.MainWindow"
         x:DataType="local:MainWindowViewModel"
-        Width="1110" Height="720" MinWidth="800" MinHeight="510"
+        Width="1240" Height="800" MinWidth="740" MinHeight="490" Background="{DynamicResource LibraryBackground}"
         Title="PhotoArchive" WindowStartupLocation="CenterScreen">
   <Window.Resources>
     <DataTemplate x:Key="VisualOccurrence" x:DataType="local:VisualRow">
@@ -37,107 +37,53 @@
       <Setter Property="Margin" Value="0,0,8,0" />
     </Style>
   </Window.Styles>
-  <Grid Margin="24,18" RowDefinitions="Auto,*,Auto" RowSpacing="12">
-    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-      <StackPanel><TextBlock Text="PhotoArchive" FontSize="30" FontWeight="SemiBold" /><TextBlock Text="Your local photo library" FontSize="13" /></StackPanel>
-      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center"><TextBlock Text="{Binding ExperienceLabel}" VerticalAlignment="Center" /><Button Content="Settings" Click="OpenSettings" /></StackPanel>
-    </Grid>
-    <TabControl Grid.Row="1" SelectedIndex="{Binding Tab, Mode=TwoWay}" SelectionChanged="TabChanged">
-      <TabItem Header="Overview">
-        <ScrollViewer>
-          <StackPanel Margin="0,18,0,0" Spacing="16">
-            <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="12">
-              <Border Classes="panel"><StackPanel>
-                <TextBlock Text="Registered sources" />
-                <TextBlock Classes="metric" Text="{Binding Overview.Sources}" />
-              </StackPanel></Border>
-              <Border Grid.Column="1" Classes="panel"><StackPanel>
-                <TextBlock Text="Available sources" />
-                <TextBlock Classes="metric" Text="{Binding Overview.AvailableSources}" />
-              </StackPanel></Border>
-              <Border Grid.Column="2" Classes="panel"><StackPanel>
-                <TextBlock Text="Image candidates" />
-                <TextBlock Classes="metric" Text="{Binding Overview.Candidates, StringFormat={}{0:N0}}" />
-              </StackPanel></Border>
-              <Border Grid.Column="3" Classes="panel"><StackPanel>
-                <TextBlock Text="Active jobs" />
-                <TextBlock Classes="metric" Text="{Binding Overview.ActiveJobs}" />
-              </StackPanel></Border>
-            </Grid>
-            <Border Classes="panel" Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}">
-              <StackPanel Spacing="12">
-                <TextBlock Classes="heading" Text="Explore your photographs" />
-                <TextBlock Text="Find pictures by date, words, people, places or visual meaning." TextWrapping="Wrap" />
-                <WrapPanel ItemSpacing="12" LineSpacing="12">
-                  <Button Content="Photo explorer" Click="OpenPhotoExplorer" IsEnabled="{Binding Ready}" Padding="20,12" />
-                  <Button Content="Named people" Click="OpenNamedPeople" IsEnabled="{Binding Ready}" Padding="20,12" />
-                  <Button Content="Recurring people" Click="OpenPeople" IsEnabled="{Binding Ready}" Padding="20,12" />
-                  <Button Content="Albums" Click="OpenAlbums" IsEnabled="{Binding Ready}" Padding="20,12" />
-                  <Button Content="Events" Click="OpenEvents" IsEnabled="{Binding Ready}" Padding="20,12" />
-                  <Button Content="Saved places" Click="OpenSavedPlaces" IsEnabled="{Binding Ready}" Padding="20,12" />
-                  <Button Content="Offline map" Click="OpenGeographicMap" IsEnabled="{Binding Ready}" Padding="20,12" />
-                </WrapPanel>
-              </StackPanel>
-            </Border>
-            <Border Classes="panel">
-              <StackPanel Spacing="10">
-                <TextBlock Classes="heading" Text="Manage your library" />
-                <WrapPanel ItemSpacing="12" LineSpacing="10">
-                  <Button Content="Add a photo folder" Click="OpenWelcome" IsEnabled="{Binding Ready}" Padding="16,10" />
-                  <Button Content="Process folder" Click="DescribeFolder" IsEnabled="{Binding Ready}" Padding="16,10" />
-                  <Button Content="Review and archive management" Click="OpenManagement" IsEnabled="{Binding Ready}" Padding="16,10" />
-                </WrapPanel>
-              </StackPanel>
-            </Border>
-            <Border Classes="panel" IsVisible="{Binding AdvancedExperience}">
-              <StackPanel Spacing="8">
-                <TextBlock Classes="heading" Text="Advanced search and processing" />
-                <WrapPanel ItemSpacing="10" LineSpacing="6">
-                  <Button Content="Semantic search" Click="OpenSemanticSearch" IsEnabled="{Binding Ready}" />
-                  <Button Content="OCR text search" Click="OpenOcrSearch" IsEnabled="{Binding Ready}" />
-                  <Button Content="Geographic search" Click="OpenGeographicSearch" IsEnabled="{Binding Ready}" />
-                </WrapPanel>
-                <TextBlock Text="{Binding OcrCoverageLine}" TextWrapping="Wrap" />
-                <TextBlock Text="{Binding GeographicCoverageLine}" TextWrapping="Wrap" />
-                <TextBlock Classes="heading" Text="Metadata extraction" />
-                <WrapPanel ItemSpacing="16" LineSpacing="6">
-                  <TextBlock Text="{Binding MetadataCounts.Pending, StringFormat='Awaiting {0:N0}'}" />
-                  <TextBlock Text="{Binding MetadataCounts.Complete, StringFormat='Extracted {0:N0}'}" />
-                  <TextBlock Text="{Binding MetadataCounts.Partial, StringFormat='Partial {0:N0}'}" />
-                  <TextBlock Text="{Binding MetadataCounts.Failed, StringFormat='Failed {0:N0}'}" />
-                  <TextBlock Text="{Binding MetadataCounts.Stale, StringFormat='Stale {0:N0}'}" />
-                  <TextBlock Text="{Binding MetadataCounts.Active, StringFormat='Active jobs {0:N0}'}" />
-                </WrapPanel>
-              </StackPanel>
-            </Border>
-            <Border Classes="panel" IsVisible="{Binding AdvancedExperience}">
-              <StackPanel Spacing="6">
-                <TextBlock Classes="heading" Text="Binary identity" />
-                <TextBlock Text="{Binding BinarySummary}" TextWrapping="Wrap" />
-                <TextBlock Classes="heading" Text="Visual identity" Margin="0,10,0,0" />
-                <TextBlock Text="{Binding VisualSummary}" TextWrapping="Wrap" />
-              </StackPanel>
-            </Border>
-            <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
-              <Border Classes="panel"><StackPanel Spacing="8">
-                <TextBlock Classes="heading" Text="Recent scans" />
-                <TextBlock Text="{Binding JobsStatus}" />
-                <ItemsControl ItemsSource="{Binding Recent}" />
-              </StackPanel></Border>
-              <Border Grid.Column="1" Classes="panel"><StackPanel Spacing="8">
-                <TextBlock Classes="heading" Text="Scan issues" />
-                <TextBlock Text="Waiting, partial and failed scans can be inspected in Jobs." TextWrapping="Wrap" />
-                <ItemsControl ItemsSource="{Binding Issues}" />
-              </StackPanel></Border>
-            </Grid>
+  <Grid ColumnDefinitions="204,*">
+    <Border Background="{DynamicResource LibrarySurface}" BorderBrush="{DynamicResource LibraryLine}" BorderThickness="0,0,1,0">
+      <DockPanel Margin="10,18,10,12">
+        <TextBlock DockPanel.Dock="Top" FontSize="20" FontWeight="SemiBold" Margin="10,0,0,20" Text="PhotoArchive" />
+        <TextBlock DockPanel.Dock="Bottom" Classes="muted" Margin="10,16,0,0" Text="Local and private" />
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+          <StackPanel x:Name="Navigation" Spacing="2">
+          <TextBlock Classes="muted" Text="Library" Margin="12,0,0,5" />
+          <Button Classes="nav" Content="All photographs" Tag="0" Click="Navigate"/>
+          <Button Classes="nav" Content="Folders" Tag="1" Click="Navigate"/>
+          <Button Classes="nav" Content="People" Tag="7" Click="Navigate"/>
+          <Button Classes="nav" Content="Places" Tag="8" Click="Navigate"/>
+          <Button Classes="nav" Content="Events" Click="OpenEvents"/>
+          <Button Classes="nav" Content="Albums" Click="OpenAlbums"/>
+          <Button Classes="nav" Content="Duplicates" Tag="4" Click="Navigate"/>
+          <TextBlock Classes="muted" Text="Manage" Margin="12,18,0,5" />
+          <Button Classes="nav" Content="Process photographs" Click="DescribeFolder"/>
+          <Button Classes="nav" Content="Components" Click="OpenComponents"/>
+          <Button Classes="nav" Content="Settings" Click="OpenSettings"/>
+          <Button Classes="nav" Content="Help" Tag="9" Click="Navigate"/>
+          <Separator Margin="10,10" />
+          <Button Classes="nav" Tag="3" Click="Navigate" AutomationProperties.Name="Jobs">
+            <TextBlock Text="{Binding Overview.ActiveJobs, StringFormat='Jobs  ·  {0} active'}" />
+          </Button>
+          <Button Classes="nav" Content="Review and recovery" Click="OpenManagement"/>
+          <Button x:Name="RecoveryNotice" Classes="nav" Click="OpenManagement" IsVisible="False">
+            <TextBlock Text="Recovery needs attention" TextWrapping="Wrap" Foreground="{DynamicResource LibraryAccent}" />
+          </Button>
+          <Button Classes="nav" Content="Library tools" Tag="6" Click="Navigate"/>
           </StackPanel>
         </ScrollViewer>
-      </TabItem>
+      </DockPanel>
+    </Border>
+    <Grid Grid.Column="1" Margin="18,14" RowDefinitions="*,Auto">
+      <TabControl x:Name="Sections" SelectedIndex="{Binding Tab, Mode=TwoWay}" SelectionChanged="TabChanged">
+        <TabControl.Styles>
+          <Style Selector="TabControl#Sections /template/ ItemsPresenter">
+            <Setter Property="IsVisible" Value="False" />
+          </Style>
+        </TabControl.Styles>
+        <TabItem Header="All photographs"><ContentControl x:Name="Home" /></TabItem>
       <TabItem Header="Storage sources">
         <Grid Margin="0,18,0,0" ColumnDefinitions="*,1.4*" ColumnSpacing="16">
-          <Grid RowDefinitions="Auto,*" RowSpacing="8">
-            <TextBlock Text="{Binding SourcesStatus}" TextWrapping="Wrap" />
-            <ListBox Grid.Row="1" ItemsSource="{Binding Sources}" SelectedItem="{Binding SelectedSource, Mode=TwoWay}"
+          <Grid RowDefinitions="Auto,Auto,*" RowSpacing="8">
+            <StackPanel Spacing="8"><TextBlock Text="Folders" Classes="section" /><Button Content="Add a photo folder" Click="OpenWelcome" /></StackPanel>
+            <TextBlock Grid.Row="1" Text="{Binding SourcesStatus}" TextWrapping="Wrap" />
+            <ListBox Grid.Row="2" ItemsSource="{Binding Sources}" SelectedItem="{Binding SelectedSource, Mode=TwoWay}"
                      AutomationProperties.Name="Registered storage sources">
               <ListBox.ItemTemplate>
                 <DataTemplate x:DataType="inventory:StorageSource">
@@ -165,6 +111,7 @@
               <Border Classes="panel">
                 <StackPanel Spacing="8">
                   <TextBlock Classes="heading" Text="Source details" />
+                  <Button Content="Browse this folder" Click="BrowseFolder" IsEnabled="{Binding HasSource}" />
                   <SelectableTextBlock Text="{Binding SourceDetails}" TextWrapping="Wrap" />
                   <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
                     <Button Content="Start scan" Click="StartScan" IsEnabled="{Binding HasSource}" />
@@ -256,9 +203,8 @@
               </DataTemplate>
             </ListBox.ItemTemplate>
           </ListBox>
-          <Grid Grid.Row="3" ColumnDefinitions="*,Auto">
+          <WrapPanel Grid.Row="3" ItemSpacing="8" LineSpacing="6">
             <TextBlock Text="{Binding InventoryStatus}" VerticalAlignment="Center" />
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
               <Button Content="Find semantic matches" Click="FindSemanticMatches" IsEnabled="{Binding CanInspectMetadata}" />
 <Button Content="Find similar images" Click="SimilarFromInventory" IsEnabled="{Binding CanFindSimilar}" />
               <Button Content="Process folder" Click="DescribeFolder" IsEnabled="{Binding Ready}" />
@@ -267,15 +213,15 @@
 <Button Content="Inspect metadata" Click="InspectMetadata" IsEnabled="{Binding CanInspectMetadata}" />
               <Button Content="Previous page" Click="PreviousPage" IsEnabled="{Binding CanPrevious}" />
               <Button Content="Next page" Click="NextPage" IsEnabled="{Binding CanNext}" />
-            </StackPanel>
-          </Grid>
+          </WrapPanel>
         </Grid>
       </TabItem>
       <TabItem Header="Jobs">
         <Grid Margin="0,18,0,0" ColumnDefinitions="*,1.2*" ColumnSpacing="16">
-          <Grid RowDefinitions="Auto,*" RowSpacing="8">
-            <TextBlock Text="{Binding JobsStatus}" />
-            <ListBox Grid.Row="1" ItemsSource="{Binding Jobs}" SelectedItem="{Binding SelectedJob, Mode=TwoWay}"
+          <Grid RowDefinitions="Auto,Auto,*" RowSpacing="8">
+            <TextBlock Classes="section" Text="Jobs" />
+            <TextBlock Grid.Row="1" Text="{Binding JobsStatus}" />
+            <ListBox Grid.Row="2" ItemsSource="{Binding Jobs}" SelectedItem="{Binding SelectedJob, Mode=TwoWay}"
                      AutomationProperties.Name="Scan jobs">
               <ListBox.ItemTemplate>
                 <DataTemplate x:DataType="inventory:ScanJob">
@@ -456,8 +402,93 @@
           </StackPanel>
         </Border>
       </TabItem>
-    </TabControl>
-    <TextBlock Grid.Row="2" Text="{Binding Status}" TextWrapping="Wrap"
-               AutomationProperties.Name="Operation status" />
+      <TabItem Header="Library tools">
+        <ScrollViewer>
+          <StackPanel Margin="0,18,0,0" Spacing="16">
+            <Border Classes="panel">
+              <StackPanel Spacing="8">
+                <TextBlock Classes="heading" Text="Search and processing" />
+                <WrapPanel ItemSpacing="10" LineSpacing="6">
+                  <Button Content="Inventory" Click="Navigate" Tag="2" />
+                  <Button Content="Workspace information" Click="Navigate" Tag="5" />
+                  <Button Content="Semantic search" Click="OpenSemanticSearch" IsEnabled="{Binding Ready}" />
+                  <Button Content="OCR text search" Click="OpenOcrSearch" IsEnabled="{Binding Ready}" />
+                  <Button Content="Geographic search" Click="OpenGeographicSearch" IsEnabled="{Binding Ready}" />
+                </WrapPanel>
+                <TextBlock Text="{Binding OcrCoverageLine}" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding GeographicCoverageLine}" TextWrapping="Wrap" />
+                <TextBlock Classes="heading" Text="Metadata extraction" />
+                <WrapPanel ItemSpacing="16" LineSpacing="6">
+                  <TextBlock Text="{Binding MetadataCounts.Pending, StringFormat='Awaiting {0:N0}'}" />
+                  <TextBlock Text="{Binding MetadataCounts.Complete, StringFormat='Extracted {0:N0}'}" />
+                  <TextBlock Text="{Binding MetadataCounts.Partial, StringFormat='Partial {0:N0}'}" />
+                  <TextBlock Text="{Binding MetadataCounts.Failed, StringFormat='Failed {0:N0}'}" />
+                  <TextBlock Text="{Binding MetadataCounts.Stale, StringFormat='Stale {0:N0}'}" />
+                  <TextBlock Text="{Binding MetadataCounts.Active, StringFormat='Active jobs {0:N0}'}" />
+                </WrapPanel>
+              </StackPanel>
+            </Border>
+            <Border Classes="panel">
+              <StackPanel Spacing="6">
+                <TextBlock Classes="heading" Text="Binary identity" />
+                <TextBlock Text="{Binding BinarySummary}" TextWrapping="Wrap" />
+                <TextBlock Classes="heading" Text="Visual identity" Margin="0,10,0,0" />
+                <TextBlock Text="{Binding VisualSummary}" TextWrapping="Wrap" />
+              </StackPanel>
+            </Border>
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+              <Border Classes="panel"><StackPanel Spacing="8">
+                <TextBlock Classes="heading" Text="Recent scans" />
+                <TextBlock Text="{Binding JobsStatus}" />
+                <ItemsControl ItemsSource="{Binding Recent}" />
+              </StackPanel></Border>
+              <Border Grid.Column="1" Classes="panel"><StackPanel Spacing="8">
+                <TextBlock Classes="heading" Text="Scan issues" />
+                <TextBlock Text="Waiting, partial and failed scans can be inspected in Jobs." TextWrapping="Wrap" />
+                <ItemsControl ItemsSource="{Binding Issues}" />
+              </StackPanel></Border>
+            </Grid>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+        <TabItem Header="People">
+          <ScrollViewer>
+            <StackPanel Spacing="16" MaxWidth="640" HorizontalAlignment="Left">
+              <TextBlock Text="People" Classes="section" />
+              <TextBlock Text="Choose a name to browse confirmed photographs, or review recurring faces." TextWrapping="Wrap" />
+              <WrapPanel ItemSpacing="8" LineSpacing="8">
+                <Button Content="Named people" Click="OpenNamedPeople" />
+                <Button Content="Recurring people" Click="OpenPeople" />
+              </WrapPanel>
+            </StackPanel>
+          </ScrollViewer>
+        </TabItem>
+        <TabItem Header="Places">
+          <ScrollViewer>
+            <StackPanel Spacing="16" MaxWidth="640" HorizontalAlignment="Left">
+              <TextBlock Text="Places" Classes="section" />
+              <TextBlock Text="Browse saved places, find photographs by location or explore the offline map." TextWrapping="Wrap" />
+              <WrapPanel ItemSpacing="8" LineSpacing="8">
+                <Button Content="Saved places" Click="OpenSavedPlaces" />
+                <Button Content="Offline map" Click="OpenGeographicMap" />
+                <Button Content="Geographic search" Click="OpenGeographicSearch" />
+              </WrapPanel>
+            </StackPanel>
+          </ScrollViewer>
+        </TabItem>
+        <TabItem Header="Help">
+          <ScrollViewer>
+            <StackPanel Spacing="16" MaxWidth="640" HorizontalAlignment="Left">
+              <TextBlock Text="Help" Classes="section" />
+              <TextBlock Text="Add a folder to index photographs in place. Use Process photographs to extract dates and other details.&#10;&#10;Search by name, filename or description. Choose Visual meaning to search by what a photograph shows. This requires a local model and processed photographs.&#10;&#10;Select a photograph to see its details. Use Ctrl or Shift to select several. Press Enter for details and Esc to return.&#10;&#10;Reviews stay private in your workspace. Publishing and moving files require a separate preview, backup and approval. Open Review and recovery to check saved plans." TextWrapping="Wrap" />
+              <WrapPanel ItemSpacing="8" LineSpacing="8">
+                <Button Content="Add a photo folder" Click="OpenWelcome" />
+              </WrapPanel>
+            </StackPanel>
+          </ScrollViewer>
+        </TabItem>
+      </TabControl>
+      <TextBlock Grid.Row="1" Text="{Binding Status}" TextWrapping="Wrap" AutomationProperties.Name="Operation status" />
+    </Grid>
   </Grid>
 </Window>
