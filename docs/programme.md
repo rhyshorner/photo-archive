@@ -1,5 +1,17 @@
 # PhotoArchive programme checkpoint
 
+## Engineering RC 3 functional correction — 27 December 2026
+
+The private Windows x64 candidate was built from clean commit `510de808aae9112f1cffbfb3d548aada8c65ad7b`. Package `.artifacts/release/PhotoArchive-win-x64-engineering-rc-3` and installation `.artifacts/irc3/PhotoArchive-engineering-rc-3` passed staged installation and independent VerifyOnly. The 171 files total 214,668,353 bytes. Manifest SHA256 is `A52C7417B36D3644A68A661BB4BD28B0CBB2DCC4B9209F0BD4D24AC6705D2E5A`. RC2 remains the rollback installation.
+
+The [acceptance guide](release.md) describes the harness. Evidence is under `.artifacts/rc3-acceptance/ecf988c9249f48aea4518daa2f88431e/`. All 69 previously executed scenarios passed, including the eight RC2 failures. The installed run and targeted follow-ups recorded 83 passes, two blocked physical checks and two deferrals. The matrix groups parameter cases and includes fixture preparation. Separate results cover 66 service cases, four setup cases, two read-only catalogue checks and three architecture tests. The release build passed without warnings.
+
+Browsing used the analytical decoder's rendering gates. The separate preview path displayed the gamma PNGs and a valid ICC JPEG after discovery and metadata extraction. The inspector showed 597 × 440 encoded pixels. Native OCR recognised the synthetic 6000 × 4000 JPEG after scaled decoding. The [metadata contract](metadata.md) and [decisions](decisions.md) describe the remaining limits. These fixtures establish functional behaviour for the tested inputs. Owner photographs, full colour fidelity and forced delayed native decoding remain outside this evidence.
+
+General search now includes active, current human identity decisions. Explorer resolves CLIP from the owning workspace for direct, people, event and album launches. Event selection explicitly clears and cancels the prior preview. Rapid switching and rejection followed by reconfirmation passed. Recurring review restores matching selections after refresh and displays selected and current-page decision counts. Group and individual review passed. Valid source edits and registration approval clear obsolete prompts. Processing now reports stage totals and earlier issues and limits ETA to active work. The installed mixed workflow retained the earlier failure and showed no final ETA.
+
+Publication, backup and original hashes, companion recovery, organisation and source-binding restrictions passed within their tested profiles. The installed interruption used an injected service fault. Capacity, cross-volume and device tests need disposable infrastructure. Existing architectural deferrals, independent usability, accessibility, final owner acceptance, signing, licence and distribution gates remain open.
+
 ## Owner evaluation defect correction block 1 — 22 December 2026
 
 Engineering RC 2 is the next private evaluation build from clean implementation commit `d436513577a16eb7fa76801407cd466923972064`. Its package is `.artifacts/release/PhotoArchive-win-x64-engineering-rc-2`, installed under `.artifacts/irc2/PhotoArchive-engineering-rc-2`. All 169 manifest files (194,027,623 bytes) passed staged installation and VerifyOnly. Manifest SHA-256 is `2F08FF04E33DCB0E965C0C34C53331A21CDD72AE909DDC23DF00B3E239E9CD67`. This unsigned private build retains the trusted installed .NET 10 x64 prerequisite.

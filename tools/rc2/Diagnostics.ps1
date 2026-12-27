@@ -120,6 +120,32 @@ function Test-Events {
         Test-VisualEntry 'Albums' 'album-model'
     } finally { Stop-Desktop }
 }
+function Test-CompletedWorkflow {
+    $workspace = Join-Path $evidence 'feedback\catalogue'
+    Start-Desktop $workspace
+    try {
+        Invoke-Control 'Process folder'
+        Find-Control 'Start processing' | Out-Null
+        $check = Find-Control 'Extract existing metadata' 5 CheckBox
+        if ($check.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -ne 'On') { throw 'Metadata selection not enabled' }
+        if (!(Find-Control 'Start processing' 5 Button).Current.IsEnabled) {
+            Choose-Source (Join-Path $evidence 'feedback\archive') 'Browse...'
+        }
+        Invoke-Control 'Start processing'
+        Start-Sleep -Milliseconds 1800
+        $statement = ''
+        for ($i = 0; $i -lt 10; $i++) {
+            $statement = @(Controls | Where-Object { $_.Current.Name -like 'Completed*across stages*' } | ForEach-Object { $_.Current.Name })
+            if ($statement) { break }
+            Start-Sleep -Milliseconds 500
+        }
+        Save-Screenshot 'workflow-complete'
+        if (!$statement -or $statement -match 'remaining' -or $statement -notmatch 'Inventory:' -or $statement -notmatch 'Metadata:') {
+            throw 'Completed workflow summary missing stages or retained an ETA'
+        }
+        Record 'Completed workflow counters and ETA' 'UI' 'passed' ($statement -split '\n')[0] 'workflow-complete.png'
+    } finally { Stop-Desktop }
+}
 function Test-Feedback {
     $workspace = Join-Path $evidence 'feedback\catalogue'
     $backup = (New-Item -ItemType Directory -Path (Join-Path $evidence 'feedback\independent')).FullName
@@ -198,4 +224,70 @@ function Assert-Counts([int]$chosen,[int]$confirmed,[int]$rejected,[int]$remaini
         Start-Sleep -Milliseconds 250
     }
     throw "Missing expected review counts: $expected"
+}
+function Test-EventReview {
+    Start-Desktop $diagnosticWorkspace
+    try {
+        Invoke-Control 'Events'
+        Select-Control 'First outing' ListItem
+        Start-Sleep -Milliseconds 500
+        $first = @(List-Items 'Event photographs')[0]
+        $firstName = $first.Current.Name
+        $first.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        Select-Control 'Third outing' ListItem
+        Start-Sleep -Milliseconds 450
+        if (@(Controls | Where-Object { $_.Current.Name -like 'Event preview: *' }).Count) { throw 'Unselected event has a preview' }
+        Invoke-Control 'Reject selected memberships'
+        Find-Control 'Select photographs first.' | Out-Null
+        $other = @(List-Items 'Event photographs')[0]
+        $other.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        Invoke-Control 'Reject selected memberships'
+        Find-Control 'Membership review saved.' | Out-Null
+        $rejected = @(List-Items 'Event photographs')[0]
+        if ($rejected.Current.Name -notlike '*Rejected*') { throw 'Missing rejection' }
+        Save-Screenshot 'event-rejected'
+        Select-Control 'First outing' ListItem
+        Start-Sleep -Milliseconds 500
+        if (@(List-Items 'Event photographs')[0].Current.Name -ne $firstName) { throw 'Wrong membership changed' }
+        Select-Control 'Third outing' ListItem
+        Start-Sleep -Milliseconds 500
+        $rejected = @(List-Items 'Event photographs')[0]
+        $rejected.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        Invoke-Control 'Confirm selected memberships'
+        Start-Sleep -Milliseconds 700
+        if (@(List-Items 'Event photographs')[0].Current.Name -notlike '*Confirmed*') { throw 'Missing confirmation' }
+        Save-Screenshot 'event-confirmed'
+        Record 'Event review stays with selected membership' 'UI' 'passed' 'No selection refused. Only the third event changed. Reconfirmation succeeded.' 'event-rejected.png, event-confirmed.png'
+    } finally { Stop-Desktop }
+}
+function Test-IndividualReview {
+    Start-Desktop $diagnosticWorkspace
+    try {
+        Invoke-Control 'Recurring people'
+        Find-Control 'Review / name selected candidate group or face' | Out-Null
+        Start-Sleep -Milliseconds 900
+        $member = @(List-Items 'People photographs')[0]
+        $member.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        $expander = Find-Control 'Discover candidate groups' 5 Button
+        $expander.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
+        Invoke-Control 'Refresh people'
+        Start-Sleep -Milliseconds 900
+        $current = @(List-Items 'People photographs')[0]
+        if (!$current.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected) { throw 'Refresh lost selected member' }
+        Invoke-Control 'Review / name selected candidate group or face'
+        Edit 'Person name' 'Synthetic second reviewer'
+        Invoke-Control 'Create person'
+        Find-Control 'Person created. Select faces to confirm.' | Out-Null
+        $face = @(List-Items 'Faces to review' | Where-Object { $_.Current.Name -like '*Rejected*' })[0]
+        $face.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        Check-Control 'Explicitly replace existing human decisions'
+        Invoke-Control 'Confirm selected faces'
+        Assert-Counts 1 3 0 0
+        Save-Screenshot 'individual-review'
+        Close-Dialog 'Named people'
+        Start-Sleep -Milliseconds 900
+        $current = @(List-Items 'People photographs')[0]
+        if (!$current.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected) { throw 'Review lost selected member' }
+        Record 'Refresh and individual human confirmation' 'UI' 'passed' 'Refresh retained selection. Created a person and explicitly corrected one rejected face.' 'individual-review.png'
+    } finally { Stop-Desktop }
 }

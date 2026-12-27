@@ -105,7 +105,10 @@ try {
         Run-Journey 'Name search' { Test-NameSearch }
         Run-Journey 'Events and visual search' { Test-Events }
         Run-Journey 'Recurring people' { Test-Recurring }
+        Run-Journey 'Event membership review' { Test-EventReview }
+        Run-Journey 'Individual identity review' { Test-IndividualReview }
         Run-Journey 'Processing and settings' { Test-Feedback }
+        Run-Journey 'Completed processing workflow' { Test-CompletedWorkflow }
     }
     Run-Tests @('Verify_installed_catalogue_after_publication','Verify_installed_registration_and_discovery') 'catalogue'
     Check-DiagnosticHashes
