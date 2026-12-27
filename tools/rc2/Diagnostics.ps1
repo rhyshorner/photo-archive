@@ -1,0 +1,153 @@
+function Test-Previews {
+    Start-Desktop $diagnosticWorkspace
+    try {
+        Invoke-Control 'Photo explorer'
+        Find-Control 'gamma.png' 10 ListItem | Out-Null
+        Start-Sleep -Milliseconds 600
+        Save-Screenshot 'gallery'
+        $unavailable = @(Controls | Where-Object { $_.Current.Name -eq 'Preview unavailable' }).Count
+        foreach ($name in 'gamma.png','icc.jpg','small.png') { Find-Control $name 5 ListItem | Out-Null }
+        Select-Control 'gamma.png' ListItem
+        Invoke-Control 'Inspect photograph'
+        Start-Sleep -Milliseconds 900
+        $missing = @(Controls | Where-Object { $_.Current.Name -eq 'Photograph preview unavailable. Cached metadata remains accessible.' }).Count
+        Save-Screenshot 'inspector'
+        if ($unavailable -or $missing) {
+            Record 'Tagged image previews' 'UI' 'failed' "$unavailable unavailable of six. Inspector unavailable messages for 597 x 440 PNG: $missing." 'gallery.png, inspector.png' 'Rendering metadata'
+        } else {
+            Record 'Tagged image previews' 'UI' 'passed' 'No unavailable previews reported.' 'gallery.png, inspector.png'
+        }
+    } finally { Stop-Desktop }
+}
+function Test-NameSearch {
+    Start-Desktop $diagnosticWorkspace
+    try {
+        Invoke-Control 'Photo explorer'
+        Find-Control 'gamma.png' 10 ListItem | Out-Null
+        Edit 'Search filename, metadata, descriptions or text' 'Synthetic Rowan'
+        Invoke-Control 'Search photos'
+        Start-Sleep -Milliseconds 750
+        $results = @(List-Items 'Photograph gallery' | ForEach-Object { $_.Current.Name })
+        Save-Screenshot 'name-search'
+        Invoke-Control 'Clear filters'
+        Find-Control 'gamma.png' 10 ListItem | Out-Null
+        Close-Dialog 'Photo explorer'
+        Invoke-Control 'Named people'
+        Select-Control 'Synthetic Rowan' ListItem
+        Invoke-Control 'Browse confirmed photographs'
+        Find-Control ('Showing 1' + [char]0x2013 + '1') | Out-Null
+        Save-Screenshot 'people-filter'
+        Record 'Confirmed person filter and clear filters' 'UI' 'passed' 'Cleared filters restored gallery. Named person returned one photo.' 'people-filter.png'
+        $confirmed = @(List-Items 'Photograph gallery' | ForEach-Object { $_.Current.Name })
+        if ($results.Count -eq 1 -and $results[0] -eq $confirmed[0]) {
+            Record 'Search confirmed name in general text' 'UI' 'passed' 'Both searches returned the same photograph.' 'name-search.png, people-filter.png'
+        } else {
+            Record 'Search confirmed name in general text' 'UI' 'failed' "General search returned $($results.Count) and dedicated filter returned one." 'name-search.png, people-filter.png' 'Confirmed name search'
+        }
+    } finally { Stop-Desktop }
+}
+function Test-VisualEntry([string]$entry, [string]$file) {
+    $missing = @(Controls | Where-Object { $_.Current.Name -eq 'Visual meaning search needs the local CLIP model in Settings.' }).Count
+    Save-Screenshot $file
+    if ($missing) {
+        Record "Visual search from $entry" 'UI' 'failed' 'Direct Explorer enabled. Filtered Explorer asks for CLIP configuration.' "direct.png, $file.png" 'Visual search configuration'
+    } else {
+        $field = Find-Control 'Find by visual meaning (optional local AI)' 5 Edit
+        if (!$field.Current.IsEnabled) { throw 'Visual search disabled' }
+        Record "Visual search from $entry" 'UI' 'passed' 'Visual search enabled in both entry points.' "direct.png, $file.png"
+    }
+}
+function Test-Events {
+    Start-Desktop $diagnosticWorkspace $clip
+    try {
+        Invoke-Control 'Photo explorer'
+        Find-Control 'gamma.png' 25 ListItem | Out-Null
+        if (!(Find-Control 'Find by visual meaning (optional local AI)' 5 Edit).Current.IsEnabled) { throw 'Direct visual search unavailable' }
+        Save-Screenshot 'direct'
+        Close-Dialog 'Photo explorer'
+        Invoke-Control 'Named people'
+        Select-Control 'Synthetic Rowan' ListItem
+        Invoke-Control 'Browse confirmed photographs'
+        Find-Control ('Showing 1' + [char]0x2013 + '1') | Out-Null
+        Test-VisualEntry 'Named people' 'named-model'
+        Close-Dialog 'Photo explorer'
+        Close-Dialog 'Named people'
+        Invoke-Control 'Events'
+        Select-Control 'First outing' ListItem
+        Start-Sleep -Milliseconds 550
+        $item = @(List-Items 'Event photographs')[0]
+        $item.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        Start-Sleep -Milliseconds 600
+        Save-Screenshot 'event-first'
+        Select-Control 'Second outing' ListItem
+        Start-Sleep -Milliseconds 600
+        Save-Screenshot 'event-second'
+        if (@(List-Items 'Event photographs').Count) { throw 'Second event should be empty' }
+        Record 'Clear preview when switching to empty event' 'UI + screenshot review' 'deferred' 'Empty event confirmed. Inspect whether previous photo remains.' 'event-first.png, event-second.png' 'Event preview'
+        Select-Control 'First outing' ListItem
+        Invoke-Control 'Browse confirmed event photographs'
+        Find-Control ('Showing 1' + [char]0x2013 + '1') | Out-Null
+        Test-VisualEntry 'Events' 'event-model'
+    } finally { Stop-Desktop }
+}
+function Test-Feedback {
+    $workspace = Join-Path $evidence 'feedback\catalogue'
+    $backup = (New-Item -ItemType Directory -Path (Join-Path $evidence 'feedback\independent')).FullName
+    Start-Desktop $workspace
+    try {
+        Find-Control 'Recent scans' | Out-Null
+        Start-Sleep -Milliseconds 600
+        $text = @(Controls | ForEach-Object { $_.Current.Name }) -join ' '
+        Save-Screenshot 'feedback'
+        if ($text -match 'Completed successfully' -and $text -match 'Completed with errors' -and $text -match 'UnsupportedFormat') {
+            Record 'Earlier failure visible after later scan' 'UI' 'passed' 'Successful scan and earlier metadata error both visible.' 'feedback.png'
+        } else {
+            Record 'Earlier failure visible after later scan' 'UI' 'failed' 'Expected status or error missing.' 'feedback.png' 'Processing summary'
+        }
+        Invoke-Control 'Settings'
+        Select-Control 'Backups and performance' TabItem
+        Edit 'Default independent backup folder' $backup
+        Invoke-Control 'Save workspace settings'
+        Find-Control 'Settings saved. Reopen the workspace to apply component and performance changes.' | Out-Null
+        Save-Screenshot 'settings'
+    } finally { Stop-Desktop }
+    Start-Desktop $workspace
+    try {
+        Invoke-Control 'Settings'
+        Select-Control 'Backups and performance' TabItem
+        if ((Read-Value 'Default independent backup folder') -ne $backup) { throw 'Backup setting did not persist' }
+        Save-Screenshot 'settings-reopened'
+        Record 'Settings persist after restart' 'UI' 'passed' 'Saved default backup path reopened correctly.' 'settings.png, settings-reopened.png'
+    } finally { Stop-Desktop }
+}
+function Test-Recurring {
+    Start-Desktop $diagnosticWorkspace
+    try {
+        Invoke-Control 'Recurring people'
+        Find-Control 'Review / name selected candidate group or face' | Out-Null
+        Start-Sleep -Milliseconds 950
+        $group = @(List-Items 'Candidate people')[0]
+        $member = @(List-Items 'People photographs')[0]
+        $member.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        Save-Screenshot 'recurring-before'
+        Invoke-Control 'Review / name selected candidate group or face'
+        Select-Control 'Synthetic Rowan' ListItem
+        Start-Sleep -Milliseconds 550
+        $faces = @(List-Items 'Faces to review')
+        if ($faces.Count -ne 3) { throw 'Expected 3 faces' }
+        foreach ($face in $faces) { $face.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).AddToSelection() }
+        Invoke-Control 'Confirm entire displayed candidate group'
+        Find-Control 'Candidate group explicitly confirmed.' | Out-Null
+        Save-Screenshot 'confirmed'
+        Close-Dialog 'Named people'
+        Start-Sleep -Milliseconds 800
+        $selected = @(List-Items 'People photographs' | Where-Object { $_.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected })
+        Save-Screenshot 'recurring-after'
+        if (!$group.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected) { throw 'Candidate group lost' }
+        if (!$selected.Count) {
+            Record 'Keep current member after confirmation' 'UI' 'failed' 'Group selected, member selection cleared after group confirmation.' 'recurring-before.png, confirmed.png, recurring-after.png' 'Recurring people selection'
+        } else {
+            Record 'Keep current member after confirmation' 'UI' 'passed' 'Group and member selection retained.' 'recurring-after.png'
+        }
+    } finally { Stop-Desktop }
+}

@@ -45,6 +45,7 @@ Once the requested functionality is implemented and sufficiently verified, stop.
 - Reuse acquired models, runtimes, data packs and package caches. Remove duplicate build/publish/install outputs after verification, rather than acquiring replacements. Inspect phase6a/phase6b dependencies before touching their contents.
 - After successful validation, keep compact reports and remove reproducible synthetic datasets and temporary test workspaces once no acceptance, dependency or recovery use remains. Only mark reviewed generated fixture roots with `.cleanup-disposable`; never mark personal photographs or sidecars. Preserve explicitly retained fixture dependencies in the local protection list.
 - Keep cleanup logs, protection lists and compact evidence under ignored `.artifacts/maintenance/`. Do not commit generated artifacts. Verify protected workspace/component availability and release manifests after cleanup without processing personal photographs.
+- For automated RC2 acceptance use fresh GUID runs under ignored `.artifacts/rc2-acceptance/`. Reuse the installation and approved components. Measure repository bytes before and after and target at most 1 GiB of new persistent artifacts. Preserve hashes, compact matrices, relevant screenshots and recovery evidence. Use the scoped cleanup preview for reviewed scratch only. Keep protected resources and unresolved operations even if the budget is exceeded.
 
 ## Privacy and file safety
 

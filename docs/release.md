@@ -4,6 +4,16 @@ The owner accepts this private Windows x64 Engineering RC 1 at repository checkp
 
 Engineering RC 2 is the subsequent private defect-correction evaluation build. The accepted RC 1 package remains the historical baseline. Existing approved deferrals and all outstanding acceptance and release gates continue to apply. In RC 2, choose the anchored Publication action or Organisation action before using its preview button.
 
+## Automated functional acceptance
+
+Owner testing paused at Step 79 before sidecar publication. The [programme](programme.md) retains prior evidence and approved limits. From the repository root in an interactive Windows session run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/rc2/Run.ps1`. Use the pinned SDK, the existing package cache, installed RC2, local ExifTool and local CLIP folder listed below. The command uses a fresh synthetic run and process-local component settings. Windows must allow the application's directory handles for mutation checks. The native picker can require an interactive desktop. The harness uses UI Automation, a native button message for the folder picker, and window captures. It records failures and blocked checks and returns a nonzero exit code for either.
+
+Read `matrix.csv` under the printed run directory. Each service scenario groups its parameter cases. UI, read-only catalogue, independent file checks and simulated interruptions have separate method labels. Inspect the two event screenshots for the stale-preview check. The run also records the installed manifest, hashes, test reports and repository footprint. The owner catalogue and manually prepared source remain outside the run. Physical storage and human acceptance remain open.
+
+The 27 December 2026 staged run produced 61 passes and eight failures across 69 executed scenarios, with three blocked and two deferred. The service and installed UI both reproduced confirmed-name search failure. Direct Explorer enabled CLIP while Named people and Events opened Explorer without it. The empty second event retained the first preview. Group confirmation cleared the selected member while retaining the group. The registration error persisted after a valid edit. Two gamma-tagged PNGs and a JPEG with an ICC marker lacked previews. The 597 × 440 PNG also failed in the inspector. These inputs reproduce the symptoms without establishing the owner files' metadata.
+
+Conflicting dimensions and mixed capture precision preserved observations but left the projected values unknown. A synthetic image above the edge limit triggered `VisualResourceLimit` before OCR downsampling. A later successful scan retained the earlier metadata error in the tested summary. The recurring confirmation counter remains unverified. The installed desktop resumed and restored an injected interruption, with original and backup hashes verified. The service tests covered companion merge and recovery, embedded copies, relocation, saved places, albums, duplicate groups and filtering. Device interruption, capacity-limited storage and independent human assessment remain outstanding.
+
 ## 1. Install and prepare
 
 Use a trusted installed .NET 10 x64 runtime. From the repository, open PowerShell and set the package and short installation parent:

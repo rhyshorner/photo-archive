@@ -12,14 +12,21 @@ internal sealed class Fixture : IDisposable
 
     private readonly bool preserve;
 
-    public Fixture(bool preserve = false)
+    public Fixture(bool preserve = false, Guid? acceptanceRun = null, string scenario = "fixture")
     {
         this.preserve = preserve;
+        if (scenario is not ("fixture" or "diagnostics" or "recovery" or "feedback"))
+            throw new ArgumentException("Unknown fixture type.", nameof(scenario));
+        Base = acceptanceRun is { } run
+            ? Path.Combine(Path.GetDirectoryName(FixtureRoot)!, "rc2-acceptance", run.ToString("N"), scenario)
+            : Path.Combine(FixtureRoot, Guid.NewGuid().ToString("N"));
+        if (acceptanceRun.HasValue && (!preserve || Directory.Exists(Base)))
+            throw new InvalidOperationException("Acceptance requires a fresh, isolated fixture.");
         Directory.CreateDirectory(Archive);
         Store = new SqliteCatalogue(Catalogue, Clock);
     }
 
-    public string Base { get; } = Path.Combine(FixtureRoot, Guid.NewGuid().ToString("N"));
+    public string Base { get; }
     public string Archive => Path.Combine(Base, "archive");
     public string Catalogue => Path.Combine(Base, "catalogue");
     public Clock Clock { get; } = new();

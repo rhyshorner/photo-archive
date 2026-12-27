@@ -17,7 +17,7 @@ namespace PhotoArchive.InventoryTests;
 
 public sealed class CompletionDiscoveryTests
 {
-    private static async Task<(Guid Source, WindowsArchiveFileSystem Files)> Seed(Fixture fixture)
+    internal static async Task<(Guid Source, WindowsArchiveFileSystem Files)> Seed(Fixture fixture)
     {
         var bytes = VisualFixtures.Encode(240, 160, VisualFixtures.Pattern);
         foreach (var name in new[] { "one.png", "two.png", "three.png" }) File.WriteAllBytes(Path.Combine(fixture.Archive, name), bytes);

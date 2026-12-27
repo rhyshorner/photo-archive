@@ -3,6 +3,7 @@
 param(
     [switch]$Execute,
     [switch]$IncludeSyntheticFixtures,
+    [ValidatePattern('^[a-f0-9]{32}$')][string]$AcceptanceRun,
     [string[]]$WorkspacePath = @(),
     [string[]]$ProtectedPath = @(),
     [string]$CurrentRelease = 'engineering-rc-2',
@@ -84,7 +85,11 @@ foreach ($scope in @('Process','User','Machine')) {
     }
 }
 $workspaces = @($WorkspacePath)
-if ($env:LOCALAPPDATA) { $workspaces += Join-Path $env:LOCALAPPDATA 'PhotoArchive' }
+if ($env:LOCALAPPDATA) {
+    $default = Join-Path $env:LOCALAPPDATA 'PhotoArchive'
+    Protect $default
+    if (!$AcceptanceRun) { $workspaces += $default }
+}
 foreach ($workspace in $workspaces) {
     Protect $workspace
     $settings = Join-Path $workspace 'workspace-settings.json'
@@ -116,6 +121,14 @@ function Candidate([string]$relative, [string]$kind) {
     if (-not (Within $root $path) -or $path -eq $root -or $path -eq $artifacts) { throw 'Unsafe cleanup root.' }
     if (Test-Path -LiteralPath $path) { $candidates.Add([pscustomobject]@{Path=$path;Kind=$kind}) }
 }
+if ($AcceptanceRun) {
+    # An isolated run never selects other builds, releases, fixtures or evidence.
+    $scratch = ".artifacts/rc2-acceptance/$AcceptanceRun/scratch"
+    Assert-PlainPath (Join-Path $root $scratch)
+    if (Test-Path -LiteralPath (Join-Path $root "$scratch/.cleanup-disposable") -PathType Leaf) {
+        Candidate $scratch 'Synthetic'
+    }
+} else {
 foreach ($parent in @('src','tools','tests')) {
     foreach ($project in Get-ChildItem -LiteralPath (Join-Path $root $parent) -Directory) {
         foreach ($output in @('bin','obj')) { Candidate "$parent/$($project.Name)/$output" 'Build' }
@@ -188,6 +201,7 @@ if ($IncludeSyntheticFixtures) {
         Candidate '.artifacts/phase6c/scale-desktop' 'Synthetic'
     }
 }
+}
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss-fff'
 $evidenceRoot = Join-Path $artifacts "maintenance/evidence/$stamp"
 $removed = [long]0
@@ -217,6 +231,7 @@ foreach ($candidate in $candidates) {
         foreach ($file in $files) {
             $size += $file.Length
             $local = $file.FullName.Substring($path.Length)
+            if ($AcceptanceRun -and $local -notmatch '^\\(\.cleanup-disposable|catalogue\.sqlite|operations\.jsonl)$') { $unsafe = $true }
             if ($file.Name -eq 'workspace-settings.json' -or $local -match '(?i)[\\/][^\\/]*(backup|recovery|journal)[^\\/]*([\\/]|$)') { $unsafe = $true }
             if ($candidate.Kind -ne 'Synthetic' -and ($file.Name -match '(?i)\.(sqlite|db)(-wal|-shm|-journal)?$|\.(onnx|gguf|safetensors|traineddata|jpe?g|png|tiff?|webp|dng|xmp)$')) { $unsafe = $true }
         }
