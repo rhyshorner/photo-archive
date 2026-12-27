@@ -92,7 +92,13 @@ internal sealed class DescriptionWindow : Window
         long? job = null;
         void Invalidate() { prepared = null; start.IsEnabled = folder.Tag is not null && operations.Any(o => o.IsChecked == true); }
         recursive.IsCheckedChanged += (_, _) => Invalidate();
-        register.IsCheckedChanged += (_, _) => Invalidate();
+        register.IsCheckedChanged += (_, _) =>
+        {
+            Invalidate();
+            if (source is null && register.IsVisible)
+                status.Text = register.IsChecked == true ? "Registration approved. Choose operations for this folder." :
+                    "Approve registration of the selected new folder before starting.";
+        };
         force.IsCheckedChanged += (_, _) => Invalidate();
         models.SelectionChanged += (_, _) => Invalidate();
         models.SelectionChanged += async (_, _) => await ShowDependenciesAsync();
@@ -230,19 +236,12 @@ internal sealed class DescriptionWindow : Window
         {
             if (!job.HasValue) return;
             var stages = store.ProcessingJobs(job.Value);
-            var current = stages.FirstOrDefault(s => s.State != JobState.Completed) ?? stages.Last();
+            if (stages.Count == 0) return;
             var active = stages.Where(s => s.State < JobState.Completed).ToArray();
             jobButtons[JobAction.Pause].IsEnabled = active.Any(s => s.State is JobState.Queued or JobState.Running or JobState.Waiting);
             jobButtons[JobAction.Resume].IsEnabled = active.Any(s => s.State is JobState.Paused or JobState.Waiting);
             jobButtons[JobAction.Cancel].IsEnabled = active.Length > 0;
-            var processed = current.Candidates + current.Skipped + current.Errors;
-            var rate = current.Candidates / Math.Max(1, current.Elapsed.TotalSeconds);
-            var overall = current with { Errors = stages.Sum(s => s.Errors), Partial = stages.Any(s => s.Partial || s.Unsupported > 0) };
-            var unit = current.Kind == JobKind.RecurringPeople ? "face instances" : "images";
-            status.Text = $"{ProcessingFeedback.Outcome(overall)} · {current.Candidates} successful · {current.Skipped} reused · {current.Errors} failed in {current.Kind}\n" +
-                $"{rate * 60:F1} successful {unit}/min · " +
-                (rate > 0 ? $"approximately {TimeSpan.FromSeconds(Math.Max(0, eligible - processed) / rate):g} remaining · " : "") +
-                current.LastError + "\n" + string.Join("\n", stages.Select(ProcessingFeedback.Stage)) + "\n" + store.ProcessingIssues(job.Value);
+            status.Text = ProcessingFeedback.Workflow(stages, eligible) + "\n" + store.ProcessingIssues(job.Value);
         };
         Opened += (_, _) => timer.Start();
         Opened += async (_, _) => await ShowDependenciesAsync();

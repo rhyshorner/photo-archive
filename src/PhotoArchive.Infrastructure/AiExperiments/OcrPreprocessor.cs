@@ -6,7 +6,7 @@ namespace PhotoArchive.Infrastructure.AiExperiments;
 
 public static class OcrPreprocessor
 {
-    public static string Identity => "ocr-fullframe-srgb-gray127-box2048-png-v1/" + SkiaImageDecoder.DefaultPolicy.Decoder;
+    public static string Identity => "ocr-fullframe-srgb-gray127-jpeg-scaled-box2048-png-v2/" + SkiaImageDecoder.DefaultPolicy.Decoder;
 
     public static OcrInput Prepare(DecodedImage image, CancellationToken cancellation)
     {

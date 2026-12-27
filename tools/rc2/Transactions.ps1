@@ -52,7 +52,7 @@ function Test-ReviewAndPublication {
         Invoke-Control 'Approve and execute / resume'
         Find-Control 'Operation completed and verified. Originals retained.' 20 | Out-Null
         Save-Screenshot 'publication'
-        Record 'Create approved XMP companion' 'UI' 'passed' 'RC2 reported verified completion.' 'publication.png'
+        Record 'Create approved XMP companion' 'UI' 'passed' 'RC3 reported verified completion.' 'publication.png'
     } finally { Stop-Desktop }
     Verify-Publication
 }

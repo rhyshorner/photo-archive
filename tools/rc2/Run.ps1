@@ -3,12 +3,12 @@ param()
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot\..\..").Path
 $artifacts = Join-Path $root '.artifacts'
-$installation = Join-Path $artifacts 'irc2\PhotoArchive-engineering-rc-2'
+$installation = Join-Path $artifacts 'irc3\PhotoArchive-engineering-rc-3'
 $exif = Join-Path $artifacts 'exiftool\exiftool-13.66_64\exiftool.exe'
 $clip = Join-Path $artifacts 'semantic-model\clip-vit-base-patch32'
 $project = Join-Path $root 'tests\PhotoArchive.InventoryTests\PhotoArchive.InventoryTests.csproj'
 $run = [guid]::NewGuid().ToString('N')
-$evidence = Join-Path $artifacts "rc2-acceptance\$run"
+$evidence = Join-Path $artifacts "rc3-acceptance\$run"
 $fixture = Join-Path $evidence 'fixture'
 $diagnosticWorkspace = Join-Path $evidence 'diagnostics\catalogue'
 $rows = @()
@@ -24,7 +24,6 @@ function Record($scenario,$method,$status,$actual,$reference,$defect='') {
     }
 }
 function Add-Outstanding {
-    Record 'Recurring confirmation counters' 'UI' 'blocked' 'No independent confirmation counter in the synthetic group view.' 'recurring-before.png, recurring-after.png'
     Record 'Capacity-limited volume and cross-volume refusal' 'physical storage' 'blocked' 'Requires two disposable fixed NTFS volumes.' 'docs/release.md section 8'
     Record 'Device interruption and reconnect' 'physical storage' 'blocked' 'Requires spare hardware and controlled interruption.' 'docs/release.md section 8'
     Record 'Usability, accessibility and final product acceptance' 'human' 'deferred' 'Independent participants, assistive technology and owner judgement outstanding.' 'docs/release.md section 8'
@@ -37,12 +36,14 @@ function Save-Report {
 function Check-Installation {
     $manifest = Join-Path $installation 'manifest.json'
     $digest = (Get-FileHash -LiteralPath $manifest).Hash
-    if ($digest -ne '2F08FF04E33DCB0E965C0C34C53331A21CDD72AE909DDC23DF00B3E239E9CD67') { throw 'Wrong RC2 manifest' }
-    foreach ($file in (Get-Content -Raw $manifest | ConvertFrom-Json).Files) {
+    $package = Join-Path $artifacts 'release\PhotoArchive-win-x64-engineering-rc-3\manifest.json'
+    $data = Get-Content -Raw -Encoding UTF8 $manifest | ConvertFrom-Json
+    if ($digest -ne (Get-FileHash -LiteralPath $package).Hash -or $data.Version -ne 'engineering-rc-3' -or $data.SourceDirty) { throw 'Wrong RC3 manifest' }
+    foreach ($file in $data.Files) {
         $path = Join-Path $installation $file.Path
         if ((Get-FileHash -LiteralPath $path).Hash -ne $file.SHA256) { throw 'Installed payload mismatch' }
     }
-    Record 'RC2 installed payload matches manifest' 'SHA256' 'passed' '169 files matched' 'manifest.json'
+    Record 'RC3 installed payload matches manifest' 'SHA256' 'passed' "$($data.Files.Count) files matched" 'manifest.json'
     Copy-Item -LiteralPath $manifest -Destination $evidence
 }
 function Measure-Repository {
@@ -80,7 +81,9 @@ $previous = @(Get-ChildItem Env:PHOTOARCHIVE_*)
 try {
     foreach ($variable in $previous) { Remove-Item -LiteralPath "Env:$($variable.Name)" }
     $env:PHOTOARCHIVE_EXIFTOOL = $exif
-    $env:PHOTOARCHIVE_RC2_RUN = $run
+    $env:PHOTOARCHIVE_RC3_RUN = $run
+    $env:PHOTOARCHIVE_OCR_DATA = Join-Path $artifacts 'ocr\tessdata'
+    $env:PHOTOARCHIVE_OCR_HOST = Join-Path $installation 'app\PhotoArchive.Desktop.exe'
     . "$PSScriptRoot\Service.ps1"
     . "$PSScriptRoot\Verify.ps1"
     . "$PSScriptRoot\Transactions.ps1"
@@ -95,6 +98,7 @@ try {
     try { . "$PSScriptRoot\Desktop.ps1" } catch { Record 'Desktop automation' 'UI' 'blocked' $_.Exception.Message 'setup.trx' }
     if (Get-Command Start-Desktop -ErrorAction SilentlyContinue) {
         Run-Journey 'Registration' { Test-Registration }
+        Run-Journey 'Registration approval' { Test-RegistrationApproval }
         Run-Journey 'Review and XMP publication' { Test-ReviewAndPublication }
         Run-Journey 'Restart and restore' { Test-Recovery }
         Run-Journey 'Rendering previews' { Test-Previews }
@@ -107,7 +111,7 @@ try {
     Check-DiagnosticHashes
     Add-Outstanding
 } finally {
-    foreach ($key in 'PHOTOARCHIVE_EXIFTOOL','PHOTOARCHIVE_RC2_RUN') { Remove-Item -LiteralPath "Env:$key" -ErrorAction SilentlyContinue }
+    foreach ($key in 'PHOTOARCHIVE_EXIFTOOL','PHOTOARCHIVE_RC3_RUN','PHOTOARCHIVE_OCR_DATA','PHOTOARCHIVE_OCR_HOST') { Remove-Item -LiteralPath "Env:$key" -ErrorAction SilentlyContinue }
     foreach ($variable in $previous) { Set-Item -LiteralPath "Env:$($variable.Name)" -Value $variable.Value }
     Save-Report
     $preview = & "$root\tools\Clean-Artifacts.ps1" -AcceptanceRun $run -IncludeSyntheticFixtures

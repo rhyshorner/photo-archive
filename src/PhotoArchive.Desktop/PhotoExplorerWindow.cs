@@ -33,7 +33,17 @@ internal sealed class PhotoExplorerWindow : Window
             PropertyChanged?.Invoke(this, new(nameof(PreviewStatus)));
         }
     }
-    public PhotoExplorerWindow(SqliteCatalogue store, ISemanticProvider? provider = null, Guid? person = null, Guid? eventId = null, Guid? albumId = null)
+    internal static Task OpenAsync(Window owner, SqliteCatalogue store, Guid? person = null, Guid? eventId = null, Guid? albumId = null)
+    {
+        // All modal entry points belong to the same workspace window.
+        WindowBase? root = owner;
+        while (root is not null and not MainWindow) root = root.Owner;
+        if (root is not MainWindow main || !ReferenceEquals(main.Model.Descriptions, store))
+            throw new InvalidOperationException("Photo explorer requires its owning workspace.");
+        return new PhotoExplorerWindow(store, main.Model.Semantic, person, eventId, albumId).ShowDialog(owner);
+    }
+
+    private PhotoExplorerWindow(SqliteCatalogue store, ISemanticProvider? provider, Guid? person, Guid? eventId, Guid? albumId)
     {
         Title = "Photo explorer"; Width = 1150; Height = 800; MinWidth = 660; MinHeight = 480;
         var sources = store.Sources(); var source = new ComboBox { ItemsSource = new[] { "All sources" }.Concat(sources.Select(s => s.Name)).ToArray(), SelectedIndex = 0 };
@@ -70,6 +80,7 @@ internal sealed class PhotoExplorerWindow : Window
         cards.ItemTemplate = new FuncDataTemplate<Card>((card, _) =>
         {
             var image = new Image { Stretch = Stretch.Uniform };
+            Avalonia.Automation.AutomationProperties.SetName(image, $"Preview: {card?.Photo.Name}");
             image.Bind(Image.SourceProperty, new Binding(nameof(Card.Image)));
             var placeholder = new TextBlock { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, TextWrapping = TextWrapping.Wrap };
             placeholder.Bind(TextBlock.TextProperty, new Binding(nameof(Card.PreviewStatus)));

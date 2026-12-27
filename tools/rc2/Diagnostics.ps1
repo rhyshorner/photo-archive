@@ -7,6 +7,7 @@ function Test-Previews {
         Save-Screenshot 'gallery'
         $unavailable = @(Controls | Where-Object { $_.Current.Name -eq 'Preview unavailable' }).Count
         foreach ($name in 'gamma.png','icc.jpg','small.png') { Find-Control $name 5 ListItem | Out-Null }
+        $previews = @(Controls | Where-Object { $_.Current.Name -like 'Preview: *' -and !$_.Current.IsOffscreen }).Count
         Select-Control 'gamma.png' ListItem
         Invoke-Control 'Inspect photograph'
         Start-Sleep -Milliseconds 900
@@ -15,7 +16,7 @@ function Test-Previews {
         if ($unavailable -or $missing) {
             Record 'Tagged image previews' 'UI' 'failed' "$unavailable unavailable of six. Inspector unavailable messages for 597 x 440 PNG: $missing." 'gallery.png, inspector.png' 'Rendering metadata'
         } else {
-            Record 'Tagged image previews' 'UI' 'passed' 'No unavailable previews reported.' 'gallery.png, inspector.png'
+            Record 'Tagged image previews' 'UI' 'passed' "No unavailable previews reported. $previews visible preview controls." 'gallery.png, inspector.png'
         }
     } finally { Stop-Desktop }
 }
@@ -79,15 +80,44 @@ function Test-Events {
         $item.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
         Start-Sleep -Milliseconds 600
         Save-Screenshot 'event-first'
+        $first = @(Controls | Where-Object { $_.Current.Name -like 'Event preview: *' -and !$_.Current.IsOffscreen })
         Select-Control 'Second outing' ListItem
         Start-Sleep -Milliseconds 600
         Save-Screenshot 'event-second'
         if (@(List-Items 'Event photographs').Count) { throw 'Second event should be empty' }
-        Record 'Clear preview when switching to empty event' 'UI + screenshot review' 'deferred' 'Empty event confirmed. Inspect whether previous photo remains.' 'event-first.png, event-second.png' 'Event preview'
+        $remaining = @(Controls | Where-Object { $_.Current.Name -like 'Event preview: *' -and !$_.Current.IsOffscreen })
+        if ($first.Count -eq 1 -and !$remaining.Count) {
+            Record 'Clear preview when switching to empty event' 'UI' 'passed' 'Previous preview cleared with empty membership.' 'event-first.png, event-second.png'
+        } elseif ($remaining.Count) {
+            Record 'Clear preview when switching to empty event' 'UI' 'failed' 'Stale preview remains.' 'event-first.png, event-second.png' 'Event preview'
+        } else {
+            Record 'Clear preview when switching to empty event' 'UI + screenshot review' 'deferred' 'Inspect previous and empty-event captures.' 'event-first.png, event-second.png' 'Event preview'
+        }
+        Select-Control 'Third outing' ListItem
+        Start-Sleep -Milliseconds 550
+        $other = @(List-Items 'Event photographs')[0]
+        $otherName = $other.Current.Name
+        $other.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        Select-Control 'First outing' ListItem
+        Select-Control 'Third outing' ListItem
+        Start-Sleep -Milliseconds 600
+        $current = @(List-Items 'Event photographs')
+        if ($current.Count -ne 1 -or $current[0].Current.Name -ne $otherName) { throw 'Event membership mismatch' }
+        $current[0].GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        Start-Sleep -Milliseconds 500
+        Save-Screenshot 'event-third'
+        Record 'Rapid event switching' 'UI' 'passed' 'Correct membership after rapid switching.' 'event-third.png'
         Select-Control 'First outing' ListItem
         Invoke-Control 'Browse confirmed event photographs'
         Find-Control ('Showing 1' + [char]0x2013 + '1') | Out-Null
         Test-VisualEntry 'Events' 'event-model'
+        Close-Dialog 'Photo explorer'
+        Close-Dialog 'Events'
+        Invoke-Control 'Albums'
+        Select-Control 'Synthetic album' ListItem
+        Invoke-Control 'Browse album photographs'
+        Find-Control ('Showing 1' + [char]0x2013 + '1') | Out-Null
+        Test-VisualEntry 'Albums' 'album-model'
     } finally { Stop-Desktop }
 }
 function Test-Feedback {
@@ -136,9 +166,19 @@ function Test-Recurring {
         $faces = @(List-Items 'Faces to review')
         if ($faces.Count -ne 3) { throw 'Expected 3 faces' }
         foreach ($face in $faces) { $face.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).AddToSelection() }
+        Assert-Counts 3 1 0 2
         Invoke-Control 'Confirm entire displayed candidate group'
         Find-Control 'Candidate group explicitly confirmed.' | Out-Null
+        Assert-Counts 3 3 0 0
         Save-Screenshot 'confirmed'
+        $faces = @(List-Items 'Faces to review')
+        $faces[0].GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        Invoke-Control 'Remove selected associations'
+        Assert-Counts 1 2 0 1
+        Invoke-Control 'Reject selected faces'
+        Assert-Counts 1 2 1 0
+        Save-Screenshot 'rejected'
+        Record 'Recurring confirmation counters' 'UI' 'passed' 'Selected, confirmed, rejected and remaining counts matched the three current faces throughout review.' 'confirmed.png, rejected.png'
         Close-Dialog 'Named people'
         Start-Sleep -Milliseconds 800
         $selected = @(List-Items 'People photographs' | Where-Object { $_.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected })
@@ -150,4 +190,12 @@ function Test-Recurring {
             Record 'Keep current member after confirmation' 'UI' 'passed' 'Group and member selection retained.' 'recurring-after.png'
         }
     } finally { Stop-Desktop }
+}
+function Assert-Counts([int]$chosen,[int]$confirmed,[int]$rejected,[int]$remaining) {
+    $expected = "$chosen selected * $confirmed confirmed * $rejected rejected * $remaining remaining on this page*"
+    for ($attempt = 0; $attempt -lt 6; $attempt++) {
+        if (@(Controls | Where-Object { $_.Current.Name -like $expected }).Count -eq 1) { return }
+        Start-Sleep -Milliseconds 250
+    }
+    throw "Missing expected review counts: $expected"
 }

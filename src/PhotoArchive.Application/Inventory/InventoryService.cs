@@ -10,13 +10,16 @@ public sealed class InventoryService(IInventoryStore store, IArchiveFileSystem f
     public long Enqueue(Guid source) => store.Enqueue(source);
     public bool Control(long job, JobAction action) => store.Control(job, action);
 
+    public const string SourceNameError = "Enter a source name of 1 to 120 characters.";
+    public static bool ValidSourceName(string? value) => !string.IsNullOrWhiteSpace(value) && value.Trim().Length <= 120;
+
     public StorageSource Register(string path, string displayName)
     {
         var selected = ArchivePaths.NormalizeRoot(path);
         CheckWorkspace(selected);
-        if (string.IsNullOrWhiteSpace(displayName) || displayName.Trim().Length > 120)
+        if (!ValidSourceName(displayName))
         {
-            throw new InventoryPolicyException("Enter a source name of 1 to 120 characters.");
+            throw new InventoryPolicyException(SourceNameError);
         }
 
         var evidence = RequireEvidence(fileSystem.Probe(selected));

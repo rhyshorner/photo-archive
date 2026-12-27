@@ -18,7 +18,7 @@ internal sealed class Fixture : IDisposable
         if (scenario is not ("fixture" or "diagnostics" or "recovery" or "feedback"))
             throw new ArgumentException("Unknown fixture type.", nameof(scenario));
         Base = acceptanceRun is { } run
-            ? Path.Combine(Path.GetDirectoryName(FixtureRoot)!, "rc2-acceptance", run.ToString("N"), scenario)
+            ? Path.Combine(Path.GetDirectoryName(FixtureRoot)!, "rc3-acceptance", run.ToString("N"), scenario)
             : Path.Combine(FixtureRoot, Guid.NewGuid().ToString("N"));
         if (acceptanceRun.HasValue && (!preserve || Directory.Exists(Base)))
             throw new InvalidOperationException("Acceptance requires a fresh, isolated fixture.");

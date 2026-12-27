@@ -97,8 +97,18 @@ internal sealed partial class MetadataInspector : Window
         Bitmap? image = null;
         PhotoHit? hit = null;
         var date = record?.Projection.CaptureDate;
-        PhotographDetails.Text = $"{row.Name}\n{row.Source}\n{date ?? "Capture date not available"}\n{record?.Projection.Format ?? row.Format}\n" +
-            (record?.Projection.Width is int width && record.Projection.Height is int height ? $"{width} × {height} pixels" : "Dimensions not available") +
+        var dateLabel = date ?? "Capture date not available";
+        if (date is not null && record?.Conflicts.Contains("date/capture") == true)
+            dateLabel += " (agreed calendar date only · capture details differ)";
+        var dimensions = "Dimensions not available";
+        if (record?.Projection.Width is int width && record.Projection.Height is int height)
+        {
+            dimensions = $"{width} × {height} encoded pixels";
+            var orientations = record.Assertions.Where(a => a.Field == "orientation").Select(a => a.Value.GetInt32()).Distinct().ToArray();
+            if (orientations.Length == 1 && orientations[0] >= 5) dimensions += $" · {height} × {width} oriented";
+        }
+        PhotographDetails.Text = $"{row.Name}\n{row.Source}\n{dateLabel}\n{record?.Projection.Format ?? row.Format}\n" +
+            dimensions +
             "\n" + ProcessingFeedback.MetadataInformation(record?.Status ?? row.MetadataState) +
             "\nA missing camera location is unknown. It does not establish a processing failure.";
         async Task ReadReview()

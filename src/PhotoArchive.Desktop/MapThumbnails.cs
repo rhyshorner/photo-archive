@@ -9,7 +9,7 @@ namespace PhotoArchive.Desktop;
 
 internal sealed class MapThumbnails(SqliteCatalogue store)
 {
-    private readonly SemaphoreSlim slots = new(2);
+    private static readonly SemaphoreSlim slots = new(2);
     private readonly Dictionary<(Guid Photo, long Revision, int Edge), byte[]> cache = [];
     public void Clear() { lock (cache) cache.Clear(); }
 
@@ -35,7 +35,7 @@ internal sealed class MapThumbnails(SqliteCatalogue store)
                     stamp.CreatedTicks != target.CreatedAt?.UtcTicks || stamp.Attributes != target.Attributes)
                     throw new ArchiveReadException("PreviewChanged");
                 lock (cache) if (cache.TryGetValue(key, out var saved)) return saved;
-                var decoder = new SkiaImageDecoder(store.VisualPolicy);
+                var decoder = SkiaImageDecoder.ForBrowsing(store.VisualPolicy, maximumEdge);
                 var bytes = new ModelPreprocessor(decoder).Prepare(handle.Decode(decoder, token), maximumEdge, token).Png.ToArray();
                 if (handle.Observe() != stamp || !handle.StillBound()) throw new ArchiveReadException("PreviewChanged");
                 token.ThrowIfCancellationRequested();

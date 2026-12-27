@@ -29,6 +29,7 @@ internal sealed class EventsWindow : Window
         var photos = new ListBox { Height = 210, SelectionMode = SelectionMode.Multiple };
         photos.ItemTemplate = new FuncDataTemplate<EventPhoto>((p, _) => new TextBlock { Text = p is null ? "" : $"{p.Photo.Name} · {p.Decision}\n{p.Photo.CaptureDate ?? "Unknown date"} · {(p.Current ? p.Evidence : "Stale evidence; review again")}{(p.CompetingProposals > 0 ? $" ? {p.CompetingProposals} competing proposals" : "")}", TextWrapping = TextWrapping.Wrap });
         var preview = new Image { Height = 140, Stretch = Stretch.Uniform, IsVisible = false }; var previous = new Button { Content = "Previous photographs" }; var next = new Button { Content = "Next photographs" };
+        Avalonia.Automation.AutomationProperties.SetName(preview, "Event photograph preview");
         var accept = new Button { Content = "Confirm selected memberships" }; var reject = new Button { Content = "Reject selected memberships" }; var add = new Button { Content = selection is { Count: > 1 } ? $"Add {selection.Count} selected photographs" : "Add selected explorer photograph", IsVisible = photograph is not null };
         var enrich = new Button { Content = "Create event-enriched description" };
         var browse = new Button { Content = "Browse confirmed event photographs" }; var inspect = new Button { Content = "Inspect photograph" };
@@ -42,6 +43,19 @@ internal sealed class EventsWindow : Window
         var lifetime = new CancellationTokenSource(); var token = lifetime.Token; CancellationTokenSource? discovery = null; var thumbs = new MapThumbnails(store); Bitmap? bitmap = null; var generation = 0; var membershipGeneration = 0; var offset = 0; var eventOffset = 0; bool busy = false;
         ArchiveEvent? Selected() => events.SelectedItem as ArchiveEvent;
         EventPhoto[] SelectedPhotos() => photos.SelectedItems!.OfType<EventPhoto>().ToArray();
+        CancellationTokenSource? previewLoad = null;
+        void ClearPreview()
+        {
+            generation++;
+            previewLoad?.Cancel();
+            previewLoad?.Dispose();
+            previewLoad = null;
+            preview.Source = null;
+            preview.IsVisible = false;
+            Avalonia.Automation.AutomationProperties.SetName(preview, "Event photograph preview");
+            bitmap?.Dispose();
+            bitmap = null;
+        }
         async Task Safe(Func<Task> work)
         {
             if (busy || token.IsCancellationRequested) return; busy = true;
@@ -59,7 +73,10 @@ internal sealed class EventsWindow : Window
         async Task LoadPhotos()
         {
             var request = ++membershipGeneration;
-            if (Selected() is not { } e) { photos.ItemsSource = null; return; }
+            ClearPreview();
+            photos.SelectedItems!.Clear();
+            photos.ItemsSource = null;
+            if (Selected() is not { } e) return;
             var pageOffset = offset;
             var list = await Task.Run(() => store.EventPhotos(e.Id, pageOffset), token);
             if (token.IsCancellationRequested || request != membershipGeneration || Selected()?.Id != e.Id) return; photos.ItemsSource = list; next.IsEnabled = list.Count == 100; previous.IsEnabled = offset > 0;
@@ -67,7 +84,7 @@ internal sealed class EventsWindow : Window
         events.SelectionChanged += async (_, _) =>
         {
             if (Selected() is { } e) { title.Text = e.Name; type.Text = e.Type; confirmed.IsChecked = e.Confirmed; parent.SelectedItem = (parent.ItemsSource as IEnumerable<ArchiveEvent>)?.FirstOrDefault(p => p.Id == e.Parent); status.Text = e.Evidence ?? "Manually created event."; }
-            offset = 0; photos.ItemsSource = null; approveMerge.IsChecked = false; try { await LoadPhotos(); } catch (OperationCanceledException) { } catch (Microsoft.Data.Sqlite.SqliteException) { status.Text = "Refresh event photographs."; }
+            offset = 0; approveMerge.IsChecked = false; try { await LoadPhotos(); } catch (OperationCanceledException) { } catch (Microsoft.Data.Sqlite.SqliteException) { status.Text = "Refresh event photographs."; }
         };
         var find = new Button { Content = "Find events" }; find.Click += async (_, _) => await Safe(async () => { eventOffset = 0; await Refresh(); });
         var more = new Button { Content = "More events" }; more.Click += async (_, _) => await Safe(async () => { eventOffset += 200; await Refresh(); });
@@ -87,12 +104,26 @@ internal sealed class EventsWindow : Window
         add.Click += async (_, _) => await Safe(async () => { if (Selected() is not { } e || photograph is not { } h) return; await Task.Run(() => store.AssociatePhotosToEvent(e.Id, (selection ?? [h]).Select(p => (p.Id, p.Revision)).ToArray()), token); await LoadPhotos(); status.Text = "Selected photographs associated with event."; });
         previous.Click += async (_, _) => await Safe(async () => { offset = Math.Max(0, offset - 100); await LoadPhotos(); }); next.Click += async (_, _) => await Safe(async () => { offset += 100; await LoadPhotos(); });
         enrich.Click += async (_, _) => await Safe(async () => { if (SelectedPhotos().FirstOrDefault() is not { } p) return; var result=await Task.Run(()=>store.EnrichWithConfirmedPeople(p.Photo.Id,includePeople:false,includeEvents:true),token);status.Text=result.Text; });
-        browse.Click += async (_, _) => { if (Selected() is { Confirmed: true } e) await new PhotoExplorerWindow(store, eventId: e.Id).ShowDialog(this); else status.Text = "Confirm the event before browsing confirmed memberships."; };
+        browse.Click += async (_, _) => { if (Selected() is { Confirmed: true } e) await PhotoExplorerWindow.OpenAsync(this, store, eventId: e.Id); else status.Text = "Confirm the event before browsing confirmed memberships."; };
         photos.SelectionChanged += async (_, _) =>
         {
-            var request = ++generation; preview.Source = null; preview.IsVisible = false; bitmap?.Dispose(); bitmap = null;
-            if (SelectedPhotos().FirstOrDefault() is not { } p) return;
-            try { var h = p.Photo; var bytes = await thumbs.Read(new(h.Row, h.Id, h.SourceId, h.Name, h.Path, ""), token); if (token.IsCancellationRequested || request != generation) return; using var stream = new MemoryStream(bytes); bitmap = new Bitmap(stream); preview.Source = bitmap; preview.IsVisible = true; }
+            ClearPreview();
+            if (Selected() is not { } selectedEvent || SelectedPhotos().FirstOrDefault() is not { } p) return;
+            var request = generation;
+            previewLoad = CancellationTokenSource.CreateLinkedTokenSource(token);
+            var ct = previewLoad.Token;
+            try
+            {
+                var h = p.Photo;
+                var bytes = await thumbs.Read(new(h.Row, h.Id, h.SourceId, h.Name, h.Path, ""), ct);
+                if (ct.IsCancellationRequested || request != generation || Selected()?.Id != selectedEvent.Id ||
+                    SelectedPhotos().FirstOrDefault()?.Photo.Id != h.Id) return;
+                using var stream = new MemoryStream(bytes);
+                bitmap = new Bitmap(stream);
+                preview.Source = bitmap;
+                Avalonia.Automation.AutomationProperties.SetName(preview, $"Event preview: {h.Name}");
+                preview.IsVisible = true;
+            }
             catch (Exception e) when (e is OperationCanceledException or IOException or UnauthorizedAccessException or InventoryPolicyException) { }
         };
         inspect.Click += async (_, _) => { if (SelectedPhotos().FirstOrDefault() is not { } p) return; var h = p.Photo; await new MetadataInspector(new(h.Id, h.Name, h.Path, h.Source, "", "", "", h.Availability.ToString(), h.Metadata, ""), store.ReadMetadata(h.Id), store.ReadDescription(h.Id), store.ReadOcr(h.Id), store.ReadGeography(h.Id), catalogue: store).ShowDialog(this); };
@@ -118,6 +149,6 @@ internal sealed class EventsWindow : Window
         var right = new StackPanel { Spacing = 7, Children = { new TextBlock { Text = "Event photographs", FontWeight = FontWeight.SemiBold }, photos, new WrapPanel { Children = { previous, next } }, preview, new WrapPanel { Children = { accept, reject, add, inspect, browse, enrich } }, status } };
         left.Margin = new Thickness(0, 0, 12, 0); right.Margin = new Thickness(0, 0, 12, 0);
         var root = new Grid { Margin = new Thickness(15), ColumnDefinitions = new ColumnDefinitions("2*,3*"), ColumnSpacing = 15, Children = { new ScrollViewer { HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled, Content = left }, new ScrollViewer { HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled, Content = right } } }; Grid.SetColumn(root.Children[1], 1); Content = root;
-        Opened += async (_, _) => { timer.Start(); await Safe(() => Refresh()); }; Closed += (_, _) => { timer.Stop(); lifetime.Cancel(); discovery?.Cancel(); bitmap?.Dispose(); thumbs.Clear(); };
+        Opened += async (_, _) => { timer.Start(); await Safe(() => Refresh()); }; Closed += (_, _) => { timer.Stop(); lifetime.Cancel(); discovery?.Cancel(); ClearPreview(); thumbs.Clear(); };
     }
 }

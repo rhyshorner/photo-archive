@@ -2,6 +2,7 @@ $checks = @(
     'Private_review_replacement_preserves_conflicting_observations_and_files_across_restart'
     'Publication_names_require_opt_in_but_reviewed_free_text_is_literal'
     'Confirmed_name_in_general_text_search_matches_dedicated_people_filter'
+    'Name_search_deduplicates_faces_and_excludes_rejected_and_stale_decisions'
     'Png_gamma_metadata_triggers_rendering_gate_independent_of_size'
     'Jpeg_icc_marker_triggers_rendering_gate'
     'Explicit_sidecar_publication_verifies_backup_original_and_round_trip_and_refuses_existing_companion'
@@ -41,7 +42,12 @@ $checks = @(
     'Real_sidecar_discovery_handles_collisions_full_name_and_independent_edits'
     'Offline_reconnect_drive_change_and_replacement_require_correct_identity'
     'Overlapping_roots_workspace_and_unsafe_entries_are_rejected'
-    'Conflicting_dimensions_and_capture_precision_preserve_evidence_but_hide_projection'
+    'Conflicting_dimensions_and_capture_precision_preserve_evidence_but_resolve_projection'
+    'Only_agreed_calendar_precision_is_projected'
+    'Camera_jpeg_scales_before_allocation_and_keeps_orientation_for_browsing_and_ocr'
+    'Large_camera_jpeg_ocr_recognises_scaled_text'
+    'Workflow_preserves_earlier_warnings_and_stops_eta_outside_running'
+    'Host_timeout_cancellation_exit_output_limit_and_start_failure_are_contained'
     'Ocr_source_decoding_rejects_excessive_edge_before_downsampling'
 )
 $simulated = @(
@@ -66,6 +72,7 @@ function Run-Tests([string[]]$names, [string]$report) {
         $method = if ($name -in $simulated) { 'service + simulated fault' } else { 'service' }
         if ($name -like 'Verify_installed_*') { $method = 'installed application + read-only SQLite' }
         if ($name -eq 'Prepare_interrupted_desktop_fixture') { $method = 'service + simulated fault' }
+        if ($name -eq 'Large_camera_jpeg_ocr_recognises_scaled_text') { $method = 'service + installed OCR host' }
         $failed = @($cases | Where-Object outcome -eq 'Failed')
         if ($failed) {
             $defect = if ($name -like 'Confirmed_name*') { 'Confirmed name search' } else { $name }

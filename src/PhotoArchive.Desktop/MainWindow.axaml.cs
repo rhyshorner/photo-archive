@@ -10,7 +10,7 @@ namespace PhotoArchive.Desktop;
 internal sealed partial class MainWindow : Window
 {
     private readonly DispatcherTimer refresh = new() { Interval = TimeSpan.FromSeconds(1) };
-    private MainWindowViewModel Model => (MainWindowViewModel)DataContext!;
+    internal MainWindowViewModel Model => (MainWindowViewModel)DataContext!;
 
     public MainWindow()
     {
@@ -71,7 +71,7 @@ internal sealed partial class MainWindow : Window
     private async void OpenPhotoExplorer(object? sender, RoutedEventArgs args)
     {
         if (Model.Descriptions is PhotoArchive.Infrastructure.Inventory.SqliteCatalogue store)
-            await new PhotoExplorerWindow(store, Model.Semantic).ShowDialog(this);
+            await PhotoExplorerWindow.OpenAsync(this, store);
     }
     private async void OpenAlbums(object? sender, RoutedEventArgs args)
     {

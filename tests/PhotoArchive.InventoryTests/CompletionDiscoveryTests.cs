@@ -17,16 +17,17 @@ namespace PhotoArchive.InventoryTests;
 
 public sealed class CompletionDiscoveryTests
 {
-    internal static async Task<(Guid Source, WindowsArchiveFileSystem Files)> Seed(Fixture fixture)
+    internal static async Task<(Guid Source, WindowsArchiveFileSystem Files)> Seed(Fixture fixture, bool multipleFaces = false)
     {
         var bytes = VisualFixtures.Encode(240, 160, VisualFixtures.Pattern);
         foreach (var name in new[] { "one.png", "two.png", "three.png" }) File.WriteAllBytes(Path.Combine(fixture.Archive, name), bytes);
         var files = new WindowsArchiveFileSystem(); var source = fixture.Service(files).Register(fixture.Archive, "Synthetic completion fixture");
         fixture.Store.Enqueue(source.Id); while (await fixture.Worker(files).RunNextAsync()) { }
         var provider = new FacialEmbeddingTests.Provider();
+        var detector = new FaceTests.Detector(multipleFaces);
         fixture.Store.EnqueueProcessing(source.Id, new("", false, false, new("unused", "1", "local", "unused", "unused", "", null, 0, false), new()), false, false, false, false,
-            discover: false, faces: true, faceProfile: new FaceTests.Detector().Profile, facial: true, facialProfile: provider.Profile, people: true);
-        var worker = new ScanWorker(fixture.Store, files, fixture.Clock, faces: new FaceWorker(fixture.Store, files, new WindowsBinaryFiles(files), new FaceTests.Detector()), facial: new FacialWorker(fixture.Store, files, new WindowsBinaryFiles(files), provider), people: new PeopleWorker(fixture.Store));
+            discover: false, faces: true, faceProfile: detector.Profile, facial: true, facialProfile: provider.Profile, people: true);
+        var worker = new ScanWorker(fixture.Store, files, fixture.Clock, faces: new FaceWorker(fixture.Store, files, new WindowsBinaryFiles(files), detector), facial: new FacialWorker(fixture.Store, files, new WindowsBinaryFiles(files), provider), people: new PeopleWorker(fixture.Store));
         while (await worker.RunNextAsync()) { }
         return (source.Id, files);
     }

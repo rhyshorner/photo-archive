@@ -43,7 +43,7 @@ internal sealed class NamedPeopleWindow : Window
         var enrich = new Button { Content = "Create people-enriched description" };
         var inspect = new Button { Content = "Inspect selected photograph" };
         var gallery = new Button { Content = "Browse confirmed photographs" };
-        gallery.Click += async (_, _) => { if (Selected() is { } p) await new PhotoExplorerWindow(store, person: p.Id).ShowDialog(this); };
+        gallery.Click += async (_, _) => { if (Selected() is { } p) await PhotoExplorerWindow.OpenAsync(this, store, person: p.Id); };
         var browse = new Button { Content = "Browse selected person's associations" };
         var back = new Button { Content = "Previous page" }; var next = new Button { Content = "Next page" };
         var confirmGroup = new Button { Content = "Confirm entire displayed candidate group", IsVisible = run.HasValue && group is not null };
@@ -82,8 +82,11 @@ internal sealed class NamedPeopleWindow : Window
                 return store.IdentityFaces(loadPerson ? null : photograph, loadPerson ? person : null, offset).ToArray();
             }, token);
             if (token.IsCancellationRequested || generation != membersGeneration) return;
+            var selection = SelectedFaces().Select(f => f.Face).ToHashSet();
+            if (selection.Count == 0 && face.HasValue) selection.Add(face.Value);
             members.ItemsSource = page; next.IsEnabled = !loadGroup && page.Length == 100; back.IsEnabled = !loadGroup && offset > 0;
-            if (face.HasValue) members.SelectedItem = page.FirstOrDefault(f => f.Face == face);
+            foreach (var item in page.Where(f => f.Current && selection.Contains(f.Face))) members.SelectedItems!.Add(item);
+            UpdateCounts();
         }
         people.SelectionChanged += async (_, _) =>
         {
@@ -139,17 +142,24 @@ internal sealed class NamedPeopleWindow : Window
         browse.Click += async (_, _) => await Guard(async () => { groupMode = false; browsePerson = true; offset = 0; confirmGroup.IsVisible = rejectGroup.IsVisible = false; await LoadMembers(); });
         back.Click += async (_, _) => await Guard(async () => { offset = Math.Max(0, offset - 100); await LoadMembers(); });
         next.Click += async (_, _) => await Guard(async () => { offset += 100; await LoadMembers(); });
+        void UpdateCounts()
+        {
+            var current = (members.ItemsSource as IdentityFace[] ?? []).Where(f => f.Current).ToArray();
+            var confirmed = current.Count(f => f.Person is not null && !f.Rejected);
+            var rejected = current.Count(f => f.Rejected);
+            selectionDecision.Text = $"{SelectedFaces().Length} selected · {confirmed} confirmed · {rejected} rejected · {current.Length - confirmed - rejected} remaining on this page";
+        }
         members.SelectionChanged += async (_, _) =>
         {
             var version = ++previewVersion; photoPreview.Source = null; photoPreview.IsVisible = false; bitmap?.Dispose(); bitmap = null; correction.IsChecked = false;
             var chosen = SelectedFaces();
-            selectionDecision.Text = chosen.Length == 0 ? "Select one or more faces to review." : $"{chosen.Length} selected · {chosen.Count(f => f.Person is not null)} confirmed · {chosen.Count(f => f.Rejected)} rejected";
+            UpdateCounts();
             if (chosen.FirstOrDefault() is not { } f) return;
             try
             {
                 var assigned = f.Person is { } personId ? await Task.Run(() => store.NamedPersonById(personId), token) : null;
                 if (token.IsCancellationRequested || version != previewVersion) return;
-                if (chosen.Length == 1 && assigned is not null) selectionDecision.Text = $"Current confirmed name: {assigned.Name}";
+                if (chosen.Length == 1 && assigned is not null) selectionDecision.Text += $"\nCurrent confirmed name: {assigned.Name}";
                 byte[] bytes;
                 try { bytes = await Task.Run(() => MetadataInspector.CandidatePreview(store, new(f.Face, f.Photograph, f.Name, f.Path, f.Source, 0), token), token); }
                 catch (Exception e) when (e is InventoryPolicyException or IOException) { bytes = await thumbs.Read(new(0, f.Photograph, f.SourceId, f.Name, f.Path, ""), token); }

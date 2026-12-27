@@ -179,6 +179,8 @@ public sealed partial class SqliteCatalogue : IMetadataStore
         using var reader = command.ExecuteReader();
         if (!reader.Read()) return null;
         var record = JsonSerializer.Deserialize<MetadataRecord>(reader.GetString(0))!;
+        if (record.Conflicts.Any(c => c is "width" or "height" or "date/capture"))
+            record = MetadataNormalizer.ResolveProjection(record);
         return record with { Status = (MetadataStatus)reader.GetInt32(1), Issue = Text(reader, 2) };
     }
 }

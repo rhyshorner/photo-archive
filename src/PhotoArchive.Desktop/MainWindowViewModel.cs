@@ -92,7 +92,17 @@ internal sealed class MainWindowViewModel(InventoryService? service, string work
         [new(null, "Any availability"), new(FileAvailability.Present, "Present"), new(FileAvailability.Missing, "Missing"),
          new(FileAvailability.SourceUnavailable, "Source unavailable"), new(FileAvailability.PreviousBinding, "Previous binding")];
 
-    public string Name { get; set; } = "";
+    private string name = "";
+    public string Name
+    {
+        get => name;
+        set
+        {
+            name = value;
+            if (folder is not null && InventoryService.ValidSourceName(value) && Status == InventoryService.SourceNameError)
+                SetStatus("");
+        }
+    }
     public string? FileName { get; set; }
     public string? Extension { get; set; }
     public string? DetectedFormat { get; set; }
@@ -160,8 +170,11 @@ internal sealed class MainWindowViewModel(InventoryService? service, string work
             };
             var stages = descriptions?.ProcessingJobs(job.Id) ?? [];
             if (stages.Count > 0)
+            {
+                progress = $"{job.Candidates:N0} processed · {job.Skipped:N0} reused/skipped · {job.Unsupported:N0} unsupported across stages";
                 rate = job.Candidates > 0 && elapsed.TotalSeconds >= 1
                     ? $" · {job.Candidates / elapsed.TotalSeconds:F2} successful stage operations/s" : "";
+            }
             var stageDetails = stages.Count == 0 ? "" : "\n" +
                 string.Join("\n", stages.Select(ProcessingFeedback.Stage)) + "\n";
             stageDetails += descriptions?.ProcessingIssues(job.Id) + "\n";
@@ -207,6 +220,7 @@ internal sealed class MainWindowViewModel(InventoryService? service, string work
     public void SelectFolder(string path)
     {
         folder = path;
+        SetStatus("");
         Changed(nameof(Folder), nameof(CanRegister));
     }
 
@@ -434,17 +448,7 @@ internal sealed class MainWindowViewModel(InventoryService? service, string work
             {
                 var stages = descriptions?.ProcessingJobs(group.Key) ?? [];
                 if (stages.Count == 0) return group.First();
-                var current = stages.FirstOrDefault(stage => stage.State != JobState.Completed) ?? stages.Last();
-                return stages[0] with
-                {
-                    State = current.State,
-                    Candidates = stages.Sum(stage => stage.Candidates),
-                    Partial = stages.Any(stage => stage.Partial),
-                    Skipped = stages.Sum(stage => stage.Skipped),
-                    Errors = stages.Sum(stage => stage.Errors),
-                    EndedAt = stages.All(stage => stage.State == JobState.Completed) ? stages.Last().EndedAt : null,
-                    LastError = current.LastError
-                };
+                return ProcessingFeedback.Summary(stages);
             }).ToArray();
         if (!Jobs.SequenceEqual(displayedJobs))
         {

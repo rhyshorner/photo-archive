@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Xml.Linq;
 using Microsoft.Data.Sqlite;
 using PhotoArchive.Application.Discovery;
+using PhotoArchive.Application.Faces;
 using PhotoArchive.Application.Inventory;
 using PhotoArchive.Application.Management;
 using PhotoArchive.Application.Metadata;
@@ -10,6 +11,8 @@ using PhotoArchive.Application.VisualIdentity;
 using PhotoArchive.Infrastructure.Inventory;
 using PhotoArchive.Infrastructure.Metadata;
 using PhotoArchive.Infrastructure.VisualIdentity;
+using PhotoArchive.Infrastructure.AiExperiments;
+using SkiaSharp;
 using Xunit;
 
 namespace PhotoArchive.InventoryTests;
@@ -20,8 +23,8 @@ public sealed class Rc2AcceptanceTests
     {
         public AcceptanceFactAttribute()
         {
-            if (Environment.GetEnvironmentVariable("PHOTOARCHIVE_RC2_RUN") is null)
-                Skip = "Run the isolated RC2 acceptance harness.";
+            if (Environment.GetEnvironmentVariable("PHOTOARCHIVE_RC3_RUN") is null)
+                Skip = "Run the isolated RC3 acceptance harness.";
         }
     }
 
@@ -30,7 +33,7 @@ public sealed class Rc2AcceptanceTests
     private static async Task Extract(Fixture fixture)
     {
         var files = new WindowsArchiveFileSystem();
-        var source = fixture.Service(files).Register(fixture.Archive, "RC2 synthetic photographs");
+        var source = fixture.Service(files).Register(fixture.Archive, "RC3 synthetic photographs");
         fixture.Store.Enqueue(source.Id);
         while (await fixture.Worker(files).RunNextAsync()) { }
         using var exif = new ExifToolProvider(Environment.GetEnvironmentVariable("PHOTOARCHIVE_EXIFTOOL"));
@@ -63,7 +66,7 @@ public sealed class Rc2AcceptanceTests
         Assert.Equal(before, DiscoveryTests.Snapshot(fixture.Archive));
     }
 
-    [AcceptanceFact]
+    [Fact]
     public async Task Confirmed_name_in_general_text_search_matches_dedicated_people_filter()
     {
         using var fixture = new Fixture();
@@ -78,6 +81,43 @@ public sealed class Rc2AcceptanceTests
         var matches = store.SearchPhotos(new(Text: person.Name)).Items;
         Assert.True(matches.Count == 1 && matches[0].Id == face.Photograph,
             $"Confirmed person filter: 1. General text search: {matches.Count}.");
+        Assert.Empty(store.SearchPhotos(new(Text: person.Name, Path: "absent")).Items);
+        Assert.Single(store.SearchPhotos(new(Text: "rowan", People: [person.Id])).Items);
+        using var reopened = new SqliteCatalogue(fixture.Catalogue, fixture.Clock);
+        Assert.Single(reopened.SearchPhotos(new(Text: person.Name)).Items);
+        var renamed = store.SaveNamedPerson(person with { Name = "New name" });
+        Assert.Empty(store.SearchPhotos(new(Text: person.Name)).Items);
+        Assert.Single(store.SearchPhotos(new(Text: renamed.Name)).Items);
+        var archived = store.SaveNamedPerson(renamed with { Archived = true });
+        Assert.Empty(store.SearchPhotos(new(Text: renamed.Name)).Items);
+        store.SaveNamedPerson(archived with { Archived = false });
+        var current = store.IdentityFace(face.Face)!;
+        store.ReviewFaces([new(face.Face, current.DecisionVersion)], null, replace: true);
+        Assert.Empty(store.SearchPhotos(new(Text: renamed.Name)).Items);
+    }
+
+    [Fact]
+    public async Task Name_search_deduplicates_faces_and_excludes_rejected_and_stale_decisions()
+    {
+        using var fixture = new Fixture();
+        await CompletionDiscoveryTests.Seed(fixture, multipleFaces: true);
+        var store = fixture.Store;
+        var photo = store.SearchPhotos(new()).Items[0];
+        var faces = store.IdentityFaces(photograph: photo.Id);
+        Assert.Equal(2, faces.Count);
+        var person = store.SaveNamedPerson(new(Guid.NewGuid(), "Synthetic identity", []));
+        Assert.Empty(store.SearchPhotos(new(Text: person.Name)).Items);
+        store.ReviewFaces(faces.Select(f => new IdentityChoice(f.Face, f.DecisionVersion)).ToArray(), person.Id);
+        Assert.Equal(photo.Id, Assert.Single(store.SearchPhotos(new(Text: person.Name)).Items).Id);
+        var current = store.IdentityFaces(photograph: photo.Id);
+        store.ReviewFaces([new(current[0].Face, current[0].DecisionVersion)], null, reject: true, replace: true);
+        Assert.Single(store.SearchPhotos(new(Text: person.Name)).Items);
+        using var connection = fixture.Connect();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE occurrences SET revision=revision+1 WHERE id=@id";
+        command.Parameters.AddWithValue("@id", photo.Id.ToString("N"));
+        command.ExecuteNonQuery();
+        Assert.Empty(store.SearchPhotos(new(Text: person.Name)).Items);
     }
 
     [ExifToolFact]
@@ -138,13 +178,25 @@ public sealed class Rc2AcceptanceTests
         var tagged = TaggedPng(width, height);
         VisualFixtures.Read(plain);
         Assert.Equal("UnqualifiedRenderingMetadata", Assert.Throws<DecodeException>(() => VisualFixtures.Read(tagged)).Message);
+        var preview = Browse(tagged);
+        Assert.Equal((width, height), (preview.Width, preview.Height));
+    }
+
+    private static DecodedImage Browse(byte[] bytes, int edge = 1024)
+    {
+        using var stream = new MemoryStream(bytes);
+        return SkiaImageDecoder.ForBrowsing(VisualFixtures.Policy, edge).Decode(stream, default);
     }
 
     private static byte[] TaggedJpeg()
     {
-        var plain = MetadataFixtures.PlainJpeg;
-        byte[] marker = [0xff, 0xe2, 0, 16, .. "ICC_PROFILE\0"u8, 1, 1];
-        return [.. plain[..2], .. marker, .. plain[2..]];
+        using var colour = SKColorSpace.CreateSrgbLinear();
+        using var bitmap = new SKBitmap(new SKImageInfo(240, 160, SKColorType.Rgba8888, SKAlphaType.Opaque, colour));
+        bitmap.Erase(SKColors.CornflowerBlue);
+        using var encoded = bitmap.Encode(SKEncodedImageFormat.Jpeg, 95);
+        var bytes = encoded.ToArray();
+        Assert.True(bytes.AsSpan().IndexOf("ICC_PROFILE\0"u8) >= 0);
+        return bytes;
     }
 
     [Fact]
@@ -152,6 +204,12 @@ public sealed class Rc2AcceptanceTests
     {
         VisualFixtures.Read(MetadataFixtures.PlainJpeg);
         Assert.Equal("UnqualifiedRenderingMetadata", Assert.Throws<DecodeException>(() => VisualFixtures.Read(TaggedJpeg())).Message);
+        var preview = Browse(TaggedJpeg());
+        Assert.Equal((240, 160), (preview.Width, preview.Height));
+        var malformed = VisualFixtures.JpegMarker(MetadataFixtures.PlainJpeg, 0xe2, "ICC_PROFILE\0\x01\x01"u8);
+        Assert.Throws<DecodeException>(() => Browse(malformed));
+        Assert.Throws<DecodeException>(() => Browse(TaggedJpeg()[..^2]));
+        Assert.Throws<DecodeException>(() => Browse(VisualFixtures.PngChunk(MetadataFixtures.Png(), "gAMA"u8, [0, 0, 0, 0])));
     }
 
     [Fact]
@@ -162,10 +220,80 @@ public sealed class Rc2AcceptanceTests
         var error = Assert.Throws<DecodeException>(() => VisualFixtures.Read(bytes, policy));
         Assert.Equal(VisualStatus.Deferred, error.Status);
         Assert.Equal("VisualResourceLimit", error.Category);
+        using var stream = new MemoryStream(bytes);
+        Assert.Throws<DecodeException>(() => SkiaImageDecoder.ForOcr(policy).Decode(stream, default));
+        Assert.Throws<DecodeException>(() => Browse(bytes));
+    }
+
+    private static byte[] CameraJpeg()
+    {
+        using var bitmap = new SKBitmap(6000, 4000);
+        using var canvas = new SKCanvas(bitmap);
+        canvas.Clear(SKColors.White);
+        using var font = new SKFont(SKTypeface.Default, 320);
+        using var paint = new SKPaint { Color = SKColors.Black, IsAntialias = true };
+        canvas.DrawText("ARCHIVE", 1000, 2000, SKTextAlign.Left, font, paint);
+        using var encoded = bitmap.Encode(SKEncodedImageFormat.Jpeg, 95);
+        return encoded.ToArray();
+    }
+
+    [OcrNativeFact]
+    public async Task Large_camera_jpeg_ocr_recognises_scaled_text()
+    {
+        using var fixture = new Fixture();
+        var path = Path.Combine(fixture.Archive, "camera.jpg");
+        File.WriteAllBytes(path, CameraJpeg());
+        var before = Hash(path);
+        var files = new WindowsArchiveFileSystem();
+        var source = fixture.Service(files).Register(fixture.Archive, "Camera fixture");
+        fixture.Store.Enqueue(source.Id);
+        while (await fixture.Worker(files).RunNextAsync()) { }
+        var provider = TesseractOcrProvider.OpenConfigured(Environment.GetEnvironmentVariable("PHOTOARCHIVE_OCR_HOST")!, out var availability);
+        Assert.True(provider is not null, availability);
+        var scope = new PhotoArchive.Application.AiExperiments.DescriptionScope("", false, false,
+            new("unused", "1", "local", "unused", "unused", "", null, 0, false), new());
+        var job = fixture.Store.EnqueueProcessing(source.Id, scope, false, false, false, false,
+            discover: false, ocr: true, ocrProfile: provider.Profile);
+        var worker = new ScanWorker(fixture.Store, files, fixture.Clock,
+            ocr: new OcrWorker(fixture.Store, files, new PhotoArchive.Infrastructure.BinaryIdentity.WindowsBinaryFiles(files), provider));
+        while (await worker.RunNextAsync()) { }
+        var record = fixture.Store.ReadOcr(Assert.Single(fixture.Store.GetInventory(new()).Items).Id)!;
+        Assert.True(record.Current);
+        Assert.Contains("ARCHIVE", record.Result.Text, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(JobState.Completed, fixture.Store.Job(job).State);
+        Assert.Equal(before, Hash(path));
     }
 
     [Fact]
-    public void Conflicting_dimensions_and_capture_precision_preserve_evidence_but_hide_projection()
+    public void Camera_jpeg_scales_before_allocation_and_keeps_orientation_for_browsing_and_ocr()
+    {
+        var jpeg = CameraJpeg();
+        Assert.Equal("VisualResourceLimit", Assert.Throws<DecodeException>(() => VisualFixtures.Read(jpeg)).Category);
+        var rotated = VisualFixtures.OrientedJpeg(jpeg, 6);
+        var thumbnail = Browse(rotated, 160);
+        Assert.Equal(6, thumbnail.Orientation);
+        Assert.InRange(thumbnail.Width * thumbnail.Height, 1, 1_000_000);
+        using var stream = new MemoryStream(rotated);
+        var decoder = SkiaImageDecoder.ForOcr(VisualFixtures.Policy);
+        var scaled = decoder.Decode(stream, default);
+        Assert.InRange(scaled.Width * scaled.Height, 1, 8_000_000);
+        var input = OcrPreprocessor.Prepare(scaled, default);
+        Assert.True(input.Width < input.Height && input.Height <= 2048);
+        Assert.Contains(VisualFixtures.Read(input.Png).Rgba, c => c < 50);
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        stream.Position = 0;
+        Assert.Throws<OperationCanceledException>(() => decoder.Decode(stream, cancelled.Token));
+        var oversized = jpeg.ToArray();
+        var header = oversized.AsSpan().IndexOf(new byte[] { 0xff, 0xc0 });
+        Assert.True(header > 0);
+        oversized[header + 7] = 0xff;
+        oversized[header + 8] = 0xff;
+        Assert.Equal("VisualResourceLimit", Assert.Throws<DecodeException>(() => Browse(oversized)).Category);
+    }
+
+    [Fact]
+    public void Conflicting_dimensions_and_capture_precision_preserve_evidence_but_resolve_projection()
     {
         var tags = ExifToolProvider.Parse("""
             [{"SourceFile":"synthetic.jpg","File:ID-FileType:FileType":"JPEG",
@@ -183,16 +311,43 @@ public sealed class Rc2AcceptanceTests
         Assert.Contains("width", record.Conflicts);
         Assert.Contains("height", record.Conflicts);
         Assert.Contains("date/capture", record.Conflicts);
-        Assert.Null(record.Projection.Width);
-        Assert.Null(record.Projection.Height);
-        Assert.Null(record.Projection.CaptureDate);
+        Assert.Equal(597, record.Projection.Width);
+        Assert.Equal(440, record.Projection.Height);
+        Assert.Equal("2024-06-01", record.Projection.CaptureDate);
         Assert.Equal(2, record.Assertions.Count(a => a.Field == "date" && a.Qualifier == "capture"));
+        Assert.Null(PhotoArchive.Application.Geography.TemporalLocationInference.Capture(record).UtcTicks);
+        var ambiguous = record with { Evidence = record.Evidence.Where(e => e.Tag.Container != "file").ToArray() };
+        Assert.Null(MetadataNormalizer.ResolveProjection(ambiguous).Projection.Width);
+    }
+
+    [Theory]
+    [InlineData("2024-06-01T14:23:10.123+10:00", "2024-06-01T14:23:10", "2024-06-01")]
+    [InlineData("2024-06-01T14:23:10+10:00", "2024-06-01T14:23:10+09:00", "2024-06-01")]
+    [InlineData("2024-06-01", "2024-06", "2024-06")]
+    [InlineData("2024-06-01", "2024-06-02", null)]
+    [InlineData("2024-06-01", "2023-06-01", null)]
+    public void Only_agreed_calendar_precision_is_projected(string first, string second, string? expected)
+    {
+        var tags = ExifToolProvider.Parse(JsonSerializer.Serialize(new[] { new Dictionary<string, string>
+        {
+            ["File:ID-FileType:FileType"] = "JPEG",
+            ["XMP:XMP-exif:ID-DateTimeOriginal:DateTimeOriginal"] = first,
+            ["XMP:XMP-photoshop:ID-DateCreated:DateCreated"] = second
+        } }));
+        var target = new MetadataTarget(1, Guid.NewGuid(), "synthetic.jpg", "synthetic.jpg", "JPEG", 1, null,
+            DateTimeOffset.UnixEpoch, FileAttributes.Normal, 1, false, null, null, null, null);
+        var stamp = new FileStamp(target.FileName, "test-id", 1, target.ModifiedAt.UtcTicks, null, target.Attributes);
+        var record = MetadataNormalizer.Normalize(target, new MetadataProviderInfo("Test", "1", "fixture"),
+            new MetadataInputs(stamp, []), tags, [], DateTimeOffset.UnixEpoch);
+        Assert.Equal(expected, record.Projection.CaptureDate);
+        Assert.Contains("date/capture", record.Conflicts);
+        Assert.Null(PhotoArchive.Application.Geography.TemporalLocationInference.Capture(record).UtcTicks);
     }
 
     [AcceptanceFact]
     public async Task Prepare_diagnostic_desktop_fixture()
     {
-        var run = Guid.ParseExact(Environment.GetEnvironmentVariable("PHOTOARCHIVE_RC2_RUN")!, "N");
+        var run = Guid.ParseExact(Environment.GetEnvironmentVariable("PHOTOARCHIVE_RC3_RUN")!, "N");
         using var fixture = new Fixture(preserve: true, acceptanceRun: run, scenario: "diagnostics");
         await CompletionDiscoveryTests.Seed(fixture);
         var store = fixture.Store;
@@ -204,6 +359,11 @@ public sealed class Rc2AcceptanceTests
         var occasion = store.SaveArchiveEvent(new(Guid.NewGuid(), "First outing", "Activity", null, true));
         store.AssociatePhotosToEvent(occasion.Id, [(face.Photograph, 1)]);
         store.SaveArchiveEvent(new(Guid.NewGuid(), "Second outing", "Activity", null, true));
+        var third = store.SaveArchiveEvent(new(Guid.NewGuid(), "Third outing", "Activity", null, true));
+        var another = store.SearchPhotos(new()).Items.First(p => p.Id != face.Photograph);
+        store.AssociatePhotosToEvent(third.Id, [(another.Id, another.Revision)]);
+        var album = store.SaveAlbum(new VirtualAlbum(Guid.NewGuid(), "Synthetic album"));
+        store.AddToAlbum(album.Id, [another]);
         var other = Directory.CreateDirectory(Path.Combine(fixture.Base, "rendering")).FullName;
         File.WriteAllBytes(Path.Combine(other, "gamma.png"), TaggedPng(597, 440));
         File.WriteAllBytes(Path.Combine(other, "small.png"), TaggedPng(240, 160));
@@ -212,6 +372,14 @@ public sealed class Rc2AcceptanceTests
         var source = fixture.Service(files).Register(other, "Rendering fixtures");
         store.Enqueue(source.Id);
         while (await fixture.Worker(files).RunNextAsync()) { }
+        using var exif = new ExifToolProvider(Environment.GetEnvironmentVariable("PHOTOARCHIVE_EXIFTOOL"));
+        store.EnqueueMetadata(source.Id, false);
+        var metadata = new MetadataWorker(store, store, files, new WindowsMetadataFiles(files), exif, fixture.Clock);
+        var worker = new ScanWorker(store, files, fixture.Clock, metadata: metadata);
+        while (await worker.RunNextAsync()) { }
+        var small = store.GetInventory(new()).Items.Single(p => p.FileName == "gamma.png");
+        var record = store.ReadMetadata(small.Id)!;
+        Assert.Equal((597, 440), (record.Projection.Width, record.Projection.Height));
         File.WriteAllText(Path.Combine(fixture.Catalogue, "workspace-settings.json"),
             JsonSerializer.Serialize(new { WelcomeCompleted = true, Theme = "Light" }));
         File.WriteAllText(Path.Combine(fixture.Base, "baseline.json"), JsonSerializer.Serialize(
@@ -221,7 +389,7 @@ public sealed class Rc2AcceptanceTests
     [AcceptanceFact]
     public async Task Prepare_mixed_job_feedback()
     {
-        var run = Guid.ParseExact(Environment.GetEnvironmentVariable("PHOTOARCHIVE_RC2_RUN")!, "N");
+        var run = Guid.ParseExact(Environment.GetEnvironmentVariable("PHOTOARCHIVE_RC3_RUN")!, "N");
         using var fixture = new Fixture(preserve: true, acceptanceRun: run, scenario: "feedback");
         fixture.Put("broken.jpg", "synthetic invalid JPEG");
         File.WriteAllBytes(Path.Combine(fixture.Archive, "valid.jpg"), MetadataFixtures.PlainJpeg);
@@ -237,7 +405,7 @@ public sealed class Rc2AcceptanceTests
     [AcceptanceFact]
     public async Task Prepare_interrupted_desktop_fixture()
     {
-        var run = Guid.ParseExact(Environment.GetEnvironmentVariable("PHOTOARCHIVE_RC2_RUN")!, "N");
+        var run = Guid.ParseExact(Environment.GetEnvironmentVariable("PHOTOARCHIVE_RC3_RUN")!, "N");
         using var fixture = new Fixture(preserve: true, acceptanceRun: run, scenario: "recovery");
         var original = Path.Combine(fixture.Archive, "interrupted.jpg");
         File.WriteAllBytes(original, MetadataFixtures.PaddedJpeg());
@@ -264,7 +432,7 @@ public sealed class Rc2AcceptanceTests
     [ExifToolFact]
     public async Task Prepare_desktop_fixture()
     {
-        if (!Guid.TryParseExact(Environment.GetEnvironmentVariable("PHOTOARCHIVE_RC2_RUN"), "N", out var run)) return;
+        if (!Guid.TryParseExact(Environment.GetEnvironmentVariable("PHOTOARCHIVE_RC3_RUN"), "N", out var run)) return;
         using var fixture = new Fixture(preserve: true, acceptanceRun: run);
         var original = Path.Combine(fixture.Archive, "synthetic.jpg");
         File.WriteAllBytes(original, MetadataFixtures.PlainJpeg);
@@ -277,8 +445,8 @@ public sealed class Rc2AcceptanceTests
 
     private static string AcceptanceDirectory(string scenario)
     {
-        var run = Guid.ParseExact(Environment.GetEnvironmentVariable("PHOTOARCHIVE_RC2_RUN")!, "N");
-        return Path.Combine(Path.GetDirectoryName(Fixture.FixtureRoot)!, "rc2-acceptance", run.ToString("N"), scenario);
+        var run = Guid.ParseExact(Environment.GetEnvironmentVariable("PHOTOARCHIVE_RC3_RUN")!, "N");
+        return Path.Combine(Path.GetDirectoryName(Fixture.FixtureRoot)!, "rc3-acceptance", run.ToString("N"), scenario);
     }
 
     private static SqliteConnection OpenReadOnly(string folder)

@@ -58,7 +58,7 @@ internal sealed class PeopleWindow : Window
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InventoryPolicyException or ArgumentException or Microsoft.Data.Sqlite.SqliteException or JsonException)
             { if (!closed) status.Text = "People view unavailable (" + e.GetType().Name + "). Refresh cached evidence or explicitly rebuild stale results. Existing results remain private."; }
         }
-        async Task LoadMembers()
+        async Task LoadMembers(long? selectedFace = null)
         {
             load?.Cancel(); load?.Dispose(); load = CancellationTokenSource.CreateLinkedTokenSource(token); var ct = load.Token; var request = ++sequence;
             members.ItemsSource = null; inspect.IsEnabled = false; evidence.Text = "";
@@ -70,6 +70,12 @@ internal sealed class PeopleWindow : Window
             var group = filter is null ? selected?.Id : null; var distinct = photographs.IsChecked == true;
             var page = await Task.Run(() => store.PeopleMembers(run.Id, group, filter, memberOffset, distinct), ct);
             if (ct.IsCancellationRequested || request != sequence) return;
+            if (page.Count == 0 && memberOffset > 0)
+            {
+                memberOffset = Math.Max(0, memberOffset - 50);
+                await LoadMembers();
+                return;
+            }
             var cards = new System.Collections.ObjectModel.ObservableCollection<MemberCard>(); members.ItemsSource = cards;
             foreach (var member in page)
             {
@@ -88,35 +94,62 @@ internal sealed class PeopleWindow : Window
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException or InventoryPolicyException) { }
                 cards.Add(new(member, bitmap));
+                if (member.Evidence.Face == selectedFace && members.SelectedItem is null)
+                    members.SelectedItem = cards[^1];
             }
-            status.Text = $"{page.Count} {(distinct ? "distinct photographs" : "face instances")} on this page · offset {memberOffset}. Groups are experimental suggestions requiring review.";
+            status.Text = page.Count == 0 ? "No remaining candidates in this view." :
+                $"{page.Count} {(distinct ? "distinct photographs" : "face instances")} on this page · offset {memberOffset}. Groups are experimental suggestions requiring review.";
+            review.IsEnabled = page.Count != 0;
             nextMembers.IsEnabled = page.Count == 50; priorMembers.IsEnabled = memberOffset > 0;
         }
-        async Task LoadGroups()
+        var groupsGeneration = 0;
+        bool replacingGroups = false;
+        async Task LoadGroups(string? selectedGroup = null, long? selectedFace = null)
         {
             if (runs.SelectedItem is not PeopleRun run) return;
+            var request = ++groupsGeneration;
             var page = await Task.Run(() => store.PeopleGroups(run.Id, groupOffset), token);
-            if (closed) return;
-            groups.ItemsSource = page.Select((g, n) => new GroupCard(g, $"Candidate person {groupOffset + n + 1:000}")).ToArray();
+            if (closed || request != groupsGeneration || (runs.SelectedItem as PeopleRun)?.Id != run.Id) return;
+            var restoring = selectedGroup is not null && page.Any(g => g.Id == selectedGroup);
+            replacingGroups = true;
+            var cards = page.Select((g, n) => new GroupCard(g, $"Candidate person {groupOffset + n + 1:000}")).ToArray();
+            groups.ItemsSource = cards;
             nextGroups.IsEnabled = page.Count == 50; priorGroups.IsEnabled = groupOffset > 0;
-            if (page.Count > 0) groups.SelectedIndex = 0; else await LoadMembers();
+            groups.SelectedItem = cards.FirstOrDefault(c => c.Group.Id == selectedGroup) ?? cards.FirstOrDefault();
+            replacingGroups = false;
+            if (!restoring) memberOffset = 0;
+            await LoadSelectedGroup(restoring ? selectedFace : null);
         }
+        bool replacingRuns = false;
         async Task Refresh()
         {
-            var data = await Task.Run(store.PeopleRuns, token); if (closed) return; runs.ItemsSource = data; if (data.Count > 0) runs.SelectedIndex = 0;
+            var current = (runs.SelectedItem as PeopleRun)?.Id;
+            var group = (groups.SelectedItem as GroupCard)?.Group.Id;
+            var selected = (members.SelectedItem as MemberCard)?.Member.Evidence.Face;
+            var data = await Task.Run(store.PeopleRuns, token);
+            if (closed) return;
+            replacingRuns = true;
+            runs.ItemsSource = data;
+            runs.SelectedItem = data.FirstOrDefault(r => r.Id == current) ?? data.FirstOrDefault();
+            replacingRuns = false;
+            var sameRun = current.HasValue && (runs.SelectedItem as PeopleRun)?.Id == current;
+            await LoadRun(sameRun ? group : null, sameRun ? selected : null);
         }
-        runs.SelectionChanged += async (_, _) => await Safe(async () =>
+        async Task LoadRun(string? group = null, long? selectedFace = null)
         {
-            if (runs.SelectedItem is not PeopleRun run) return;
+            if (runs.SelectedItem is not PeopleRun run) { groups.ItemsSource = null; await LoadMembers(); return; }
             var current = await Task.Run(() => store.PeopleRunCurrent(run, token), token); if (closed || runs.SelectedItem is not PeopleRun selectedRun || selectedRun.Id != run.Id) return;
             provenance.Text = $"Run {run.Id} · {(current ? "current" : "STALE / superseded — rebuild explicitly")} · {run.Scope.Label}\n{run.Profile}\n{run.Comparisons:N0} comparisons · {(run.Incremental ? "incremental" : "rebuilt")} · {run.CreatedAt:O}\nSensitive local biometric suggestions; no confirmed identities. Missing/disconnected originals may have unavailable previews.";
-            groupOffset = memberOffset = 0; await LoadGroups();
-        });
-        async Task LoadSelectedGroup()
+            if (group is null) groupOffset = memberOffset = 0;
+            await LoadGroups(group, selectedFace);
+        }
+        runs.SelectionChanged += async (_, _) => { if (!replacingRuns) await Safe(() => LoadRun()); };
+        async Task LoadSelectedGroup(long? selectedFace = null)
         {
-            representative.Source = null; representative.IsVisible = false; representativeBitmap?.Dispose(); representativeBitmap = null; memberOffset = 0;
-            await LoadMembers();
-            if (runs.SelectedItem is not PeopleRun run || groups.SelectedItem is not GroupCard card) return;
+            representative.Source = null; representative.IsVisible = false; representativeBitmap?.Dispose(); representativeBitmap = null;
+            await LoadMembers(selectedFace);
+            if (runs.SelectedItem is not PeopleRun run || groups.SelectedItem is not GroupCard card ||
+                members.ItemsSource is not System.Collections.ObjectModel.ObservableCollection<MemberCard> { Count: > 0 }) return;
             var selected = card.Group.Id; var ct = load?.Token ?? token;
             var member = await Task.Run(() => store.PeopleRepresentative(run.Id, selected), ct); if (member is null) return;
             try
@@ -128,7 +161,7 @@ internal sealed class PeopleWindow : Window
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InventoryPolicyException) { }
         }
-        groups.SelectionChanged += async (_, _) => await Safe(LoadSelectedGroup);
+        groups.SelectionChanged += async (_, _) => { if (!replacingGroups) { memberOffset = 0; await Safe(() => LoadSelectedGroup()); } };
         mode.SelectionChanged += async (_, _) => await Safe(async () => { memberOffset = 0; await LoadMembers(); });
         photographs.IsCheckedChanged += async (_, _) => await Safe(async () => { memberOffset = 0; await LoadMembers(); });
         refresh.Click += async (_, _) => await Safe(Refresh);
@@ -150,11 +183,12 @@ internal sealed class PeopleWindow : Window
         });
         review.Click += async (_, _) => await Safe(async () =>
         {
+            var selected = (members.SelectedItem as MemberCard)?.Member.Evidence.Face;
             if (mode.SelectedIndex == 0 && runs.SelectedItem is PeopleRun run && groups.SelectedItem is GroupCard card)
                 await new NamedPeopleWindow(store, run: run.Id, group: card.Group.Id).ShowDialog(this);
             else if (members.SelectedItem is MemberCard member)
                 await new NamedPeopleWindow(store, member.Member.Evidence.Photograph, member.Member.Evidence.Face).ShowDialog(this);
-            if (mode.SelectedIndex == 0) await LoadSelectedGroup(); else await LoadMembers();
+            if (mode.SelectedIndex == 0) await LoadSelectedGroup(selected); else await LoadMembers(selected);
         });
         discover.Click += async (_, _) => await Safe(async () =>
         {

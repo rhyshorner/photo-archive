@@ -119,18 +119,56 @@ public static partial class MetadataNormalizer
             .Select(group => string.Join("/", new[] { group.Key.Field, group.Key.Qualifier, group.Key.Language }
                 .Where(part => part is not null)))
             .Order(StringComparer.Ordinal).ToArray();
-        var capture = Effective(assertions, "date", "capture");
-        var projection = new MetadataProjection(identified,
-            capture is { } date ? Text(date.GetProperty("local")) : null,
-            EffectiveInt(assertions, "width"), EffectiveInt(assertions, "height"),
-            Effective(assertions, "cameraModel") is { } camera ? Text(camera) : null,
-            Effective(assertions, "gps") is not null);
         var status = image.Failed || !supported ? MetadataStatus.Failed :
             issue is not null ? MetadataStatus.Partial : MetadataStatus.Complete;
+        var projection = new MetadataProjection(identified, null, null, null,
+            Effective(assertions, "cameraModel") is { } camera ? Text(camera) : null,
+            Effective(assertions, "gps") is not null);
         var record = new MetadataRecord(target.Id, target.Revision, MetadataRecord.ContractVersion,
             provider, now, status, issue, identified, inputs.Companions, evidence, assertions, conflicts, projection);
         MetadataValidation.Validate(record);
-        return record;
+        return ResolveProjection(record);
+    }
+
+    public static MetadataRecord ResolveProjection(MetadataRecord record)
+    {
+        var (width, height) = EncodedDimensions(record);
+        var dates = record.Assertions.Where(a => a.Field == "date" && a.Qualifier == "capture")
+            .Select(a => a.Value).DistinctBy(v => v.GetRawText()).ToArray();
+        var capture = dates.Length == 1 ? Text(dates[0].GetProperty("local")) : AgreedCalendarDate(dates);
+        return record with { Projection = record.Projection with { Width = width, Height = height, CaptureDate = capture } };
+    }
+
+    private static (int? Width, int? Height) EncodedDimensions(MetadataRecord record)
+    {
+        if (record.Status == MetadataStatus.Failed) return (null, null);
+        if (record.DetectedFormat is not ("JPEG" or "PNG"))
+            return (EffectiveInt(record.Assertions, "width"), EffectiveInt(record.Assertions, "height"));
+
+        // ExifTool's File group describes the primary encoded frame. EXIF, XMP and
+        // thumbnail directories can describe a different image or an earlier edit.
+        int? Dimension(string name)
+        {
+            var values = record.Evidence.Where(e => e.Origin == "embedded" && e.Tag.Tag == name &&
+                    (record.DetectedFormat == "JPEG" && e.Tag.Container == "file" && e.Tag.Group == "File" ||
+                     record.DetectedFormat == "PNG" && e.Tag.Group == "PNG" && e.Tag.Identifier == (name == "ImageWidth" ? "ID-0" : "ID-4")))
+                .Select(e => Number(e.Tag.Raw)).Distinct().Take(2).ToArray();
+            return values.Length == 1 && values[0] is > 0 and <= 65535 && values[0] % 1 == 0
+                ? (int)values[0]!.Value : null;
+        }
+        var width = Dimension("ImageWidth");
+        var height = Dimension("ImageHeight");
+        return width.HasValue && height.HasValue ? (width, height) : (null, null);
+    }
+
+    private static string? AgreedCalendarDate(JsonElement[] dates)
+    {
+        if (dates.Length == 0) return null;
+        var calendar = dates.Select(d => Text(d.GetProperty("local"))!.Split('T')[0]).ToArray();
+        var shortest = calendar.MinBy(d => d.Length)!;
+        // A shared prefix is useful only when an observation explicitly has that
+        // precision. Two contradictory full dates must not become a guessed month.
+        return calendar.All(d => d.StartsWith(shortest, StringComparison.Ordinal)) ? shortest : null;
     }
 
     private static void AppendEvidence(List<MetadataEvidence> evidence, IReadOnlyList<MetadataTag> tags,

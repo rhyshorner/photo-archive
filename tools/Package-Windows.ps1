@@ -3,6 +3,7 @@ param(
     [string]$BuildArtifacts = '.artifacts/completion/build',
     [string]$PackageCache = '.artifacts/packages',
     [string]$Dotnet = 'dotnet',
+    [switch]$UseReleaseBuild,
     [string]$ApprovedSigningCertificateThumbprint,
     [string]$TimestampServer
 )
@@ -23,13 +24,19 @@ New-Item -ItemType Directory -Path $package | Out-Null
 $app = Join-Path $package 'app'
 $publish = Join-Path $releaseRoot ('publish-' + [Guid]::NewGuid().ToString('N'))
 $cache = (Resolve-Path -LiteralPath (Join-Path $repo $PackageCache)).Path
-$build = (Resolve-Path -LiteralPath (Join-Path $repo $BuildArtifacts)).Path
 $env:NUGET_PACKAGES = $cache
-Push-Location $repo
-try {
-    & $Dotnet publish src/PhotoArchive.Desktop/PhotoArchive.Desktop.csproj -c Release --no-restore --no-self-contained --artifacts-path $build -o $publish -p:UseSharedCompilation=false
-    if ($LASTEXITCODE -ne 0) { throw 'Publish failed; retain the output directory for inspection.' }
-} finally { Pop-Location }
+if ($UseReleaseBuild) {
+    if ($signingCertificate) { throw 'Use the standard publish workflow for signing.' }
+    $publish = (Resolve-Path -LiteralPath (Join-Path $repo 'src/PhotoArchive.Desktop/bin/Release/net10.0')).Path
+    if (!(Test-Path -LiteralPath (Join-Path $publish 'PhotoArchive.Desktop.exe') -PathType Leaf)) { throw 'Missing desktop release build.' }
+} else {
+    $build = (Resolve-Path -LiteralPath (Join-Path $repo $BuildArtifacts)).Path
+    Push-Location $repo
+    try {
+        & $Dotnet publish src/PhotoArchive.Desktop/PhotoArchive.Desktop.csproj -c Release --no-restore --no-self-contained --artifacts-path $build -o $publish -p:UseSharedCompilation=false
+        if ($LASTEXITCODE -ne 0) { throw 'Publish failed; retain the output directory for inspection.' }
+    } finally { Pop-Location }
+}
 
 # Reject any unexpected model/data/private catalogue assets. The local qualification build never bundles weights.
 $forbidden = Get-ChildItem -LiteralPath $publish -Recurse -File | Where-Object { $_.Extension -in @('.onnx','.traineddata','.sqlite','.db','.gguf','.safetensors') }

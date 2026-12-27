@@ -214,7 +214,7 @@ public sealed partial class SqliteCatalogue
                 LEFT JOIN ocr_current oc ON oc.occurrence_id=i.id LEFT JOIN ocr_runs o ON o.id=oc.run_id LEFT JOIN ocr_text ot ON ot.rowid=o.id
                 LEFT JOIN semantic_runs sr ON sr.id=(SELECT MAX(run_id) FROM semantic_current WHERE occurrence_id=i.id)
                 LEFT JOIN semantic_inputs si ON si.space=sr.space AND si.input_identity=sr.input_identity
-                WHERE ({MetadataStatusSql}) IN(1,2) AND m.capture_date IS NOT NULL AND i.binding=s.binding AND i.last_job>=s.authoritative_job AND ({GeographicScopeSql})
+                WHERE ({MetadataStatusSql}) IN(1,2) AND length(m.capture_date)>=19 AND i.binding=s.binding AND i.last_job>=s.authoritative_job AND ({GeographicScopeSql})
                     AND NOT EXISTS(SELECT 1 FROM json_each(mr.record_json,'$.Conflicts') conflict WHERE filename_contains(conflict.value,'date'))
                 ORDER BY i.row_id LIMIT 100001
                 """, ("source", Id(scope.Source!.Value)), ("folder", scope.Folder), ("recursive", scope.Recursive),("visualProtocol",VisualPolicy.Key));

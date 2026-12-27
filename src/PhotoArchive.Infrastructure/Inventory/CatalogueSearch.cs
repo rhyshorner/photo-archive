@@ -67,7 +67,11 @@ public sealed partial class SqliteCatalogue
                  OR ({present} AND EXISTS(SELECT 1 FROM description_reviews dr WHERE dr.id=(SELECT MAX(id) FROM description_reviews WHERE occurrence=i.id) AND dr.revision=i.revision AND dr.binding=i.binding AND dr.rejected=0 AND dr.id IN(SELECT rowid FROM reviewed_description_text WHERE reviewed_description_text MATCH @text)))
                  OR ({present} AND EXISTS(SELECT 1 FROM description_suggestions d WHERE d.id=(SELECT MAX(id) FROM description_suggestions WHERE occurrence_id=i.id)
                     AND d.revision=i.revision AND d.suspicious=0 AND d.id IN(SELECT rowid FROM description_text WHERE description_text MATCH @text)))
-                 OR ({present} AND EXISTS(SELECT 1 FROM ocr_current oc JOIN ocr_runs o ON o.id=oc.run_id WHERE oc.occurrence_id=i.id AND o.revision=i.revision AND o.status=0 AND o.id IN(SELECT rowid FROM ocr_text WHERE ocr_text MATCH @text))))
+                 OR ({present} AND EXISTS(SELECT 1 FROM ocr_current oc JOIN ocr_runs o ON o.id=oc.run_id WHERE oc.occurrence_id=i.id AND o.revision=i.revision AND o.status=0 AND o.id IN(SELECT rowid FROM ocr_text WHERE ocr_text MATCH @text)))
+                 OR i.id IN (SELECT ic.occurrence FROM named_people np
+                    JOIN identity_reviews ir ON ir.person=np.id JOIN identity_current ic ON ic.review=ir.id
+                    JOIN occurrences i ON i.id=ic.occurrence JOIN sources s ON s.id=i.source_id
+                    WHERE np.archived=0 AND filename_contains(np.name,@literal) AND ({ConfirmedIdentitySql})))
                 """, "text", Phrase(query.Text)); args.Add(("literal", query.Text.Trim()));
         }
         if (query.Ocr.Trim().Length > 0) Predicate($"{present} AND EXISTS(SELECT 1 FROM ocr_current oc JOIN ocr_runs o ON o.id=oc.run_id WHERE oc.occurrence_id=i.id AND o.revision=i.revision AND o.status=0 AND o.id IN(SELECT rowid FROM ocr_text WHERE ocr_text MATCH @ocr))", "ocr", Phrase(query.Ocr));

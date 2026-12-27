@@ -6,9 +6,9 @@ param(
     [ValidatePattern('^[a-f0-9]{32}$')][string]$AcceptanceRun,
     [string[]]$WorkspacePath = @(),
     [string[]]$ProtectedPath = @(),
-    [string]$CurrentRelease = 'engineering-rc-2',
-    [string]$PreviousRelease = 'engineering-rc-1',
-    [string[]]$RollbackRelease = @('completion-preview-11')
+    [string]$CurrentRelease = 'engineering-rc-3',
+    [string]$PreviousRelease = 'engineering-rc-2',
+    [string[]]$RollbackRelease = @('completion-preview-11','engineering-rc-1')
 )
 $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..')).TrimEnd('\')
@@ -63,7 +63,7 @@ function Protect([string]$path) {
         $protected.Add([IO.Path]::GetFullPath($path).TrimEnd('\'))
     }
 }
-foreach ($relative in @('irc2','owner-acceptance','user-tutorial','manual-review-catalogue',
+foreach ($relative in @('irc2','irc3','rc2-acceptance','owner-acceptance','user-tutorial','manual-review-catalogue',
     'exiftool','semantic-model','ocr','geography','phase6a/models','phase6a/photos','phase6b/models',
     'ai-evaluation/models','ai-evaluation/runtime','packages','maintenance')) {
     Protect (Join-Path $artifacts $relative)
@@ -123,7 +123,7 @@ function Candidate([string]$relative, [string]$kind) {
 }
 if ($AcceptanceRun) {
     # An isolated run never selects other builds, releases, fixtures or evidence.
-    $scratch = ".artifacts/rc2-acceptance/$AcceptanceRun/scratch"
+    $scratch = ".artifacts/rc3-acceptance/$AcceptanceRun/scratch"
     Assert-PlainPath (Join-Path $root $scratch)
     if (Test-Path -LiteralPath (Join-Path $root "$scratch/.cleanup-disposable") -PathType Leaf) {
         Candidate $scratch 'Synthetic'

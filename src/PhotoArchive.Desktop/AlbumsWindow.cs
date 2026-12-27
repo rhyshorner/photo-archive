@@ -43,7 +43,7 @@ internal sealed class AlbumsWindow : Window
         archive.Click += async (_, _) => await Safe(async () => { if (Selected() is not { } a) return; await Task.Run(() => store.SaveAlbum(a with { Archived = !a.Archived }), token); await Refresh(a.Id); });
         add.Click += async (_, _) => await Safe(async () => { if (Selected() is not { } a || selection is null) return; await Task.Run(() => store.AddToAlbum(a.Id, selection), token); await Load(); status.Text = "Selection added to album."; });
         remove.Click += async (_, _) => await Safe(async () => { if (Selected() is not { } a) return; var ids = members.SelectedItems!.OfType<AlbumPhoto>().Select(p => p.Photograph.Id).ToArray(); await Task.Run(() => store.RemoveFromAlbum(a.Id, ids), token); await Load(); status.Text = "Album entries removed."; });
-        browse.Click += async (_, _) => { if (Selected() is { } a) await new PhotoExplorerWindow(store, albumId: a.Id).ShowDialog(this); };
+        browse.Click += async (_, _) => { if (Selected() is { } a) await PhotoExplorerWindow.OpenAsync(this, store, albumId: a.Id); };
         refresh.Click += async (_, _) => await Safe(() => Refresh()); var next = new Button { Content = "Next entries" }; var prior = new Button { Content = "Previous entries" };
         next.Click += async (_, _) => await Safe(async () => { offset += 100; await Load(); }); prior.Click += async (_, _) => await Safe(async () => { offset = Math.Max(0, offset - 100); await Load(); });
         var left = new StackPanel { Spacing = 8, Children = { archived, refresh, albums, name, new WrapPanel { Children = { create, rename, archive } }, add, browse } };

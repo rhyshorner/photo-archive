@@ -24,7 +24,12 @@ internal sealed class WelcomeWindow : Window
         Avalonia.Automation.AutomationProperties.SetName(browse, "Choose photograph folder");
         bool adding = false;
         void UpdateAdd() => add.IsEnabled = !adding && !string.IsNullOrWhiteSpace(location.Text) && !string.IsNullOrWhiteSpace(name.Text);
-        name.TextChanged += (_, _) => UpdateAdd();
+        name.TextChanged += (_, _) =>
+        {
+            UpdateAdd();
+            if (!adding && InventoryService.ValidSourceName(name.Text) && status.Text == InventoryService.SourceNameError)
+                status.Text = "Review the folder and selected first-processing operations before adding it.";
+        };
         var switchWorkspace = new Button { Content = "Change workspace" }; var localSettings = new Button { Content = "Configure installed optional components" };
         Avalonia.Automation.AutomationProperties.SetName(switchWorkspace, "Create or open another workspace");
         browse.Click += async (_, _) =>

@@ -1,12 +1,14 @@
-# PhotoArchive engineering RC 2 — owner acceptance guide
+# PhotoArchive engineering RC 3 — owner acceptance guide
 
 The owner accepts this private Windows x64 Engineering RC 1 at repository checkpoint `670e404` as the stable baseline for controlled private owner evaluation, subject to its documented limitations. All archive modifications in this guide require disposable photographs. Programme acceptance, independent human acceptance, physical-device qualification and commercial clearance remain open. Work entirely in an isolated collection and workspace.
 
 Engineering RC 2 is the subsequent private defect-correction evaluation build. The accepted RC 1 package remains the historical baseline. Existing approved deferrals and all outstanding acceptance and release gates continue to apply. In RC 2, choose the anchored Publication action or Organisation action before using its preview button.
 
+Engineering RC 3 is the private consolidated correction candidate. Retain RC 2 for rollback. The same approval, backup and original-file restrictions apply. Review the [programme](programme.md) for the tested scope.
+
 ## Automated functional acceptance
 
-Owner testing paused at Step 79 before sidecar publication. The [programme](programme.md) retains prior evidence and approved limits. From the repository root in an interactive Windows session run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/rc2/Run.ps1`. Use the pinned SDK, the existing package cache, installed RC2, local ExifTool and local CLIP folder listed below. The command uses a fresh synthetic run and process-local component settings. Windows must allow the application's directory handles for mutation checks. The native picker can require an interactive desktop. The harness uses UI Automation, a native button message for the folder picker, and window captures. It records failures and blocked checks and returns a nonzero exit code for either.
+Owner testing paused at Step 79 before sidecar publication. The [programme](programme.md) retains prior evidence and approved limits. From the repository root in an interactive Windows session run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/rc2/Run.ps1`. Use the pinned SDK, the existing package cache, installed RC3, local ExifTool, English OCR data and local CLIP folder listed below. The command uses a fresh synthetic run and process-local component settings. Windows must allow the application's directory handles for mutation checks. The native picker can require an interactive desktop. The harness uses UI Automation, a native button message for the folder picker, and window captures. It records failures and blocked checks and returns a nonzero exit code for either.
 
 Read `matrix.csv` under the printed run directory. Each service scenario groups its parameter cases. UI, read-only catalogue, independent file checks and simulated interruptions have separate method labels. Inspect the two event screenshots for the stale-preview check. The run also records the installed manifest, hashes, test reports and repository footprint. The owner catalogue and manually prepared source remain outside the run. Physical storage and human acceptance remain open.
 
@@ -19,12 +21,12 @@ Conflicting dimensions and mixed capture precision preserved observations but le
 Use a trusted installed .NET 10 x64 runtime. From the repository, open PowerShell and set the package and short installation parent:
 
 ```powershell
-$package = (Resolve-Path '.artifacts/release/PhotoArchive-win-x64-engineering-rc-2').Path
+$package = (Resolve-Path '.artifacts/release/PhotoArchive-win-x64-engineering-rc-3').Path
 $installParent = Join-Path $PWD '.artifacts/owner-install'
 New-Item -ItemType Directory -Force -Path $installParent | Out-Null
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$package/Install-Windows.ps1" -Destination $installParent
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$package/Install-Windows.ps1" -Destination $installParent -VerifyOnly
-$exe = Join-Path $installParent 'PhotoArchive-engineering-rc-2/app/PhotoArchive.Desktop.exe'
+$exe = Join-Path $installParent 'PhotoArchive-engineering-rc-3/app/PhotoArchive.Desktop.exe'
 ```
 
 The installer checks the package manifest, stages and verifies the entire version, then moves the verified directory into place. It refuses an existing version, unexpected files, changed hashes or reparse points. Keep the package for verification. If installation fails, inspect the error and preserve any partial staging evidence. A different short installation parent allows a fresh attempt. Installation is per-version and side by side. This build is unsigned and for private evaluation. No administrator account is needed for ordinary use.

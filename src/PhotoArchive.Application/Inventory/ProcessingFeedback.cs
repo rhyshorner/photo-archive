@@ -2,6 +2,37 @@ namespace PhotoArchive.Application.Inventory;
 
 public static class ProcessingFeedback
 {
+    public static ScanJob Summary(IReadOnlyList<ScanJob> stages)
+    {
+        var current = stages.FirstOrDefault(stage => stage.State != JobState.Completed) ?? stages[^1];
+        return stages[0] with
+        {
+            State = current.State,
+            Candidates = stages.Sum(stage => stage.Candidates),
+            Skipped = stages.Sum(stage => stage.Skipped),
+            Errors = stages.Sum(stage => stage.Errors),
+            Unsupported = stages.Sum(stage => stage.Unsupported),
+            Partial = stages.Any(stage => stage.Partial),
+            Retries = stages.Sum(stage => stage.Retries),
+            EndedAt = current.State >= JobState.Completed ? current.EndedAt : null,
+            LastError = stages.LastOrDefault(stage => stage.LastError is not null)?.LastError
+        };
+    }
+
+    public static string Workflow(IReadOnlyList<ScanJob> stages, long eligible)
+    {
+        var summary = Summary(stages);
+        var text = $"{Outcome(summary)} · {summary.Candidates} processed · {summary.Skipped} reused/skipped · {summary.Errors} failed · {summary.Unsupported} unsupported across stages";
+        var active = stages.FirstOrDefault(s => s.State == JobState.Running);
+        if (active is not null && active.Kind is not (JobKind.Inventory or JobKind.RecurringPeople or JobKind.EventDiscovery))
+        {
+            var processed = active.Candidates + active.Skipped + active.Errors + active.Unsupported;
+            if (eligible > processed && processed > 0 && active.Elapsed.TotalSeconds >= 1)
+                text += $"\n{active.Kind}: approximately {TimeSpan.FromSeconds((eligible - processed) * active.Elapsed.TotalSeconds / processed):g} remaining";
+        }
+        return text + "\n" + string.Join("\n", stages.Select(Stage));
+    }
+
     public static string MetadataInformation(PhotoArchive.Application.Metadata.MetadataStatus status) => status switch
     {
         PhotoArchive.Application.Metadata.MetadataStatus.Pending => "Information not yet processed. Run Extract existing metadata in Process folder.",
@@ -42,6 +73,7 @@ public static class ProcessingFeedback
         "OcrHostRejectedInputOrModel" => "The OCR host rejected the prepared input or English data. Check the approved data checksum and image decoding limits.",
         "OcrConfigurationChanged" or "OcrEngineVersionChanged" => "The OCR engine or profile differs from the saved job. Cancel it and start a new workflow with the qualified runtime.",
         "OcrTimeout" => "OCR exceeded its 30-second deadline and the child process was stopped. Retry with fewer concurrent workloads or a smaller supported image.",
+        "OcrDecodeLimit" => "OCR could not safely prepare this image within its source or scaled decoding limits. Use a smaller supported copy.",
         "OcrProviderFailure" or "OcrInvalidResponse" => "The isolated OCR process failed or returned invalid output. Retry the image and check the bundled native runtime if this persists.",
         "SemanticModelUnavailable" => "Configure PHOTOARCHIVE_CLIP_MODEL with the approved local model files and restart PhotoArchive.",
         "SemanticConfigurationChanged" => "The configured semantic model differs from the saved job. Cancel the job and start a new workflow with the intended model.",
@@ -51,7 +83,7 @@ public static class ProcessingFeedback
         "ProviderWarning" => "ExifTool returned metadata warnings. Available observations were retained; review the inspector.",
         "VisualResourceLimit" or "ModelInputResourceLimit" => "Image exceeds configured decoding limits. Review dimensions and resource settings.",
         "UnqualifiedJpegEncoding" => "JPEG encoding is outside the qualified decoder subset. Use a baseline JPEG export.",
-        "UnqualifiedRenderingMetadata" => "Rendering metadata is outside the qualified decoder subset. Review the colour/profile format.",
+        "UnqualifiedRenderingMetadata" => "This colour or rendering metadata is outside the qualified analysis profile. Ordinary previews use separate browsing rules.",
         "SuspiciousOutput" => "AI output was held for human review because it contained suspicious instructions.",
         _ => $"{issue}. Check the image inspector and local dependency availability before retrying."
     };

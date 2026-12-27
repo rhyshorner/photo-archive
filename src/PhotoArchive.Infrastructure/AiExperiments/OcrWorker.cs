@@ -13,7 +13,7 @@ public sealed class OcrWorker(SqliteCatalogue store, WindowsArchiveFileSystem ar
     public async Task ProcessAsync(ScanLease lease, CancellationToken cancellation)
     {
         if (provider is null) throw new ArchiveReadException("OcrProviderUnavailable");
-        var decoder = new SkiaImageDecoder(store.VisualPolicy);
+        var decoder = SkiaImageDecoder.ForOcr(store.VisualPolicy);
         while (true)
         {
             cancellation.ThrowIfCancellationRequested();
@@ -49,7 +49,8 @@ public sealed class OcrWorker(SqliteCatalogue store, WindowsArchiveFileSystem ar
             }
             catch (DecodeException exception)
             {
-                if (!store.SaveOcr(lease, target, profile, "", new(OcrStatus.Unsupported, "", [], exception.Category), false)) return;
+                var issue = exception.Category == "VisualResourceLimit" ? "OcrDecodeLimit" : exception.Category;
+                if (!store.SaveOcr(lease, target, profile, "", new(OcrStatus.Unsupported, "", [], issue), false)) return;
             }
         }
     }
