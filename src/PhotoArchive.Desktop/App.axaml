@@ -46,6 +46,10 @@
       <Setter Property="Foreground" Value="{DynamicResource LibraryAccent}" />
       <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
+    <Style Selector="Button.nav:focus-visible /template/ ContentPresenter">
+      <Setter Property="BorderBrush" Value="{DynamicResource LibraryAccent}" />
+      <Setter Property="BorderThickness" Value="2" />
+    </Style>
     <Style Selector="Button.nav:pointerover /template/ ContentPresenter">
       <Setter Property="Background" Value="{DynamicResource LibraryLine}" />
     </Style>

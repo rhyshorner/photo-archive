@@ -152,7 +152,6 @@ internal sealed partial class ProcessingPanel : UserControl
         Recursive.IsChecked = false;
         PathLabel.Text = selected is null ? "Select a folder or register one first." : Path.Combine(selected.BoundPath, folder);
         Browse.IsEnabled = Recursive.IsEnabled = selected is not null;
-        Register.IsVisible = selected is null;
         updating = wasUpdating;
     }
 
@@ -229,8 +228,9 @@ internal sealed partial class ProcessingPanel : UserControl
                 double.Parse(Metres.Text!, CultureInfo.InvariantCulture));
             policy.Validate();
         }
-        var coverage = await Task.Run(() => store.ProcessingCoverage(selected, path, recursive,
-            main.Model.Semantic?.Space.Key, main.Model.Ocr?.Profile.Key), token);
+        var semanticKey = main.Model.Semantic?.Space.Key;
+        var ocrKey = main.Model.Ocr?.Profile.Key;
+        var coverage = await Task.Run(() => store.ProcessingCoverage(selected, path, recursive, semanticKey, ocrKey), token);
         token.ThrowIfCancellationRequested();
         var steps = ProcessingPlan.Resolve(requested, coverage).ToArray();
         var problems = new Dictionary<JobKind, string>();

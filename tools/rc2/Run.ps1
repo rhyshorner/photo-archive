@@ -1,23 +1,24 @@
 [CmdletBinding()]
-param()
+param([switch]$Development, [ValidatePattern('^[a-f0-9]{32}$')][string]$RunId)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot\..\..").Path
 $artifacts = Join-Path $root '.artifacts'
-$installation = Join-Path $artifacts 'irc3\PhotoArchive-engineering-rc-3'
+$installation = Join-Path $artifacts 'irc4\PhotoArchive-engineering-rc-4'
+$exe = Join-Path $installation 'app\PhotoArchive.Desktop.exe'
+if ($Development) { $exe = Join-Path $root 'src\PhotoArchive.Desktop\bin\Release\net10.0\PhotoArchive.Desktop.exe' }
 $exif = Join-Path $artifacts 'exiftool\exiftool-13.66_64\exiftool.exe'
 $clip = Join-Path $artifacts 'semantic-model\clip-vit-base-patch32'
 $project = Join-Path $root 'tests\PhotoArchive.InventoryTests\PhotoArchive.InventoryTests.csproj'
-$run = [guid]::NewGuid().ToString('N')
+$run = if ($RunId) { $RunId } else { [guid]::NewGuid().ToString('N') }
 $evidence = Join-Path $artifacts "rc3-acceptance\$run"
 $fixture = Join-Path $evidence 'fixture'
 $diagnosticWorkspace = Join-Path $evidence 'diagnostics\catalogue'
 $rows = @()
+$baseline = Import-Csv "$PSScriptRoot\scenarios.csv"
 function Record($scenario,$method,$status,$actual,$reference,$defect='') {
-    $expected = $scenario -replace '_',' '
-    if ($scenario -like 'Confirmed_name*' -or $scenario -eq 'Search confirmed name in general text') {
-        $expected = 'General text returns the same photograph as the dedicated filter.'
-    }
-    if ($scenario -eq 'Tagged image previews') { $expected = 'All six photos have previews. Inspector displays the small PNG.' }
+    $expected = ($baseline | Where-Object Scenario -eq $scenario).Expected
+    if (!$expected) { $expected = $scenario -replace '_',' ' }
+    if ($Development) { $method = $method.Replace('installed application','development build').Replace('installed OCR','development OCR') }
     $script:rows += [pscustomobject]@{
         Scenario=$scenario; Expected=$expected; Actual=$actual
         Method=$method; Status=$status; Evidence=$reference; Defect=$defect
@@ -30,20 +31,35 @@ function Add-Outstanding {
     Record 'Atomic replacement, expanded original packet, cross-volume and unequal-binding moves' 'programme' 'deferred' 'Existing owner-approved scope limits.' 'docs/programme.md'
 }
 function Save-Report {
-    $rows | Export-Csv -NoTypeInformation -Encoding UTF8 (Join-Path $evidence 'matrix.csv')
-    $rows | Group-Object Status | Select-Object Name,Count
+    $report = foreach ($item in $baseline) {
+        $result = @($rows | Where-Object Scenario -eq $item.Scenario)
+        if ($result.Count -gt 1) { throw "Duplicate result for $($item.Scenario)" }
+        if ($result) { $result[0] }
+        else {
+            [pscustomobject]@{Scenario=$item.Scenario; Expected=$item.Expected; Actual='No completed check'
+                Method='Pending'; Status='blocked'; Evidence='journeys.csv'; Defect='See journey results'}
+        }
+    }
+    $report | Export-Csv -NoTypeInformation -Encoding UTF8 (Join-Path $evidence 'matrix.csv')
+    $rows | Where-Object Scenario -notin $baseline.Scenario | Export-Csv -NoTypeInformation -Encoding UTF8 (Join-Path $evidence 'journeys.csv')
+    $report | Group-Object Status | Select-Object Name,Count
 }
 function Check-Installation {
+    if ($Development) {
+        Get-FileHash $exe | ConvertTo-Json | Set-Content "$evidence\development.json"
+        Record 'RC3 installed payload matches manifest' 'SHA256' 'blocked' 'Development build only' 'development.json'
+        return
+    }
     $manifest = Join-Path $installation 'manifest.json'
     $digest = (Get-FileHash -LiteralPath $manifest).Hash
-    $package = Join-Path $artifacts 'release\PhotoArchive-win-x64-engineering-rc-3\manifest.json'
+    $package = Join-Path $artifacts 'release\PhotoArchive-win-x64-engineering-rc-4\manifest.json'
     $data = Get-Content -Raw -Encoding UTF8 $manifest | ConvertFrom-Json
-    if ($digest -ne (Get-FileHash -LiteralPath $package).Hash -or $data.Version -ne 'engineering-rc-3' -or $data.SourceDirty) { throw 'Wrong RC3 manifest' }
+    if ($digest -ne (Get-FileHash -LiteralPath $package).Hash -or $data.Version -ne 'engineering-rc-4' -or $data.SourceDirty) { throw 'Wrong RC4 manifest' }
     foreach ($file in $data.Files) {
         $path = Join-Path $installation $file.Path
         if ((Get-FileHash -LiteralPath $path).Hash -ne $file.SHA256) { throw 'Installed payload mismatch' }
     }
-    Record 'RC3 installed payload matches manifest' 'SHA256' 'passed' "$($data.Files.Count) files matched" 'manifest.json'
+    Record 'RC3 installed payload matches manifest' 'SHA256' 'passed' "RC4, $($data.Files.Count) files matched" 'manifest.json'
     Copy-Item -LiteralPath $manifest -Destination $evidence
 }
 function Measure-Repository {
@@ -57,7 +73,7 @@ function Measure-Repository {
 }
 function Run-Journey([string]$name, [scriptblock]$action) {
     try { & $action } catch {
-        Record $name 'UI' 'blocked' $_.Exception.Message 'Retained isolated workspace'
+        Record $name 'UI' 'failed' $_.Exception.Message 'Retained isolated workspace' $_.ScriptStackTrace
     }
     Save-Report | Out-Null
 }
@@ -83,15 +99,17 @@ try {
     $env:PHOTOARCHIVE_EXIFTOOL = $exif
     $env:PHOTOARCHIVE_RC3_RUN = $run
     $env:PHOTOARCHIVE_OCR_DATA = Join-Path $artifacts 'ocr\tessdata'
-    $env:PHOTOARCHIVE_OCR_HOST = Join-Path $installation 'app\PhotoArchive.Desktop.exe'
+    $env:PHOTOARCHIVE_OCR_HOST = $exe
     . "$PSScriptRoot\Service.ps1"
     . "$PSScriptRoot\Verify.ps1"
     . "$PSScriptRoot\Transactions.ps1"
     . "$PSScriptRoot\Diagnostics.ps1"
     . "$PSScriptRoot\Registration.ps1"
+    . "$PSScriptRoot\GalleryControls.ps1"
+    . "$PSScriptRoot\Processing.ps1"
     Check-Installation
     $cache = Join-Path $artifacts 'packages'
-    dotnet build $project -c Release -p:RestoreLockedMode=true -p:NuGetAudit=false "-p:RestoreSources=$cache" "-p:RestorePackagesPath=$cache" -v:q
+    dotnet build $project -c Release -p:RestoreLockedMode=true -p:NuGetAudit=false "-p:RestoreSources=$cache" "-p:RestorePackagesPath=$cache" -p:UseSharedCompilation=false -v:q
     if ($LASTEXITCODE) { throw 'Build failed' }
     Run-Tests $checks 'service'
     Run-Tests @('Prepare_desktop_fixture','Prepare_diagnostic_desktop_fixture','Prepare_interrupted_desktop_fixture','Prepare_mixed_job_feedback') 'setup'
@@ -111,18 +129,13 @@ try {
         Run-Journey 'Completed processing workflow' { Test-CompletedWorkflow }
     }
     Run-Tests @('Verify_installed_catalogue_after_publication','Verify_installed_registration_and_discovery') 'catalogue'
+    Run-Tests @('Verify_installed_schema_upgrade_and_rollback_snapshot') 'migration'
     Check-DiagnosticHashes
     Add-Outstanding
 } finally {
     foreach ($key in 'PHOTOARCHIVE_EXIFTOOL','PHOTOARCHIVE_RC3_RUN','PHOTOARCHIVE_OCR_DATA','PHOTOARCHIVE_OCR_HOST') { Remove-Item -LiteralPath "Env:$key" -ErrorAction SilentlyContinue }
     foreach ($variable in $previous) { Set-Item -LiteralPath "Env:$($variable.Name)" -Value $variable.Value }
     Save-Report
-    $preview = & "$root\tools\Clean-Artifacts.ps1" -AcceptanceRun $run -IncludeSyntheticFixtures
-    $preview | Out-File -FilePath (Join-Path $evidence 'cleanup-preview.txt')
-    if ($preview[-1].EligibleBytes -gt 0 -and !(Get-Process -Name PhotoArchive.Desktop,dotnet,testhost,MSBuild -ErrorAction SilentlyContinue)) {
-        & "$root\tools\Clean-Artifacts.ps1" -AcceptanceRun $run -IncludeSyntheticFixtures -Execute |
-            Out-File -FilePath (Join-Path $evidence 'cleanup.txt')
-    }
     $after = Measure-Repository
     if ($after -gt 15GB) { Write-Warning 'Repository exceeds the 15 GiB persistent limit.' }
     elseif ($after -ge 14GB) { Write-Warning 'Repository at or above 14 GiB. Prefer below 13 GiB.' }
@@ -130,4 +143,5 @@ try {
         Set-Content -Encoding UTF8 (Join-Path $evidence 'footprint.json')
     Write-Output $evidence
 }
-if (@($rows | Where-Object Status -in 'failed','blocked').Count) { exit 1 }
+if (@(Import-Csv "$evidence\matrix.csv" | Where-Object Status -in 'failed','blocked').Count -or
+    @($rows | Where-Object Status -eq 'failed').Count) { exit 1 }

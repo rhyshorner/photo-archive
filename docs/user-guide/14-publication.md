@@ -1,9 +1,5 @@
 # 14. Publish XMP and embedded metadata
 
-![Publish XMP and embedded metadata in the installed PhotoArchive Engineering RC 2](images/rc2/14-publication/screen.png)
-
-*RC 2 replacement illustrations were captured from the installed evaluation build at its default window size. Authorised disposable fixture information is shown. Earlier illustrations retain their RC 1 baseline.*
-
 Publication writes selected confirmed descriptions into a portable form. An **XMP sidecar** sits beside the photograph. Embedded XMP is stored inside a JPEG or a separate JPEG copy. Keep a backup before publishing.
 
 1. Review and confirm the photograph's text as described in chapter 13.
@@ -18,7 +14,5 @@ Publication writes selected confirmed descriptions into a portable form. An **XM
 For a separate JPEG with descriptions inside it, choose **New JPEG copy with embedded metadata** and a separate copy destination. Some ordinary JPEGs can expand their XMP packet in this copy route. A packet is the block containing the XMP text.
 
 **Update original JPEG metadata** changes the original. The preview checks eligibility, including sufficient space in the existing packet. Choose a verified separate copy or compatible sidecar if the update is refused.
-
-Publication controls were inspected during tutorial preparation. No photograph or sidecar was written for these screenshots.
 
 [Previous](13-review.md) · [Contents](README.md) · [Next](15-organisation.md)

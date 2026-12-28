@@ -177,6 +177,7 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
         AddEvent.Click += async (_, _) =>
         {
             var selection = Selection();
+            if (selection.Length == 0) return;
             await OpenActionAsync(new EventsWindow(store, selection[0], selection));
         };
         UpdateMode();
@@ -388,7 +389,8 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
             FilterSummary.Text = labels;
             Active.IsVisible = !string.IsNullOrEmpty(labels);
             Sort.IsEnabled = semantic is null && Mode.SelectedIndex == 0;
-            ClearCards();
+            var inspected = reload && Detail.IsVisible ? visible[detailIndex].Photo.Id : (Guid?)null;
+            ClearCards(keepDetail: inspected.HasValue);
             visible = page.Items.Select(hit => new Card(hit, CardWidth())).ToArray();
             Cards.ItemsSource = visible;
             foreach (var card in visible.Where(c => selected.Contains(c.Photo.Id))) Cards.SelectedItems!.Add(card);
@@ -411,6 +413,17 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
             var missing = visible.Count(c => c.Photo.Availability != FileAvailability.Present);
             if (missing > 0) result += $" · {missing} unavailable";
             Summary.Text = result;
+            if (inspected is { } id && Detail.IsVisible)
+            {
+                var index = Array.FindIndex(visible, c => c.Photo.Id == id);
+                if (index < 0) BackToGallery();
+                else
+                {
+                    detailIndex = index;
+                    PriorPhoto.IsEnabled = index > 0;
+                    NextPhoto.IsEnabled = index + 1 < visible.Length;
+                }
+            }
             var available = visible.Where(card => card.Photo.Availability == FileAvailability.Present).ToArray();
             for (var i = 0; i < available.Length; i += 2)
             {
@@ -562,13 +575,17 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
         ClearPreview();
         Detail.IsVisible = false;
         Browse.IsVisible = true;
+        if (Cards.SelectedItem is Card card)
+        {
+            Cards.ScrollIntoView(card);
+            if (Cards.ContainerFromItem(card)?.Focus() == true) return;
+        }
         Cards.Focus();
-        if (Cards.SelectedItem is Card card) Cards.ScrollIntoView(card);
     }
 
-    private void ClearCards()
+    private void ClearCards(bool keepDetail = false)
     {
-        if (Detail.IsVisible) BackToGallery();
+        if (Detail.IsVisible && !keepDetail) BackToGallery();
         Cards.ItemsSource = null;
         foreach (var card in visible) card.Image?.Dispose();
         visible = [];

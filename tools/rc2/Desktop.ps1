@@ -8,6 +8,8 @@ public static class PhotoArchiveCapture {
     [DllImport("user32.dll")]
     public static extern bool GetWindowRect(IntPtr window, out Rect rect);
     [DllImport("user32.dll")]
+    public static extern uint GetDpiForWindow(IntPtr window);
+    [DllImport("user32.dll")]
     public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
     [DllImport("user32.dll")]
     public static extern bool PrintWindow(IntPtr window, IntPtr dc, uint flags);
@@ -17,9 +19,11 @@ public static class PhotoArchiveCapture {
 '@
 function Start-Desktop([string]$workspace, [string]$clip = '', [string]$executable = '', [string]$mapPack = '') {
     $info = New-Object Diagnostics.ProcessStartInfo
-    $info.FileName = if ($executable) { $executable } else { Join-Path $installation 'app\PhotoArchive.Desktop.exe' }
+    $info.FileName = if ($executable) { $executable } else { $exe }
     $info.Arguments = '--workspace "' + $workspace + '"'
     $info.UseShellExecute = $false
+    $info.RedirectStandardError = $true
+    $info.CreateNoWindow = $true
     foreach ($key in @($info.EnvironmentVariables.Keys)) {
         if ($key -like 'PHOTOARCHIVE_*' -or $key -like 'OLLAMA_*') { $info.EnvironmentVariables.Remove($key) }
     }
@@ -27,6 +31,7 @@ function Start-Desktop([string]$workspace, [string]$clip = '', [string]$executab
     if ($clip) { $info.EnvironmentVariables['PHOTOARCHIVE_CLIP_MODEL'] = $clip }
     if ($mapPack) { $info.EnvironmentVariables['PHOTOARCHIVE_GEO_PACK'] = $mapPack }
     $script:desktop = [Diagnostics.Process]::Start($info)
+    $script:standardError = $desktop.StandardError.ReadToEndAsync()
 }
 function Close-Dialog([string]$name) {
     $window = Find-Control $name 10 Window
@@ -53,7 +58,10 @@ function Stop-Desktop {
             throw 'Desktop required termination. Retain workspace.'
         }
     }
-    if ($desktop.ExitCode -ne 0) { throw "Desktop exit $($desktop.ExitCode)" }
+    if ($desktop.ExitCode -ne 0) {
+        $standardError.GetAwaiter().GetResult() | Set-Content -Encoding UTF8 "$evidence\desktop-$($desktop.Id).log"
+        throw "Desktop exit $($desktop.ExitCode). See desktop-$($desktop.Id).log"
+    }
 }
 function Windows {
     $condition = New-Object Windows.Automation.PropertyCondition(

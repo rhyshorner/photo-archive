@@ -30,7 +30,7 @@
           <TextBlock Classes="step" Text="1. Choose a registered folder"/>
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
             <ComboBox x:Name="Sources" HorizontalAlignment="Stretch" AutomationProperties.Name="Processing source"/>
-            <Button Grid.Column="1" x:Name="Browse" Content="Subfolder…" Click="ChooseFolder"/>
+            <Button Grid.Column="1" x:Name="Browse" Content="Subfolder…" AutomationProperties.Name="Choose subfolder" Click="ChooseFolder"/>
           </Grid>
           <TextBlock x:Name="PathLabel" TextWrapping="Wrap" Classes="muted"/>
           <CheckBox x:Name="Recursive" Content="Include subfolders" IsChecked="False"/>

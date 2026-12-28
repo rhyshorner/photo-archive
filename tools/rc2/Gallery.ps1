@@ -4,12 +4,15 @@ param(
     [switch]$Components,
     [switch]$Collections,
     [switch]$Transactions,
-    [switch]$Processing
+    [switch]$Processing,
+    [switch]$Accessibility,
+    [switch]$Installed
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot\..\..").Path
 $evidence = Join-Path $root ".artifacts\rc3-acceptance\$Run"
 $exe = Join-Path $root 'src\PhotoArchive.Desktop\bin\Release\net10.0\PhotoArchive.Desktop.exe'
+if ($Installed) { $exe = Join-Path $root '.artifacts\irc4\PhotoArchive-engineering-rc-4\app\PhotoArchive.Desktop.exe' }
 $exif = Join-Path $root '.artifacts\exiftool\exiftool-13.66_64\exiftool.exe'
 $clip = Join-Path $root '.artifacts\semantic-model\clip-vit-base-patch32'
 $workspace = Join-Path $evidence 'gallery\catalogue'
@@ -20,7 +23,7 @@ if ($Transactions) {
     $folders += $diagnosticWorkspace, (Join-Path $fixture 'catalogue'), (Join-Path $evidence 'recovery\catalogue')
 }
 if ($Collections -or $Transactions) { $folders += Join-Path $evidence 'collections\catalogue' }
-elseif (!$Transactions -and !$Processing) { $folders += $diagnosticWorkspace }
+elseif (!$Transactions -and !$Processing -and !$Accessibility) { $folders += $diagnosticWorkspace }
 if (!$Components -and !$Transactions) { $folders += $workspace }
 foreach ($folder in $folders) {
     if (!(Test-Path -LiteralPath $folder) -or ((Get-Item -LiteralPath $folder).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
@@ -32,50 +35,17 @@ if (!(Test-Path "$evidence\setup.trx") -or (Test-Path "$evidence\empty")) {
 }
 . "$PSScriptRoot\Desktop.ps1"
 
-function Choose-Option($label,$value) {
-    $box = Find-Control $label 4 ComboBox
-    $expand = $box.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern)
-    $expand.Expand()
-    Start-Sleep -Milliseconds 300
-    $choice = Find-Control $value 4 ListItem
-    $choice.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
-    if ($expand.Current.ExpandCollapseState -eq 'Expanded') { $expand.Collapse() }
-}
-function Check-Items($count) {
-    $items = @(Gallery-Items)
-    if ($items.Count -ne $count) { throw "Expected $count photographs, found $($items.Count)" }
-}
-function Gallery-Items {
-    List-Items 'Photograph gallery' | Where-Object { $_.Current.ControlType -eq [Windows.Automation.ControlType]::ListItem }
-}
-function Capture($name) {
-    Start-Sleep -Milliseconds 500
-    Save-Screenshot $name
-    Write-Output $name
-}
-
-function Verify-Previews {
-    if (@(Controls | Where-Object { $_.Current.Name -eq 'Preview unavailable' }).Count) { throw 'Unavailable thumbnail' }
-}
-function Send-GalleryKey([int]$key, [int]$scan) {
-    $handle = @(Windows)[0].Current.NativeWindowHandle
-    $data = 1 + ($scan -shl 16)
-    [PhotoArchiveCapture]::PostMessage($handle,0x100,$key,$data) | Out-Null
-    [PhotoArchiveCapture]::PostMessage($handle,0x101,$key,($data - 1073741824)) | Out-Null
-    Start-Sleep -Milliseconds 450
-}
-function Check-Hashes($scenario) {
-    $folder = Join-Path $evidence $scenario
-    $baseline = Get-Content -Raw (Join-Path $folder 'baseline.json') | ConvertFrom-Json
-    foreach ($file in $baseline.PSObject.Properties) {
-        $image = Join-Path $folder "archive\$($file.Name)"
-        if (!(Test-Path -LiteralPath $image)) { $image = Join-Path $folder "rendering\$($file.Name)" }
-        if ((Get-FileHash -LiteralPath $image).Hash -ne $file.Value) { throw 'Synthetic file changed' }
-    }
+. "$PSScriptRoot\GalleryControls.ps1"
+if ($Accessibility) {
+    . "$PSScriptRoot\Accessibility.ps1"
+    Test-Accessibility
+    Check-Hashes 'gallery'
+    return
 }
 
 if ($Processing) {
     . "$PSScriptRoot\Processing.ps1"
+    Test-Processing
     return
 }
 
@@ -222,7 +192,7 @@ try {
     }
     foreach ($route in $dialogs.Keys) {
         Invoke-Control $route
-        Close-Dialog $dialogs[$route]
+        Invoke-Control 'Cancel'
     }
     Invoke-Control 'Review and recovery'
     Find-Control 'Refresh saved plans' 6 Button | Out-Null

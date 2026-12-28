@@ -16,7 +16,7 @@ Phase 13D builds on `8acdeef`. **Edit photograph details** saves a private revie
 
 Phase 13E builds on `33d2903`. **Process photographs** reviews one registered folder at a time. Quick scan, Recommended, Comprehensive and Custom show the selected operations, required steps and local component checks before starting. A reduced plan requires an explicit choice. **Jobs** shows the current operation, results by unit and saved progress. Event suggestions use the same ordered workflow as the other stages. Processing remains private and schema 28 is unchanged.
 
-The [owner observations](user-guide/usability-observations.md) inform the following stages. Approval covers 13A through 13E. Phase 13F awaits the owner’s direction.
+Phase 13F builds on `28ea24a`. The integrated desktop now captures component keys before checking processing coverage in the background. The gallery restores focus to the selected tile and keeps actions tied to the inspected photograph when refreshed. Jobs shows totals across completed stages. The [owner acceptance guide](release.md) describes the private RC4 trial. The [owner observations](user-guide/usability-observations.md) remain historical evidence.
 
 - **13A — Application shell and photograph gallery.** Consolidate settings access, show missing dates explicitly and preserve selections when returning from detail.
 - **13B — Guided onboarding and components.** Address installation assistance, first use, local discovery, offline setup, hardware recommendations and the distinction between configured, active and processed.

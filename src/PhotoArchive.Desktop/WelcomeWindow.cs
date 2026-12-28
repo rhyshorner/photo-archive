@@ -147,7 +147,7 @@ internal sealed class WelcomeWindow : Window
         name.TextChanged += (_, _) =>
         {
             add.IsEnabled = !string.IsNullOrWhiteSpace(location.Text) && !string.IsNullOrWhiteSpace(name.Text);
-            if (InventoryService.ValidSourceName(name.Text)) status.Text = "";
+            if (InventoryService.ValidSourceName(name.Text) && status.Text == InventoryService.SourceNameError) status.Text = "";
         };
         add.Click += (_, _) => AddFolder();
         queue.SelectionChanged += (_, _) => remove.IsEnabled = queue.SelectedItem is SetupFolder;

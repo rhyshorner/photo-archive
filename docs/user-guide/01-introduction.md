@@ -1,14 +1,10 @@
 # 1. Introduction and privacy
 
-![Introduction and privacy in the installed PhotoArchive Engineering RC 2](images/rc2/01-introduction/screen.png)
-
-*RC 2 replacement illustrations were captured from the installed evaluation build at its default window size. Authorised disposable fixture information is shown. Earlier illustrations retain their RC 1 baseline.*
-
-PhotoArchive helps you find photographs, describe them and bring related pictures together. Start with a small collection of expendable copies while you learn. Engineering RC 1 is a private evaluation version with some experimental features.
+PhotoArchive helps you find photographs, describe them and bring related pictures together. Start with a small collection of expendable copies while you learn. Engineering RC4 is a private evaluation version with some experimental features.
 
 A **catalogue** is a searchable record of your collection. A **workspace** is the folder containing that catalogue and your settings. A **source** is a photograph folder that you ask PhotoArchive to catalogue. Adding a source leaves the photographs in their existing folders.
 
-1. Open PhotoArchive and look for **Photo explorer**, **Process folder** and **Settings** on the home screen.
+1. Open PhotoArchive and look for **All photographs**, **Process photographs** and **Settings** on the sidebar.
 2. Begin with discovery and browsing. Add optional features when you have a use for them.
 3. Keep a separate backup of both your photographs and your workspace.
 

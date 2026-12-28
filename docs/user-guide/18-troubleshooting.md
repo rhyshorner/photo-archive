@@ -1,9 +1,5 @@
 # 18. Troubleshooting and known limitations
 
-![Troubleshooting and known limitations in the installed PhotoArchive Engineering RC 2](images/rc2/18-troubleshooting/screen.png)
-
-*RC 2 replacement illustrations were captured from the installed evaluation build at its default window size. Authorised disposable fixture information is shown. Earlier illustrations retain their RC 1 baseline.*
-
 Start with the current workspace, selected source, processing status and filters. These account for many unexpected empty results.
 
 | Problem | What to try |
@@ -22,7 +18,7 @@ Start with the current workspace, selected source, processing status and filters
 2. Note whether it happened before processing, during review or after approving a file operation.
 3. Send the owner a concise description. Share only the minimum necessary information, excluding private photographs, names and coordinates unless you deliberately authorise it.
 
-**What to expect** — RC 1 offers controlled private evaluation. Experimental AI accuracy varies. Original whole-file replacement, original JPEG packet expansion and original moves across volumes or unequal bindings are deferred. Existing safety checks remain active.
+**What to expect** — RC4 offers controlled private evaluation. Experimental AI accuracy varies. Original whole-file replacement, original JPEG packet expansion and original moves across volumes or unequal bindings are deferred. Existing safety checks remain active.
 
 Physical-device interruption, capacity-limited storage, independent usability/accessibility, manual folder-picker verification, licensing, trusted signing and final programme/commercial/public approval remain outstanding. This tutorial provides user instructions and does not certify those acceptance requirements.
 

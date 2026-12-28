@@ -1,23 +1,14 @@
-# PhotoArchive illustrated user tutorial
+# PhotoArchive Engineering RC4 user guide
 
-Welcome to PhotoArchive. This tutorial helps you build a searchable photographic catalogue, review what you know about your pictures and prepare carefully approved copies or metadata publications.
-
-The initial tutorial baseline uses installed **Engineering RC 1** and repository checkpoint **e29b74e**. The affected instructions and illustrations now describe **Engineering RC 2**, the next private build with owner-reported defect corrections. RC 1 remains the historical evaluation baseline. Screenshots were captured from the identified application version on 22 December 2026 using a separate workspace copied from the authorised fixture catalogue. They contain test photographs and earlier fixture decisions. Your names, results and available optional features will differ. Open an image in your Markdown viewer to see it at full size.
-
-Start with a small folder of expendable photograph copies. Keep the originals and your independent backups safe. The owner has accepted RC 1 as a baseline for controlled private evaluation. Final owner programme acceptance and commercial release clearance remain outstanding.
+PhotoArchive catalogues photographs in place. Start with expendable copies and an independent backup. Use a new workspace for the trial.
 
 ## Quick start
 
-In the Phase 13A development build, start in **All photographs**. Choose **Add photographs** in an empty library, **Process photographs** to run discovery and **Inspect photograph** to open the selected image. Use **Advanced details** for the evidence described in the installed tutorial.
-
-1. Follow [installation and first-time setup](02-installation.md), or open your existing installed RC 1.
-2. Add your small test folder using **Add a photo folder**. Give it a friendly source name and choose whether to include subfolders.
-3. Open **Process folder**, choose that source and run **Discover new and changed images**. Add metadata extraction if ExifTool is already configured.
-4. Open **Photo explorer**, search for a known filename and select **Search photos**.
-5. Select a photograph, choose **Inspect photograph** and open **Photograph**.
-6. Try a virtual album, then privately confirm a title. Follow the publication chapter separately when you want portable metadata.
-
-**Expected result** — a browsable catalogue of your test photographs, with your image files in their existing folders. AI installation is optional. The Windows folder chooser needs manual verification, as described in chapter 2.
+1. Follow [installation and first-time setup](02-installation.md). In guided setup, add your test folder and decide whether to include subfolders. Check the optional features and review your choices.
+2. Choose **Open photograph gallery** to discover the selected files. If you skipped setup, choose **Add photographs** in **All photographs**.
+3. Open **Process photographs**. Choose your source and **Quick scan**. If ExifTool is missing, choose **Use available operations** and review the reduced plan. Start processing and follow progress in **Jobs**.
+4. In **All photographs**, search by filename, select a photograph and press Enter. Press Esc to go back. Use **Filters** for a narrower search.
+5. Try an album and **Edit photograph details**. Your confirmed changes stay in the private catalogue. **Publish metadata** writes selected values to a separate XMP file, a new JPEG or an eligible original. **Organise files** copies or moves files. Check each plan and backup before approving.
 
 ## Chapters
 
@@ -40,8 +31,4 @@ In the Phase 13A development build, start in **All photographs**. Choose **Add p
 17. [Settings and experience modes](17-settings.md)
 18. [Troubleshooting and known limitations](18-troubleshooting.md)
 
-## Reading the illustrations
-
-Each chapter explains why the feature helps, provides numbered steps and states the expected result. Screenshots show genuine application forms, with no simulated interface or invented processing outcomes. Some chapters reuse the same screen to explain related tasks. RC 2 captions identify replacement illustrations, while other images retain their RC 1 baseline. Opening a form verifies its controls, while new optional processing, publication and movement were not repeated for this documentation task. Specific limits are identified in the relevant chapters.
-
-The separate [owner acceptance guide](../release.md) contains engineering and hardware qualification procedures. [Tutorial usability observations](usability-observations.md) records issues for subsequent owner review.
+See the [owner acceptance guide](../release.md) and [release notes](../rc4-notes.md) for the private engineering build and outstanding checks.

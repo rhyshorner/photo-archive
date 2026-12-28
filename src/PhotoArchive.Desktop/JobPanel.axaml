@@ -23,6 +23,7 @@
         <StackPanel Spacing="5">
           <TextBlock x:Name="Outcome" FontWeight="SemiBold" FontSize="21" TextWrapping="Wrap"/>
           <TextBlock x:Name="Current" TextWrapping="Wrap"/>
+          <TextBlock x:Name="Totals" TextWrapping="Wrap" Classes="muted"/>
           <ProgressBar x:Name="Progress" Height="8" AutomationProperties.Name="Current operation progress"/>
         </StackPanel>
         <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">

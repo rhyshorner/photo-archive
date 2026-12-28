@@ -98,7 +98,7 @@ function Protect([string]$path) {
         $protected.Add([IO.Path]::GetFullPath($path).TrimEnd('\'))
     }
 }
-foreach ($relative in @('irc2','irc3','rc2-acceptance','owner-acceptance','user-tutorial','manual-review-catalogue',
+foreach ($relative in @('irc2','irc3','irc4','rc2-acceptance','owner-acceptance','user-tutorial','manual-review-catalogue',
     'exiftool','semantic-model','ocr','geography','phase6a/models','phase6a/photos','phase6b/models',
     'ai-evaluation/models','ai-evaluation/runtime','packages','maintenance')) {
     Protect (Join-Path $artifacts $relative)

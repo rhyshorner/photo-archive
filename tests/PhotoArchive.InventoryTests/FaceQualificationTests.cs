@@ -16,6 +16,34 @@ namespace PhotoArchive.InventoryTests;
 // Explicit opt-in, local public NASA fixtures only. Never downloads inputs or weights.
 public sealed class FaceQualificationTests
 {
+    private sealed class ApprovedFaceSampleAttribute : FactAttribute
+    {
+        public ApprovedFaceSampleAttribute()
+        {
+            if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("PHOTOARCHIVE_FACE_QUALIFICATION")))
+                Skip = "Requires the approved local face models and public sample.";
+        }
+    }
+
+    [ApprovedFaceSample]
+    public async Task Pinned_face_models_process_approved_sample_without_storing_vectors()
+    {
+        var root = Environment.GetEnvironmentVariable("PHOTOARCHIVE_FACE_QUALIFICATION")!;
+        var artifacts = Path.GetDirectoryName(Fixture.FixtureRoot)!;
+        Assert.Equal(Path.Combine(artifacts, "phase6a"), Path.GetFullPath(root));
+        var sample = Path.Combine(root, "photos", "s114e6730.jpg");
+        var before = GeographicPackFiles.Hash(sample);
+        var image = VisualFixtures.Read(File.ReadAllBytes(sample));
+        using var detector = new YuNetFaceProvider(Path.Combine(root, "models", YuNetFaceProvider.FileName));
+        var result = await detector.DetectAsync(detector.Prepare(image, default), default);
+        FaceValidation.Validate(result);
+        Assert.Equal(7, result.Faces.Count(face => face.Score >= .8));
+        using var recognizer = new SFaceProvider(Path.Combine(artifacts, "phase6b", "models", SFaceProvider.FileName));
+        var input = recognizer.Prepare(image, result.Faces.First(face => face.Score >= .8), default);
+        FacialSimilarity.ValidateVector(await recognizer.EmbedAsync(input, default), 128);
+        Assert.Equal(before, GeographicPackFiles.Hash(sample));
+    }
+
     private sealed record Sample(string Name,byte[] Bytes,DetectedFace[] Expected);
     private static DetectedFace Box(double x,double y,double w,double h)=>new("annotation",x,y,w,h,1,[]);
     private static readonly JsonSerializerOptions Json=new(){WriteIndented=true};

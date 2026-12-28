@@ -32,7 +32,8 @@ internal sealed partial class JobPanel : UserControl
     {
         var activities = main.Model.Activities;
         var activity = activities.FirstOrDefault(a => a.Summary.Id == main.Model.SelectedJob?.Id) ?? activities.FirstOrDefault();
-        if (activity is not null && displayed is not null && activity.Stages.SequenceEqual(displayed.Stages)
+        if (activity is not null && displayed is not null && activity.Summary.Id == displayed.Summary.Id &&
+            activity.Stages.SequenceEqual(displayed.Stages)
             && History.ItemCount == activities.Count) return;
         var request = ++version;
         updating = true;
@@ -43,12 +44,14 @@ internal sealed partial class JobPanel : UserControl
         displayed = activity;
         Sequence.Children.Clear();
         Actions.Children.Clear();
-        Diagnostics.Text = Advice.Text = Current.Text = "";
+        Diagnostics.Text = Advice.Text = Current.Text = Totals.Text = "";
         Progress.IsVisible = Pause.IsVisible = Resume.IsVisible = Cancel.IsVisible = Details.IsVisible = false;
         Outcome.Text = activity?.Outcome ?? "No jobs yet";
         if (activity is null) return;
         var stages = activity.Stages;
         var state = activity.Summary.State;
+        if (stages.Count > 1 && state == JobState.Completed)
+            Totals.Text = ProcessingFeedback.Workflow(stages, 0).Split('\n')[0];
         var active = stages.FirstOrDefault(s => s.State == JobState.Running);
         var completed = stages.Count(s => s.State == JobState.Completed);
         Current.Text = $"{completed} of {stages.Count} operations complete";

@@ -1,19 +1,21 @@
 function Test-Previews {
     Start-Desktop $diagnosticWorkspace
     try {
-        Invoke-Control 'Photo explorer'
         Find-Control 'gamma.png' 10 ListItem | Out-Null
         Start-Sleep -Milliseconds 600
         Save-Screenshot 'gallery'
         $unavailable = @(Controls | Where-Object { $_.Current.Name -eq 'Preview unavailable' }).Count
         foreach ($name in 'gamma.png','icc.jpg','small.png') { Find-Control $name 5 ListItem | Out-Null }
         $previews = @(Controls | Where-Object { $_.Current.Name -like 'Preview: *' -and !$_.Current.IsOffscreen }).Count
-        Select-Control 'gamma.png' ListItem
+        Select-Control 'small.png' ListItem
         Invoke-Control 'Inspect photograph'
         Start-Sleep -Milliseconds 900
         $missing = @(Controls | Where-Object { $_.Current.Name -eq 'Photograph preview unavailable. Cached metadata remains accessible.' }).Count
+        $preview = Find-Control 'Selected photograph preview' 5 Image
+        if ($preview.Current.IsOffscreen -or $preview.Current.BoundingRectangle.IsEmpty) { throw 'Inspector preview not visible' }
+        Find-Control 'small.png' 5 Text | Out-Null
         Save-Screenshot 'inspector'
-        if ($unavailable -or $missing) {
+        if ($unavailable -or $missing -or $previews -ne 6) {
             Record 'Tagged image previews' 'UI' 'failed' "$unavailable unavailable of six. Inspector unavailable messages for 597 x 440 PNG: $missing." 'gallery.png, inspector.png' 'Rendering metadata'
         } else {
             Record 'Tagged image previews' 'UI' 'passed' "No unavailable previews reported. $previews visible preview controls." 'gallery.png, inspector.png'
@@ -23,20 +25,17 @@ function Test-Previews {
 function Test-NameSearch {
     Start-Desktop $diagnosticWorkspace
     try {
-        Invoke-Control 'Photo explorer'
         Find-Control 'gamma.png' 10 ListItem | Out-Null
-        Edit 'Search filename, metadata, descriptions or text' 'Synthetic Rowan'
+        Edit 'Search photographs' 'Synthetic Rowan'
         Invoke-Control 'Search photos'
         Start-Sleep -Milliseconds 750
         $results = @(List-Items 'Photograph gallery' | ForEach-Object { $_.Current.Name })
         Save-Screenshot 'name-search'
         Invoke-Control 'Clear filters'
         Find-Control 'gamma.png' 10 ListItem | Out-Null
-        Close-Dialog 'Photo explorer'
-        Invoke-Control 'Named people'
-        Select-Control 'Synthetic Rowan' ListItem
-        Invoke-Control 'Browse confirmed photographs'
-        Find-Control ('Showing 1' + [char]0x2013 + '1') | Out-Null
+        Invoke-Control 'People'
+        Invoke-Control 'Browse Synthetic Rowan'
+        Find-Control ('Showing 1' + [char]0x2013 + '1 of 1 photographs') | Out-Null
         Save-Screenshot 'people-filter'
         Record 'Confirmed person filter and clear filters' 'UI' 'passed' 'Cleared filters restored gallery. Named person returned one photo.' 'people-filter.png'
         $confirmed = @(List-Items 'Photograph gallery' | ForEach-Object { $_.Current.Name })
@@ -48,32 +47,33 @@ function Test-NameSearch {
     } finally { Stop-Desktop }
 }
 function Test-VisualEntry([string]$entry, [string]$file) {
-    $missing = @(Controls | Where-Object { $_.Current.Name -eq 'Visual meaning search needs the local CLIP model in Settings.' }).Count
+    $missing = @(Controls | Where-Object { $_.Current.Name -eq 'Configure components' }).Count
     Save-Screenshot $file
     if ($missing) {
-        Record "Visual search from $entry" 'UI' 'failed' 'Direct Explorer enabled. Filtered Explorer asks for CLIP configuration.' "direct.png, $file.png" 'Visual search configuration'
+        Record "Visual search from $entry" 'UI' 'failed' 'Direct gallery enabled. Filtered gallery asks for CLIP configuration.' "direct.png, $file.png" 'Visual search configuration'
     } else {
-        $field = Find-Control 'Find by visual meaning (optional local AI)' 5 Edit
-        if (!$field.Current.IsEnabled) { throw 'Visual search disabled' }
+        $field = Find-Control 'Search photographs' 5 Edit
+        if (!$field.Current.IsEnabled -or !(Find-Control 'Search photos' 5 Button).Current.IsEnabled -or
+            (Find-Control 'Search mode' 5 ComboBox).GetCurrentPattern([Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection()[0].Current.Name -ne 'Visual meaning') {
+            throw 'Visual search disabled or incorrect mode'
+        }
         Record "Visual search from $entry" 'UI' 'passed' 'Visual search enabled in both entry points.' "direct.png, $file.png"
     }
 }
 function Test-Events {
     Start-Desktop $diagnosticWorkspace $clip
     try {
-        Invoke-Control 'Photo explorer'
         Find-Control 'gamma.png' 25 ListItem | Out-Null
-        if (!(Find-Control 'Find by visual meaning (optional local AI)' 5 Edit).Current.IsEnabled) { throw 'Direct visual search unavailable' }
+        Choose-Option 'Search mode' 'Visual meaning'
+        if (!(Find-Control 'Search photos' 5 Button).Current.IsEnabled) { throw 'Direct visual search unavailable' }
         Save-Screenshot 'direct'
-        Close-Dialog 'Photo explorer'
-        Invoke-Control 'Named people'
-        Select-Control 'Synthetic Rowan' ListItem
-        Invoke-Control 'Browse confirmed photographs'
-        Find-Control ('Showing 1' + [char]0x2013 + '1') | Out-Null
+        Invoke-Control 'People'
+        Invoke-Control 'Browse Synthetic Rowan'
+        Find-Control 'Back to people' | Out-Null
+        Choose-Option 'Search mode' 'Visual meaning'
         Test-VisualEntry 'Named people' 'named-model'
-        Close-Dialog 'Photo explorer'
-        Close-Dialog 'Named people'
         Invoke-Control 'Events'
+        Invoke-Control 'Create or discover events'
         Select-Control 'First outing' ListItem
         Start-Sleep -Milliseconds 550
         $item = @(List-Items 'Event photographs')[0]
@@ -108,15 +108,15 @@ function Test-Events {
         Save-Screenshot 'event-third'
         Record 'Rapid event switching' 'UI' 'passed' 'Correct membership after rapid switching.' 'event-third.png'
         Select-Control 'First outing' ListItem
-        Invoke-Control 'Browse confirmed event photographs'
-        Find-Control ('Showing 1' + [char]0x2013 + '1') | Out-Null
-        Test-VisualEntry 'Events' 'event-model'
-        Close-Dialog 'Photo explorer'
         Close-Dialog 'Events'
+        Invoke-Control 'Browse First outing'
+        Find-Control 'Back to events' | Out-Null
+        Choose-Option 'Search mode' 'Visual meaning'
+        Test-VisualEntry 'Events' 'event-model'
         Invoke-Control 'Albums'
-        Select-Control 'Synthetic album' ListItem
-        Invoke-Control 'Browse album photographs'
-        Find-Control ('Showing 1' + [char]0x2013 + '1') | Out-Null
+        Invoke-Control 'Browse Synthetic album'
+        Find-Control 'Back to albums' | Out-Null
+        Choose-Option 'Search mode' 'Visual meaning'
         Test-VisualEntry 'Albums' 'album-model'
     } finally { Stop-Desktop }
 }
@@ -124,13 +124,13 @@ function Test-CompletedWorkflow {
     $workspace = Join-Path $evidence 'feedback\catalogue'
     Start-Desktop $workspace
     try {
-        Invoke-Control 'Process folder'
+        Invoke-Control 'Process photographs'
+        Choose-Option 'Processing source' 'RC3 synthetic photographs'
+        Select-Preset 'Quick scan'
+        Wait-Ready
         Find-Control 'Start processing' | Out-Null
-        $check = Find-Control 'Extract existing metadata' 5 CheckBox
+        $check = Find-Control 'Read photograph information' 5 CheckBox
         if ($check.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -ne 'On') { throw 'Metadata selection not enabled' }
-        if (!(Find-Control 'Start processing' 5 Button).Current.IsEnabled) {
-            Choose-Source (Join-Path $evidence 'feedback\archive') 'Browse...'
-        }
         Invoke-Control 'Start processing'
         Start-Sleep -Milliseconds 1800
         $statement = ''
@@ -140,7 +140,9 @@ function Test-CompletedWorkflow {
             Start-Sleep -Milliseconds 500
         }
         Save-Screenshot 'workflow-complete'
-        if (!$statement -or $statement -match 'remaining' -or $statement -notmatch 'Inventory:' -or $statement -notmatch 'Metadata:') {
+        $text = @(Controls | ForEach-Object { $_.Current.Name }) -join ' '
+        if (!$statement -or $text -match 'remaining' -or $text -notmatch 'Discover photographs' -or $text -notmatch 'Read photograph information' -or
+            $statement -notmatch '3 processed .* 1 reused/skipped .* 1 failed .* 0 unsupported') {
             throw 'Completed workflow summary missing stages or retained an ETA'
         }
         Record 'Completed workflow counters and ETA' 'UI' 'passed' ($statement -split '\n')[0] 'workflow-complete.png'
@@ -151,6 +153,7 @@ function Test-Feedback {
     $backup = (New-Item -ItemType Directory -Path (Join-Path $evidence 'feedback\independent')).FullName
     Start-Desktop $workspace
     try {
+        Invoke-Control 'Library tools'
         Find-Control 'Recent scans' | Out-Null
         Start-Sleep -Milliseconds 600
         $text = @(Controls | ForEach-Object { $_.Current.Name }) -join ' '
@@ -179,7 +182,9 @@ function Test-Feedback {
 function Test-Recurring {
     Start-Desktop $diagnosticWorkspace
     try {
-        Invoke-Control 'Recurring people'
+        Invoke-Control 'People'
+        Invoke-Control 'Suggested people'
+        Invoke-Control 'Discover recurring people'
         Find-Control 'Review / name selected candidate group or face' | Out-Null
         Start-Sleep -Milliseconds 950
         $group = @(List-Items 'Candidate people')[0]
@@ -193,12 +198,14 @@ function Test-Recurring {
         if ($faces.Count -ne 3) { throw 'Expected 3 faces' }
         foreach ($face in $faces) { $face.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).AddToSelection() }
         Assert-Counts 3 1 0 2
+        Toggle-ReviewSection 'Correct or manage associations'
         Invoke-Control 'Confirm entire displayed candidate group'
         Find-Control 'Candidate group explicitly confirmed.' | Out-Null
         Assert-Counts 3 3 0 0
         Save-Screenshot 'confirmed'
         $faces = @(List-Items 'Faces to review')
         $faces[0].GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        Check-Control 'Explicitly replace existing human decisions'
         Invoke-Control 'Remove selected associations'
         Assert-Counts 1 2 0 1
         Invoke-Control 'Reject selected faces'
@@ -229,6 +236,7 @@ function Test-EventReview {
     Start-Desktop $diagnosticWorkspace
     try {
         Invoke-Control 'Events'
+        Invoke-Control 'Create or discover events'
         Select-Control 'First outing' ListItem
         Start-Sleep -Milliseconds 500
         $first = @(List-Items 'Event photographs')[0]
@@ -237,12 +245,11 @@ function Test-EventReview {
         Select-Control 'Third outing' ListItem
         Start-Sleep -Milliseconds 450
         if (@(Controls | Where-Object { $_.Current.Name -like 'Event preview: *' }).Count) { throw 'Unselected event has a preview' }
-        Invoke-Control 'Reject selected memberships'
-        Find-Control 'Select photographs first.' | Out-Null
+        if ((Find-Control 'Reject selected memberships' 5 Button).Current.IsEnabled) { throw 'Rejection enabled without selection' }
         $other = @(List-Items 'Event photographs')[0]
         $other.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
         Invoke-Control 'Reject selected memberships'
-        Find-Control 'Membership review saved.' | Out-Null
+        Find-Control '1 membership rejected.' | Out-Null
         $rejected = @(List-Items 'Event photographs')[0]
         if ($rejected.Current.Name -notlike '*Rejected*') { throw 'Missing rejection' }
         Save-Screenshot 'event-rejected'
@@ -263,7 +270,9 @@ function Test-EventReview {
 function Test-IndividualReview {
     Start-Desktop $diagnosticWorkspace
     try {
-        Invoke-Control 'Recurring people'
+        Invoke-Control 'People'
+        Invoke-Control 'Suggested people'
+        Invoke-Control 'Discover recurring people'
         Find-Control 'Review / name selected candidate group or face' | Out-Null
         Start-Sleep -Milliseconds 900
         $member = @(List-Items 'People photographs')[0]
@@ -277,9 +286,10 @@ function Test-IndividualReview {
         Invoke-Control 'Review / name selected candidate group or face'
         Edit 'Person name' 'Synthetic second reviewer'
         Invoke-Control 'Create person'
-        Find-Control 'Person created. Select faces to confirm.' | Out-Null
+        Find-Control 'Created Synthetic second reviewer. Confirm only the faces you selected.' | Out-Null
         $face = @(List-Items 'Faces to review' | Where-Object { $_.Current.Name -like '*Rejected*' })[0]
         $face.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        Toggle-ReviewSection 'Correct or manage associations'
         Check-Control 'Explicitly replace existing human decisions'
         Invoke-Control 'Confirm selected faces'
         Assert-Counts 1 3 0 0

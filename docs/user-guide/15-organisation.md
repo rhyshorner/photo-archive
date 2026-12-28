@@ -1,9 +1,5 @@
 # 15. Organise physical photograph files
 
-![Organise physical photograph files in the installed PhotoArchive Engineering RC 2](images/rc2/15-organisation/screen.png)
-
-*RC 2 replacement illustrations were captured from the installed evaluation build at its default window size. Authorised disposable fixture information is shown. Earlier illustrations retain their RC 1 baseline.*
-
 Use albums for collections that need no file movement. Use organised copies when you want a separate set of files for a project or destination. Moving originals is an advanced, restricted operation.
 
 1. Select the intended photograph or group. Choose **Organise files** under **More actions** or from the inspector.
@@ -18,7 +14,5 @@ Use albums for collections that need no file movement. Use organised copies when
 For one photograph, choose **Rename or move within this archive** and edit the filename or existing folder. To move between archives, choose **Move to another registered archive** and select the destination archive. These operations require the same fixed local NTFS volume, compatible source bindings, completed inventories and existing supported destination directories.
 
 For another volume or incompatible bindings, use organised copies. Review the source, destination, backup and any XMP companion together. **Review and recovery** can restore a supported original move.
-
-This chapter's illustration shows the actual Organise form. It does not depict a newly executed copy or move.
 
 [Previous](14-publication.md) · [Contents](README.md) · [Next](16-backup.md)

@@ -1,12 +1,6 @@
 # 4. Optional components and AI
 
-![Optional components and AI in the installed PhotoArchive Engineering RC 2](images/rc2/04-components/screen.png)
-
-*RC 2 replacement illustrations were captured from the installed evaluation build at its default window size. Authorised disposable fixture information is shown. Earlier illustrations retain their RC 1 baseline.*
-
 Essential setup needs no AI models. Start with ordinary discovery and filename searching. Optional components add metadata extraction, visual search, text recognition, face suggestions and richer geography.
-
-## Phase 13B development build
 
 Open **Components** from the sidebar. **Guided setup** opens the first-run steps. Choose **Finish later** to resume a folder list and capability choices. The review lists the folders and shows whether subfolders are included. Choosing an optional feature checks its prerequisites. Start analysis separately in **Process photographs**.
 
@@ -16,13 +10,11 @@ Choose **Use installed** to reference a validated installation in place. **Check
 
 Visual search needs the approved CLIP folder with its models and vocabulary. Recurring faces need both the approved YuNet and SFace files. Maps need prepared data packs. For descriptions, start your approved local Ollama service with cloud disabled and a supported Qwen3-VL model. PhotoArchive checks the existing service and store. Keep face files and reviewed identity data private.
 
-## Installed tutorial
-
-1. Open **Settings**, then **Local components**.
+1. Open **Components**, then **Advanced configuration** for the **Local components** tab.
 2. Ask your supplier which approved components are already installed. Use the labelled **Browse** buttons to select the supplied files or folders.
 3. Read the status beneath each component. **Not configured** means you can choose an optional installed component. **Configured but unavailable** means its path needs attention. **Available and ready** means the running application can use it. A newly selected path needs saving and reopening before activation. Some tools report unconfirmed readiness until they are checked after reopening.
 4. Select **Save workspace settings**, then **Reopen workspace to apply components**.
-5. Open **Process folder** and enable only the feature you want to try on a small source.
+5. Open **Process photographs** and enable only the feature you want to try on a small source.
 
 **What to expect** — installed components make their related processing options available. Saving a path alone does not process existing photographs. Open **Jobs** to check processing separately. Not started requires processing, Completed means that stage finished, and Failed requires reading its message before retrying. Warnings and limited information need review.
 

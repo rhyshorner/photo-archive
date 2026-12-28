@@ -23,10 +23,13 @@ function Test-Registration {
     $before = (Get-FileHash -LiteralPath $photo).Hash
     Start-Desktop (Join-Path $setup 'catalogue')
     try {
+        Find-Control 'Continue' 15 Button | Out-Null
+        Save-Screenshot 'welcome'
+        Invoke-Control 'Continue'
         Choose-Source $source.FullName 'Choose photograph folder'
         if ((Read-Value 'Photograph folder') -ne $source.FullName) { throw 'Folder mismatch' }
         Edit 'Source name' ('a'*121)
-        Invoke-Control 'Add folder and continue'
+        Invoke-Control 'Continue'
         $errorText = 'Enter a source name of 1 to 120 characters.'
         Find-Control $errorText | Out-Null
         Save-Screenshot 'registration-error'
@@ -39,9 +42,13 @@ function Test-Registration {
         } else {
             Record 'Clear registration error after valid edit' 'UI' 'passed' 'Message cleared.' 'registration-corrected.png'
         }
-        Invoke-Control 'Add folder and continue'
-        Find-Control 'Photo explorer' 10 Button | Out-Null
-        Invoke-Control 'Photo explorer'
+        Invoke-Control 'Continue'
+        Find-Control 'What would you like to do?' | Out-Null
+        Invoke-Control 'Continue'
+        Find-Control 'Optional features' | Out-Null
+        Invoke-Control 'Continue'
+        Find-Control 'Review your setup' | Out-Null
+        Invoke-Control 'Open photograph gallery'
         Find-Control 'synthetic.jpg' 15 ListItem | Out-Null
         Save-Screenshot 'registered'
     } finally { Stop-Desktop }
@@ -50,20 +57,26 @@ function Test-Registration {
 }
 function Test-RegistrationApproval {
     $setup = Join-Path $evidence 'onboarding'
-    $other = New-Item -ItemType Directory -Path (Join-Path $setup 'new-source')
+    $other = New-Item -ItemType Directory -Path (Join-Path $setup 'new-source') -Force
     Start-Desktop (Join-Path $setup 'catalogue')
     try {
-        Invoke-Control 'Process folder'
-        Choose-Source $other.FullName 'Browse...'
-        $approval = 'Explicitly register this new folder as a storage source'
-        Find-Control $approval 5 CheckBox | Out-Null
-        Invoke-Control 'Check selection and estimate'
-        Find-Control 'This folder needs explicit source registration. Select the registration checkbox.' | Out-Null
-        Check-Control $approval
-        Find-Control 'Registration approved. Choose operations for this folder.' | Out-Null
+        Invoke-Control 'Process photographs'
+        Choose-Option 'Processing source' 'Synthetic collection'
+        Choose-Source $other.FullName 'Choose subfolder'
+        Find-Control 'Choose a folder inside this registered source, or register a different folder.' | Out-Null
         Save-Screenshot 'registration-approval'
-        Choose-Source (Join-Path $setup 'source') 'Browse...'
-        Find-Control 'Choose operations for the selected folder.' | Out-Null
-        Record 'Registration approval and folder change' 'UI' 'passed' 'Explicit approval cleared the prompt. Existing source selection cleared approval.' 'registration-approval.png'
+        Invoke-Control 'Add a photo folder'
+        Choose-Source $other.FullName 'Choose photograph folder'
+        Invoke-Control 'Add folder to list'
+        Find-Control 'Folders to add' 5 List | Out-Null
+        Close-Dialog 'Get started with PhotoArchive'
+        Invoke-Control 'Process photographs'
+        Choose-Option 'Processing source' 'Synthetic collection'
+        Choose-Source (Join-Path $setup 'source') 'Choose subfolder'
+        Wait-Ready
+        if ((Controls | Where-Object { $_.Current.Name -eq 'new-source' }).Count) { throw 'Unapproved folder retained' }
+        Invoke-Control 'Folders'
+        if (@(List-Items 'Registered storage sources').Count -ne 1) { throw 'Unapproved folder registered' }
+        Record 'Registration approval and folder change' 'UI' 'passed' 'An outside folder was refused. Closing setup left it unregistered. The registered folder was ready for processing.' 'registration-approval.png'
     } finally { Stop-Desktop }
 }

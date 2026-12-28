@@ -32,6 +32,7 @@ function Wait-Outcome($name) {
     throw "Expected $name"
 }
 
+function Test-Processing {
 Check-Hashes 'gallery'
 Start-Desktop $workspace '' $exe
 try {
@@ -108,3 +109,4 @@ try {
 } finally { Stop-Desktop }
 Check-Hashes 'gallery'
 Write-Output 'Verified SHA-256 for all synthetic photographs and the sidecar.'
+}

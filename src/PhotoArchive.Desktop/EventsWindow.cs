@@ -157,7 +157,9 @@ internal sealed class EventsWindow : Window
         {
             if (Selected() is not { } e) return; var choices = SelectedPhotos().Select(p => new EventChoice(p.Photo.Id, p.Photo.Revision, p.Version)).ToArray();
             if (choices.Length == 0) { status.Text = "Select photographs first."; return; }
-            await Task.Run(() => store.ReviewEvent(e.Id, choices, decision), token); await LoadPhotos(); status.Text = $"{choices.Length} memberships {decision.ToString().ToLowerInvariant()}.";
+            await Task.Run(() => store.ReviewEvent(e.Id, choices, decision), token);
+            await LoadPhotos();
+            status.Text = $"{choices.Length} {(choices.Length == 1 ? "membership" : "memberships")} {decision.ToString().ToLowerInvariant()}.";
         }
         accept.Click += async (_, _) => await Safe(() => Review(EventDecision.Confirmed)); reject.Click += async (_, _) => await Safe(() => Review(EventDecision.Rejected));
         add.Click += async (_, _) => await Safe(async () => { if (Selected() is not { } e || photograph is not { } h) return; await Task.Run(() => store.AssociatePhotosToEvent(e.Id, (selection ?? [h]).Select(p => (p.Id, p.Revision)).ToArray()), token); await LoadPhotos(); status.Text = "Selected photographs associated with event."; });

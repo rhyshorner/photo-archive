@@ -566,6 +566,72 @@ public sealed class Rc2AcceptanceTests
     }
 
     [AcceptanceFact]
+    public async Task Verify_installed_schema_upgrade_and_rollback_snapshot()
+    {
+        var run = Guid.ParseExact(Environment.GetEnvironmentVariable("PHOTOARCHIVE_RC3_RUN")!, "N");
+        using var fixture = new Fixture(preserve: true, acceptanceRun: run, scenario: "gallery");
+        await CompletionDiscoveryTests.Seed(fixture);
+        var photos = fixture.Store.SearchPhotos(new()).Items;
+        var album = fixture.Store.SaveAlbum(new(Guid.NewGuid(), "Before upgrade"));
+        fixture.Store.AddToAlbum(album.Id, photos);
+        var before = DiscoveryTests.Snapshot(fixture.Archive);
+        var workspace = Directory.CreateDirectory(Path.Combine(fixture.Base, "upgrade")).FullName;
+        var databasePath = Path.Combine(workspace, "catalogue.sqlite");
+        File.WriteAllText(Path.Combine(workspace, "workspace-settings.json"), """{"WelcomeCompleted":true}""");
+        using (var original = fixture.Connect())
+        using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+            { DataSource = databasePath, Pooling = false }.ToString()))
+        using (var command = connection.CreateCommand())
+        {
+            connection.Open();
+            original.BackupDatabase(connection);
+            command.CommandText = "ALTER TABLE virtual_albums DROP COLUMN description; PRAGMA user_version=27";
+            command.ExecuteNonQuery();
+        }
+        var executable = Environment.GetEnvironmentVariable("PHOTOARCHIVE_OCR_HOST")!;
+        var info = new System.Diagnostics.ProcessStartInfo(executable) { UseShellExecute = false };
+        info.ArgumentList.Add("--workspace");
+        info.ArgumentList.Add(workspace);
+        using var desktop = System.Diagnostics.Process.Start(info)!;
+        try
+        {
+            var limit = System.Diagnostics.Stopwatch.StartNew();
+            while (!desktop.HasExited && desktop.MainWindowHandle == IntPtr.Zero && limit.Elapsed < TimeSpan.FromSeconds(30))
+            {
+                await Task.Delay(200);
+                desktop.Refresh();
+            }
+            Assert.NotEqual(IntPtr.Zero, desktop.MainWindowHandle);
+            Assert.True(desktop.CloseMainWindow());
+            Assert.True(desktop.WaitForExit(15000));
+            Assert.Equal(0, desktop.ExitCode);
+        }
+        finally
+        {
+            if (!desktop.HasExited) desktop.Kill(entireProcessTree: true);
+        }
+        var backup = Assert.Single(Directory.GetFiles(Path.Combine(workspace, "migration-backups"),
+            "catalogue-schema-27-before-28-*.sqlite"));
+        var restored = Path.Combine(Directory.CreateDirectory(Path.Combine(fixture.Base, "rollback")).FullName, "catalogue.sqlite");
+        File.Copy(backup, restored);
+        Assert.Equal(Hash(backup), Hash(restored));
+        foreach (var (database, expected) in new[] { (databasePath, 28L), (restored, 27L) })
+        {
+            using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+                { DataSource = database, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "PRAGMA quick_check";
+            Assert.Equal("ok", command.ExecuteScalar());
+            command.CommandText = "PRAGMA user_version";
+            Assert.Equal(expected, command.ExecuteScalar());
+            command.CommandText = "SELECT count(*) FROM album_members";
+            Assert.Equal((long)photos.Count, command.ExecuteScalar());
+        }
+        Assert.Equal(before, DiscoveryTests.Snapshot(fixture.Archive));
+    }
+
+    [AcceptanceFact]
     public void Verify_installed_registration_and_discovery()
     {
         var folder = AcceptanceDirectory("onboarding");

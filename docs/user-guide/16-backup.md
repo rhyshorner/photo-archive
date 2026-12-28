@@ -1,9 +1,5 @@
 # 16. Back up and recover your work
 
-![Back up and recover your work in the installed PhotoArchive Engineering RC 1](images/16-backup/screen.png)
-
-*Actual installed RC 1. Authorised test catalogue, with disposable fixture information.*
-
 Protect two things independently. Photograph backups preserve images and their companions. Workspace backups preserve private names, reviews, albums, settings and operation history. A publication backup is specific to its saved operation.
 
 1. Open **Settings**, then **Backups & speed**. Choose a default independent backup folder if desired and save the setting.

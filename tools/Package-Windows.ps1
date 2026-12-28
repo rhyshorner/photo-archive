@@ -4,6 +4,7 @@ param(
     [string]$PackageCache = '.artifacts/packages',
     [string]$Dotnet = 'dotnet',
     [switch]$UseReleaseBuild,
+    [string]$GuideImages,
     [string]$ApprovedSigningCertificateThumbprint,
     [string]$TimestampServer
 )
@@ -55,6 +56,25 @@ if (Test-Path -LiteralPath $runtimeTargets) {
 Copy-Item -LiteralPath (Join-Path $repo 'LICENSE') -Destination $package
 Copy-Item -LiteralPath (Join-Path $repo 'docs/release.md') -Destination $package
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Install-Windows.ps1') -Destination $package
+if ($Version -eq 'engineering-rc-4') {
+    Copy-Item -LiteralPath (Join-Path $repo 'docs/rc4-notes.md') -Destination $package
+    $guide = New-Item -ItemType Directory -Path (Join-Path $package 'user-guide')
+    Get-ChildItem -LiteralPath (Join-Path $repo 'docs/user-guide') -Filter '*.md' -File |
+        Where-Object Name -ne 'usability-observations.md' | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $guide }
+    if ($GuideImages) {
+        $images = (Resolve-Path -LiteralPath $GuideImages).Path
+        $target = New-Item -ItemType Directory -Path (Join-Path $guide 'images')
+        foreach ($chapter in Get-ChildItem -LiteralPath $guide -Filter '*.md' -File) {
+            $image = Join-Path $images "$($chapter.BaseName).png"
+            if (!(Test-Path -LiteralPath $image -PathType Leaf)) { continue }
+            Copy-Item -LiteralPath $image -Destination $target
+            $lines = [IO.File]::ReadAllLines($chapter.FullName)
+            $caption = $lines[0].TrimStart('#',' ')
+            $illustration = "![$caption](images/$($chapter.BaseName).png)"
+            [IO.File]::WriteAllLines($chapter.FullName, @($lines[0],'',$illustration) + $lines[1..($lines.Length-1)])
+        }
+    }
+}
 
 $signatures = foreach ($relative in @('app/PhotoArchive.Desktop.exe','app/PhotoArchive.Desktop.dll','app/PhotoArchive.Application.dll','app/PhotoArchive.Infrastructure.dll','Install-Windows.ps1')) {
     $file = Join-Path $package $relative
