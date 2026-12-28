@@ -153,6 +153,7 @@ function Test-Collections {
         Invoke-Control 'All photographs'
         Select-Control 'Sunset.jpg' ListItem
         Invoke-Control 'Select displayed photos'
+        Invoke-Control 'More actions'
         Invoke-Control 'Add to album'
         Select-Control 'A day outdoors' ListItem
         Invoke-Control 'Add 12 selected photographs'
@@ -166,6 +167,7 @@ function Test-Collections {
         Check-Items 12
         Capture 'album'
         Select-Control 'Sunset.jpg' ListItem
+        Invoke-Control 'More actions'
         Invoke-Control 'Remove from album'
         Start-Sleep -Milliseconds 700
         Check-Items 11

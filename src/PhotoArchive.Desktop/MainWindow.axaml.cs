@@ -14,6 +14,7 @@ internal sealed partial class MainWindow : Window
     private readonly DispatcherTimer refresh = new() { Interval = TimeSpan.FromSeconds(1) };
     private PhotoGallery? gallery;
     private ComponentPanel? components;
+    private OperationPanel? recovery;
     private readonly Dictionary<CollectionKind, CollectionView> collections = [];
     private Overview? lastOverview;
     private bool libraryChanged;
@@ -46,6 +47,7 @@ internal sealed partial class MainWindow : Window
             closing = true;
             refresh.Stop();
             gallery?.Dispose();
+            recovery?.Dispose();
             foreach (var view in collections.Values) view.Dispose();
         };
     }
@@ -72,7 +74,7 @@ internal sealed partial class MainWindow : Window
         if (gallery is not null) await gallery.RefreshAsync();
     }
 
-    private async Task CheckRecoveryAsync(SqliteCatalogue store)
+    internal async Task CheckRecoveryAsync(SqliteCatalogue store)
     {
         try { RecoveryNotice.IsVisible = await Task.Run(store.NeedsRecoveryAttention); }
         catch (Microsoft.Data.Sqlite.SqliteException) { Model.SetStatus("Could not check saved plans. Open Review and recovery to retry."); }
@@ -151,15 +153,6 @@ internal sealed partial class MainWindow : Window
         Model.Tab = 0;
         await RefreshWorkspaceAsync();
     }
-    private async void OpenManagement(object? sender, RoutedEventArgs args)
-    {
-        if (Model.Descriptions is SqliteCatalogue store)
-        {
-            await new ArchiveManagementWindow(store).ShowDialog(this);
-            await CheckRecoveryAsync(store);
-            if (Model.Tab == 0 && gallery is not null) await gallery.RefreshAsync();
-        }
-    }
     private async void OpenSemanticSearch(object? sender, RoutedEventArgs args)
     {
         if (Model.Descriptions is PhotoArchive.Infrastructure.Inventory.SqliteCatalogue store)
@@ -222,6 +215,17 @@ internal sealed partial class MainWindow : Window
                 ComponentHost.Content = components;
             }
             await components.RefreshAsync();
+        }
+        if (Sections.SelectedIndex == 13 && Model.Descriptions is SqliteCatalogue catalogue)
+        {
+            if (recovery is null)
+            {
+                recovery = new OperationPanel(catalogue);
+                recovery.OperationsChanged += async () => await CheckRecoveryAsync(catalogue);
+                RecoveryHost.Content = recovery;
+            }
+            await recovery.OpenAsync();
+            libraryChanged = true;
         }
         if (Sections.SelectedIndex == 0 && libraryChanged) await UpdateGalleryAsync();
         if (ReferenceEquals(sender, args.Source) && sender is TabControl { SelectedIndex: 4 } && DataContext is MainWindowViewModel model)

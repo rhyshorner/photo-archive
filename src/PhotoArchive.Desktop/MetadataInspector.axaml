@@ -23,7 +23,11 @@
               <SelectableTextBlock x:Name="PhotographDetails" TextWrapping="Wrap" />
               <TextBlock Text="Human review" FontSize="18" FontWeight="SemiBold" />
               <SelectableTextBlock x:Name="PhotographReview" TextWrapping="Wrap" />
-              <Button x:Name="ReviewFromInspector" Content="Review / publish / organise" IsEnabled="False" />
+              <Button x:Name="ReviewFromInspector" Content="Edit photograph details" Classes="accent" IsEnabled="False" />
+              <WrapPanel ItemSpacing="6">
+                <Button x:Name="PublishFromInspector" Content="Publish metadata" IsEnabled="False" />
+                <Button x:Name="OrganiseFromInspector" Content="Organise files" IsEnabled="False" />
+              </WrapPanel>
               <Button x:Name="ShowObservedMetadata" Content="Inspect observed metadata" />
             </StackPanel>
           </ScrollViewer>

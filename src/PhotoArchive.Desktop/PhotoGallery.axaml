@@ -136,10 +136,22 @@
           <Button x:Name="SelectAll" Content="Select displayed photos" IsVisible="False" />
           <TextBlock x:Name="SelectionCount" VerticalAlignment="Center" Classes="muted" />
           <Button x:Name="Inspect" Content="Inspect photograph" IsVisible="False" Classes="accent" />
-          <Button x:Name="Manage" Content="Review / publish / organise" IsVisible="False" />
-          <Button x:Name="AddAlbum" Content="Add to album" IsVisible="False" />
-          <Button x:Name="RemoveAlbum" Content="Remove from album" IsVisible="False" />
-          <Button x:Name="AddEvent" Content="Add to event" AutomationProperties.Name="Add selected photos to event" IsVisible="False" />
+          <Button x:Name="Manage" Content="Edit photograph details" IsVisible="False" />
+          <Button x:Name="More" Content="More actions" IsVisible="False">
+            <Button.Flyout>
+              <Flyout Placement="Top">
+                <StackPanel Spacing="4">
+                  <Button x:Name="Publish" Content="Publish metadata" Classes="nav" />
+                  <Button x:Name="Organise" Content="Organise files" Classes="nav" />
+                  <Separator />
+                  <Button x:Name="AddAlbum" Content="Add to album" Classes="nav" />
+                  <Button x:Name="RemoveAlbum" Content="Remove from album" Classes="nav" />
+                  <Button x:Name="AddEvent" Content="Add to event" AutomationProperties.Name="Add selected photos to event" Classes="nav" />
+                  <Button x:Name="PeopleReview" Content="Review people" Classes="nav" />
+                </StackPanel>
+              </Flyout>
+            </Button.Flyout>
+          </Button>
         </WrapPanel>
         <TextBlock x:Name="Summary" Classes="muted" TextWrapping="Wrap" VerticalAlignment="Center" />
       </DockPanel>
@@ -149,7 +161,6 @@
         <Button x:Name="Back" Content="Back to gallery" />
         <Button x:Name="PriorPhoto" Content="Previous photograph" />
         <Button x:Name="NextPhoto" Content="Next photograph" />
-        <Button x:Name="Review" Content="Review / publish / organise" Classes="accent" />
         <Button x:Name="Identity" Content="Review people" />
       </WrapPanel>
       <Grid Grid.Row="1" ColumnDefinitions="*,310" ColumnSpacing="16">
@@ -164,6 +175,11 @@
             <TextBlock x:Name="FileName" Classes="section detail" />
             <TextBlock x:Name="Information" Classes="detail" />
             <TextBlock x:Name="Warnings" Classes="detail" Foreground="{DynamicResource LibraryAccent}" />
+            <Button x:Name="Review" Content="Edit photograph details" Classes="accent" HorizontalAlignment="Stretch" />
+            <WrapPanel ItemSpacing="6" LineSpacing="6">
+              <Button x:Name="PublishDetail" Content="Publish metadata" />
+              <Button x:Name="OrganiseDetail" Content="Organise files" />
+            </WrapPanel>
             <Separator />
             <TextBlock Text="Private review" FontWeight="SemiBold" />
             <TextBlock x:Name="Reviewed" Classes="detail" />

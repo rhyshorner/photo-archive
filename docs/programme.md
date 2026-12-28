@@ -10,7 +10,11 @@ Phase 13C builds on `ac14262`. People, Places, Events and Albums share a sidebar
 
 Places distinguishes recorded GPS, missing evidence, uncertainty, unprocessed photographs and suggestions. A confirmed saved place can describe a photograph without GPS. The offline map uses observed locations and offers a route to Components when the pack is missing. Album descriptions are private catalogue data. The backed schema 28 upgrade adds an optional description and retains existing memberships.
 
-The [owner observations](user-guide/usability-observations.md) inform the following stages. Approval covers 13A through 13C. Later stages await the owner’s direction.
+Phase 13D builds on `8acdeef`. **Edit photograph details** saves a private review beside the photograph. **Publish metadata** previews selected confirmed information in a separate XMP file, a new JPEG or an eligible original JPEG. **Organise files** previews copies and qualified original renames or moves. The gallery groups secondary actions under **More actions**. Changing an operation choice clears the displayed plan and approval.
+
+**Review and recovery** now opens in the main shell. Interrupted operations appear first. Execution and restoration require separate confirmations. The application checks the backup before offering restoration and the transaction service verifies the evidence again before writing. Schema 28 and the original-file restrictions remain in force.
+
+The [owner observations](user-guide/usability-observations.md) inform the following stages. Approval covers 13A through 13D. Later stages await the owner’s direction.
 
 - **13A — Application shell and photograph gallery.** Consolidate settings access, show missing dates explicitly and preserve selections when returning from detail.
 - **13B — Guided onboarding and components.** Address installation assistance, first use, local discovery, offline setup, hardware recommendations and the distinction between configured, active and processed.

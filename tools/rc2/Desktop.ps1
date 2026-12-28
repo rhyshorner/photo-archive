@@ -3,6 +3,12 @@ Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 public static class PhotoArchiveCapture {
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Rect { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")]
+    public static extern bool GetWindowRect(IntPtr window, out Rect rect);
+    [DllImport("user32.dll")]
+    public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
     [DllImport("user32.dll")]
     public static extern bool PrintWindow(IntPtr window, IntPtr dc, uint flags);
     [DllImport("user32.dll")]
@@ -105,8 +111,9 @@ function Save-Screenshot([string]$name) {
     $window = @(Controls | Where-Object { $_.Current.ControlType -eq [Windows.Automation.ControlType]::Window -and
         $_.Current.NativeWindowHandle -and $_.Current.Name -ne 'PhotoArchive' }) | Select-Object -Last 1
     if (!$window) { $window = @(Windows)[0] }
-    $bounds = $window.Current.BoundingRectangle
-    $bitmap = New-Object Drawing.Bitmap([int]$bounds.Width, [int]$bounds.Height)
+    $bounds = New-Object PhotoArchiveCapture+Rect
+    if (![PhotoArchiveCapture]::GetWindowRect($window.Current.NativeWindowHandle, [ref]$bounds)) { throw 'Cannot measure window' }
+    $bitmap = New-Object Drawing.Bitmap(($bounds.Right - $bounds.Left), ($bounds.Bottom - $bounds.Top))
     $graphics = [Drawing.Graphics]::FromImage($bitmap)
     try {
         $dc = $graphics.GetHdc()

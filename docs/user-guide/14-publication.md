@@ -7,17 +7,17 @@
 Publication writes selected confirmed descriptions into a portable form. An **XMP sidecar** sits beside the photograph. Embedded XMP is stored inside a JPEG or a separate JPEG copy. Keep a backup before publishing.
 
 1. Review and confirm the photograph's text as described in chapter 13.
-2. In **Review and archive management**, choose **Choose backup folder** and select a separate backup location.
-3. Open **Publish**. Tick only the fields you intend to share. Include confirmed people or event names only when you want them published.
-4. Choose **XMP companion** in **Publication action**, then select the anchored **Preview XMP publication / merge** button. Scroll the fields above it when you need additional publication choices. Read the proposed file, destination and backup in **Saved plans and recovery**.
-5. If correct, tick **I approve this exact saved plan, backup and destinations**, then choose **Approve and execute / resume**.
+2. Choose **Publish metadata** in the inspector or under **More actions** in the gallery. Check the separate backup location or choose another with **Choose backup folder**.
+3. Tick only the fields you want to share. Confirmed people and event names require separate choices. Names already in reviewed text can still appear in the published file. Read the actual text even when both options are off. The advisory check can miss names.
+4. Start with **Separate metadata file (XMP)**. Choose **Preview changes** and check every source, output and backup path. Review existing values and any conflict replacements. Use **Show exact checksums and XMP packet** for technical details.
+5. Tick **I approve this exact plan, backup and destinations**, then choose **Execute approved plan**. Changing the settings requires a fresh preview and approval.
 6. Wait for verification. Inspect the result and retain the backup and history.
 
 **What to expect** — a compatible sidecar is created or merged, while image bytes are retained. Supported companion profiles cover JPEG, PNG, TIFF, WebP and DNG with matching extensions and unambiguous compatible metadata on supported local storage. An unsupported file produces a refusal or explanation.
 
-For a separate JPEG with descriptions inside it, go to **Organise**, choose a separate copy destination and choose **JPEG copy with embedded XMP** in **Organisation action**, then use **Preview JPEG copy with embedded XMP**. Its fields come from Publish. Some ordinary JPEGs can expand their XMP packet in this copy route. A packet is the block containing the XMP text.
+For a separate JPEG with descriptions inside it, choose **New JPEG copy with embedded metadata** and a separate copy destination. Some ordinary JPEGs can expand their XMP packet in this copy route. A packet is the block containing the XMP text.
 
-Choosing **Update original JPEG metadata** in **Publication action** makes **Preview original JPEG metadata update** available. This changes an original and has tighter requirements, including sufficient space in its existing packet. RC 1 cannot expand the original's packet or perform whole-file replacement. Choose a verified separate copy or compatible sidecar when refused.
+**Update original JPEG metadata** changes the original. The preview checks eligibility, including sufficient space in the existing packet. Choose a verified separate copy or compatible sidecar if the update is refused.
 
 Publication controls were inspected during tutorial preparation. No photograph or sidecar was written for these screenshots.
 

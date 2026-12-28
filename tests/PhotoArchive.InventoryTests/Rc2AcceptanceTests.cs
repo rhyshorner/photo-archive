@@ -62,6 +62,7 @@ public sealed class Rc2AcceptanceTests
         var replacement = fixture.Store.SaveReviewedDescription(review with { Title = "Revised" });
         using var reopened = new SqliteCatalogue(fixture.Catalogue, fixture.Clock);
         Assert.Equal(JsonSerializer.Serialize(replacement), JsonSerializer.Serialize(reopened.ReadReviewedDescription(photo.Id)));
+        Assert.Equal(new[] { "Revised", "Title" }, reopened.ReviewHistory(photo.Id).Select(r => r.Title));
         Assert.Equal(JsonSerializer.Serialize(observed), JsonSerializer.Serialize(reopened.ReadMetadata(photo.Id)));
         Assert.Equal(before, DiscoveryTests.Snapshot(fixture.Archive));
     }
@@ -477,6 +478,39 @@ public sealed class Rc2AcceptanceTests
     }
 
     [ExifToolFact]
+    public async Task Prepare_review_conflict_fixture()
+    {
+        if (!Guid.TryParseExact(Environment.GetEnvironmentVariable("PHOTOARCHIVE_REVIEW_RUN"), "N", out var run)) return;
+        using var fixture = new Fixture(preserve: true, acceptanceRun: run, scenario: "diagnostics");
+        var original = Path.Combine(fixture.Archive, "review.jpg");
+        var rich = MetadataFixtures.RichJpeg();
+        var sheet = Path.Combine(Directory.GetParent(fixture.Base)!.FullName, "synthetic-sheet.png");
+        using var image = SKBitmap.Decode(sheet);
+        using var tile = new SKBitmap();
+        Assert.True(image.ExtractSubset(tile, new SKRectI(2, 2, 360, 360)));
+        // The rich fixture carries EXIF orientation 6. Store the tile in its encoded orientation.
+        using var rotated = new SKBitmap(tile.Width, tile.Height);
+        using (var canvas = new SKCanvas(rotated))
+        {
+            canvas.Translate(0, tile.Height);
+            canvas.RotateDegrees(-90);
+            canvas.DrawBitmap(tile, 0, 0);
+        }
+        using var jpeg = rotated.Encode(SKEncodedImageFormat.Jpeg, 95);
+        File.WriteAllBytes(original, [.. rich[..^(MetadataFixtures.PlainJpeg.Length - 2)], .. jpeg.ToArray()[2..]]);
+        File.WriteAllText(original + ".xmp", MetadataFixtures.Xmp.Replace("Embedded description", "Sidecar description"));
+        await Extract(fixture);
+        var photo = Assert.Single(fixture.Store.GetInventory(new()).Items);
+        Assert.Contains(fixture.Store.ReadMetadata(photo.Id)!.Conflicts, c => c.StartsWith("description", StringComparison.Ordinal));
+        File.WriteAllText(Path.Combine(fixture.Catalogue, "workspace-settings.json"),
+            JsonSerializer.Serialize(new { Theme = "Light", WelcomeCompleted = true }));
+        File.WriteAllText(Path.Combine(fixture.Base, "baseline.json"), JsonSerializer.Serialize(new Dictionary<string, string>
+        {
+            ["review.jpg"] = Hash(original), ["review.jpg.xmp"] = Hash(original + ".xmp")
+        }));
+    }
+
+    [ExifToolFact]
     public async Task Prepare_desktop_fixture()
     {
         if (!Guid.TryParseExact(Environment.GetEnvironmentVariable("PHOTOARCHIVE_RC3_RUN"), "N", out var run)) return;
@@ -524,6 +558,42 @@ public sealed class Rc2AcceptanceTests
     }
 
     [AcceptanceFact]
+    public void Verify_review_and_recovery_catalogues()
+    {
+        if (!Guid.TryParseExact(Environment.GetEnvironmentVariable("PHOTOARCHIVE_REVIEW_RUN"), "N", out var run) ||
+            run.ToString("N") != Environment.GetEnvironmentVariable("PHOTOARCHIVE_RC3_RUN")) return;
+        using var review = OpenReadOnly(AcceptanceDirectory("collections"));
+        using var recovery = OpenReadOnly(AcceptanceDirectory("recovery"));
+        static object? Scalar(SqliteConnection connection, string query)
+        {
+            using var command = connection.CreateCommand();
+            command.CommandText = query;
+            return command.ExecuteScalar();
+        }
+        Assert.Equal("ok", Scalar(review, "PRAGMA quick_check"));
+        Assert.Equal("ok", Scalar(recovery, "PRAGMA quick_check"));
+        Assert.Equal(1L, Scalar(review, "SELECT count(*) FROM description_reviews"));
+        Assert.Equal(1L, Scalar(review, """
+            SELECT count(*) FROM description_reviews r
+            JOIN identity_current i ON i.occurrence=r.occurrence
+            JOIN identity_reviews h ON h.id=i.review
+            JOIN named_people p ON p.id=h.person
+            JOIN event_members m ON m.occurrence=r.occurrence
+            JOIN archive_events e ON e.id=m.event_id
+            JOIN album_members a ON a.occurrence=r.occurrence
+            WHERE r.title='Rowan at the park' AND r.description='Park visit' AND r.keywords='["portrait"]'
+              AND p.name='Rowan' AND h.rejected=0 AND e.name='Park visit' AND m.decision=1
+            """));
+        Assert.Equal(3L, Scalar(review, "SELECT count(*) FROM album_members"));
+        Assert.Equal(1L, Scalar(review, "SELECT count(*) FROM archive_operations WHERE state=0"));
+        Assert.Equal(0L, Scalar(review, "SELECT count(*) FROM archive_operation_steps WHERE complete<>0 OR stage IS NOT NULL"));
+        Assert.Equal(1L, Scalar(recovery, "SELECT count(*) FROM archive_operations WHERE state=5"));
+        Assert.Equal(4L, Scalar(recovery, "SELECT count(DISTINCT state) FROM archive_operation_history WHERE state IN (3,4,5,6)"));
+        Assert.Equal(1L, Scalar(recovery, "SELECT count(*) FROM description_reviews WHERE title='Recovered title' AND rejected=0"));
+        Assert.Equal(1L, Scalar(recovery, "SELECT count(*) FROM occurrences WHERE relative_path='interrupted.jpg' AND revision=1"));
+    }
+
+    [AcceptanceFact]
     public void Verify_installed_catalogue_after_publication()
     {
         var folder = AcceptanceDirectory("fixture");
@@ -544,7 +614,10 @@ public sealed class Rc2AcceptanceTests
               AND creators='["Example Author"]' AND credit='Example Studio'
             """));
         Assert.Equal(1L, Scalar("SELECT count(*) FROM archive_operations WHERE state=4"));
-        Assert.Equal(0L, Scalar("SELECT count(*) FROM archive_operation_steps WHERE complete=0"));
+        Assert.Equal(0L, Scalar("""
+            SELECT count(*) FROM archive_operation_steps s JOIN archive_operations o ON o.id=s.operation
+            WHERE (o.state=4 AND s.complete=0) OR (o.state=0 AND (s.complete<>0 OR s.stage IS NOT NULL)) OR o.state NOT IN(0,4)
+            """));
         Assert.Equal(1L, Scalar("SELECT count(*) FROM archive_operation_steps WHERE role='backup' AND complete=1"));
         Assert.Equal(1L, Scalar("SELECT count(*) FROM archive_operation_steps WHERE role='sidecar' AND complete=1"));
     }

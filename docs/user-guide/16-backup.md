@@ -14,7 +14,7 @@ Protect two things independently. Photograph backups preserve images and their c
 
 **What to expect** — a workspace backup preserves private work that an image export cannot contain. Do not copy only an open catalogue database file. Closing the application first allows a consistent folder backup.
 
-If an operation stops, reopen the same workspace and inspect **Review and archive management**, then **Saved plans and recovery**. Read the status and exact plan. Use resume only when its paths and evidence remain correct. Restoration may appear as **Restore original bytes / pathname** or **Restore retained original companion**, depending on the operation. Review and explicitly approve the restoration.
+If an operation stops, reopen the same workspace and choose **Review and recovery** in the sidebar. Select the interrupted operation and read its status and exact plan. Check the paths and evidence before approving **Resume approved operation**. For a supported restoration, tick **I approve restoration of this exact plan** and choose **Restore from verified backup** or **Restore retained companion**. A separate folder on the same physical device cannot protect against device failure.
 
 Keep journal, staging and backup evidence when recovery fails. Do not delete a conflicting destination to make an error disappear. Ask the owner for help with the visible message and affected operation.
 

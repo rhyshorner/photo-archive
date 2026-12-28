@@ -49,6 +49,8 @@ public sealed class ArchiveOperationTests
         Assert.Null(f.Store.Claim(TimeSpan.FromMinutes(1)));
         using var reopened = new SqliteCatalogue(f.Catalogue, f.Clock);
         var recovery = new ArchiveOperationService(reopened, f.Clock);
+        Assert.True(recovery.HasVerifiedBackups(plan.Id));
+        Assert.Equal(plan.Id, reopened.ArchiveOperations().First().Plan.Id);
         recovery.Execute(plan.Id); recovery.Execute(plan.Id);
         Assert.Equal(ArchiveOperationState.Complete, reopened.ReadOperation(plan.Id).State);
         Assert.Equal(review.Version, reopened.ReadReviewedDescription(photo)!.Version);
@@ -507,6 +509,10 @@ public sealed class ArchiveOperationTests
         var plan = service.Preview(photo, ArchiveOperationKind.Copy, backup, destination); f.Store.ApproveOperation(plan.Id);
         using var cancel = new CancellationTokenSource(); Assert.ThrowsAny<OperationCanceledException>(() => service.Execute(plan.Id, cancel.Token, n => { if (n == 2) cancel.Cancel(); }));
         var backupFile = Path.Combine(backup, plan.Id.ToString("N"), Path.GetFileName(original)); File.WriteAllText(backupFile, "tampered");
+        Assert.False(service.HasVerifiedBackups(plan.Id));
+        File.Move(backupFile, backupFile + ".missing");
+        Assert.False(service.HasVerifiedBackups(plan.Id));
+        File.Move(backupFile + ".missing", backupFile);
         Assert.Throws<InventoryPolicyException>(() => service.Execute(plan.Id)); Assert.False(File.Exists(Path.Combine(destination, "fixture.jpg")));
         var second = service.Preview(photo, ArchiveOperationKind.Copy, backup, destination); f.Store.ApproveOperation(second.Id);
         File.Move(original + ".xmp", Path.Combine(f.Base, "missing-companion.xmp"));

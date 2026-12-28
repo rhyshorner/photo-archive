@@ -19,6 +19,19 @@ For a constrained development environment, set the dotnet CLI home, NuGet caches
 
 ## Artifact retention and cleanup
 
+For Phase 13D, use the Release desktop and inventory tests with the fresh GUID, approved ExifTool and synthetic images described below. The transaction tests require Windows directory handles on fixed local NTFS. The harness uses four isolated workspaces and performs real writes only in its synthetic publication and recovery fixtures. Use a fresh run for each attempt.
+
+```powershell
+$run = $env:PHOTOARCHIVE_RC3_RUN
+$env:PHOTOARCHIVE_REVIEW_RUN = $run
+$results = ".artifacts/rc3-acceptance/$run"
+dotnet test tests/PhotoArchive.InventoryTests -c Release --no-build --filter 'FullyQualifiedName~Prepare_review_fixture|FullyQualifiedName~Prepare_review_conflict_fixture|FullyQualifiedName~Prepare_desktop_fixture|FullyQualifiedName~Prepare_interrupted_desktop_fixture' --results-directory $results --logger 'trx;LogFileName=setup.trx'
+tools/rc2/Gallery.ps1 -Run $run -Transactions
+dotnet test tests/PhotoArchive.InventoryTests -c Release --no-build --filter 'FullyQualifiedName~Verify_review_and_recovery_catalogues|FullyQualifiedName~Verify_installed_catalogue_after_publication' --results-directory $results --logger 'trx;LogFileName=catalogue.trx'
+```
+
+Use the filter `FullyQualifiedName~ArchiveOperationTests&FullyQualifiedName!~Opt_in_` for the transaction cases. The 28 December Phase 13D checks passed 41 targeted inventory cases, including review, identity and association tests, and three architecture cases. The Release desktop built with zero warnings and errors. UI Automation checked the private draft, conflict handling, reduced window, preview invalidation, publication and recovery. Independent SHA-256 and XML checks matched the approved packet, source and backup. The catalogue check distinguishes completed operations from untouched preview drafts. The interruption was injected after the original packet write. Physical interruption, constrained storage and the full installed matrix remain separate qualification work. Retain the synthetic journal and backup evidence with the results.
+
 Phase 13B reuses the desktop gallery harness. Prepare only `Prepare_diagnostic_desktop_fixture` with the same new run, local ExifTool and `setup.trx` options below. Run `tools/rc2/Gallery.ps1 -Run $run -Components` with an interactive Windows session. This uses the existing local CLIP folder and approved English data, and checks a synthetic folder, resume, offline import, invalid settings and restart. Use the `ComponentTests` filter for acquisition refusal, failed responses, integrity, cancellation and retry. The tests supply local response bytes. No external download is needed.
 
 The English component is a single pinned data file, staged under the workspace and verified before a no-replace move. The provider checks the language data and probes the bundled OCR host before a path can be saved. ExifTool requires a trusted installation and version check. Map packs undergo manifest, content and SQLite validation when selected. The manager checks Ollama through the existing loopback provider without starting a service, pulling models or submitting photographs. The hardware check reports available physical memory, logical processors and free workspace space. Model size is a storage measure, with runtime memory and performance dependent on the workload.

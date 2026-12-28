@@ -81,7 +81,7 @@ public sealed class DescriptionJobTests
         Assert.Equal(image, File.ReadAllBytes(Path.Combine(fixture.Base, "outside/one.png")));
     }
 
-    private static DescriptionScope Scope(bool recursive = false) => new("selected", recursive, false,
+    internal static DescriptionScope Scope(bool recursive = false) => new("selected", recursive, false,
         new("test", "1", "ollama", "0.40.21", "fixture:vision", new string('a', 64), "Q4_K_M", 1, true), new());
 
     [Theory]
@@ -176,7 +176,7 @@ public sealed class DescriptionJobTests
         Assert.Equal(JobState.Completed, fixture.Store.Job(job).State);
     }
 
-    private sealed class LocalDouble : ILocalDescriptionProvider
+    internal sealed class LocalDouble : ILocalDescriptionProvider
     {
         public int Calls { get; private set; }
         public Task<ModelInspection> InspectAsync(string model, CancellationToken cancellation) =>
@@ -188,6 +188,8 @@ public sealed class DescriptionJobTests
                 .ToDictionary(p => p.Key, _ => (object?)null);
             fields["schemaVersion"] = 1;
             fields["title"] = "Cup";
+            fields["shortDescription"] = "A synthetic scene";
+            fields["keywords"] = new[] { "suggested" };
             return Task.FromResult(DescriptionContract.Validate(System.Text.Json.JsonSerializer.Serialize(fields)));
         }
     }

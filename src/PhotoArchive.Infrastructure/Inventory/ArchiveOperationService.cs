@@ -241,6 +241,14 @@ public sealed partial class ArchiveOperationService(SqliteCatalogue store, TimeP
         store.SaveOperation(plan, steps); return plan;
     }
 
+    public bool HasVerifiedBackups(Guid operation, CancellationToken token = default)
+    {
+        var plan = store.ReadOperation(operation).Plan;
+        CheckRoot(plan.Backup);
+        var backups = store.OperationSteps(operation).Where(s => s.Role == "backup").ToArray();
+        return backups.Length == plan.Files.Count && backups.All(s => s.Complete && VerifiedOutput(plan.Backup, s, token));
+    }
+
     private static bool VerifiedOutput(OperationRoot root, ArchiveOperationStep step, CancellationToken token)
     {
         var path = ArchivePaths.Resolve(root.Path, step.Destination);

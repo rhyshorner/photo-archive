@@ -61,8 +61,8 @@
           <Button Classes="nav" Tag="3" Click="Navigate" AutomationProperties.Name="Jobs">
             <TextBlock Text="{Binding Overview.ActiveJobs, StringFormat='Jobs  ·  {0} active'}" />
           </Button>
-          <Button Classes="nav" Content="Review and recovery" Click="OpenManagement"/>
-          <Button x:Name="RecoveryNotice" Classes="nav" Click="OpenManagement" IsVisible="False">
+          <Button Classes="nav" Content="Review and recovery" Tag="13" Click="Navigate"/>
+          <Button x:Name="RecoveryNotice" Classes="nav" Tag="13" Click="Navigate" IsVisible="False">
             <TextBlock Text="Recovery needs attention" TextWrapping="Wrap" Foreground="{DynamicResource LibraryAccent}" />
           </Button>
           <Button Classes="nav" Content="Library tools" Tag="6" Click="Navigate"/>
@@ -457,7 +457,7 @@
           <ScrollViewer>
             <StackPanel Spacing="16" MaxWidth="640" HorizontalAlignment="Left">
               <TextBlock Text="Help" Classes="section" />
-              <TextBlock Text="Add a folder to index photographs in place. Use Process photographs to extract dates and other details.&#10;&#10;Search by name, filename or description. Choose Visual meaning to search by what a photograph shows. This requires a local model and processed photographs.&#10;&#10;Select a photograph to see its details. Use Ctrl or Shift to select several. Press Enter for details and Esc to return.&#10;&#10;Reviews stay private in your workspace. Publishing and moving files require a separate preview, backup and approval. Open Review and recovery to check saved plans." TextWrapping="Wrap" />
+              <TextBlock Text="Add a folder to index photographs in place. Use Process photographs to extract dates and other details.&#10;&#10;Search by name, filename or description. Choose Visual meaning to search by what a photograph shows. This requires a local model and processed photographs.&#10;&#10;Select a photograph to see its details. Use Ctrl or Shift to select several. Press Enter for details and Esc to return.&#10;&#10;Edit photograph details saves a private review. Use More actions or the photograph inspector to publish metadata or organise files. Each operation requires a separate preview, backup and approval. Open Review and recovery to inspect saved plans." TextWrapping="Wrap" />
               <WrapPanel ItemSpacing="8" LineSpacing="8">
                 <Button Content="Add a photo folder" Click="OpenWelcome" />
               </WrapPanel>
@@ -467,6 +467,7 @@
         <TabItem Header="Components"><ContentControl x:Name="ComponentHost" /></TabItem>
         <TabItem Header="Events"><ContentControl x:Name="EventsHost" /></TabItem>
         <TabItem Header="Albums"><ContentControl x:Name="AlbumsHost" /></TabItem>
+        <TabItem Header="Review and recovery"><ContentControl x:Name="RecoveryHost" /></TabItem>
       </TabControl>
       <TextBlock Grid.Row="1" Text="{Binding Status}" TextWrapping="Wrap" AutomationProperties.Name="Operation status" />
     </Grid>

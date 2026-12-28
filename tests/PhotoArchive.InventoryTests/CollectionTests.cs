@@ -7,6 +7,8 @@ using PhotoArchive.Application.Inventory;
 using PhotoArchive.Application.Places;
 using PhotoArchive.Infrastructure.Geography;
 using PhotoArchive.Infrastructure.Inventory;
+using PhotoArchive.Infrastructure.AiExperiments;
+using PhotoArchive.Infrastructure.BinaryIdentity;
 using Xunit;
 
 namespace PhotoArchive.InventoryTests;
@@ -131,6 +133,38 @@ public sealed class CollectionTests
         var (source, files) = await CompletionDiscoveryTests.Seed(fixture);
         Assert.Equal(3, fixture.Store.SearchPhotos(new(Location: LocationScope.Unprocessed)).Items.Count);
         await SeedLocations(fixture, source, files);
+    }
+
+    [ExifToolFact]
+    public async Task Prepare_review_fixture()
+    {
+        if (!Guid.TryParseExact(Environment.GetEnvironmentVariable("PHOTOARCHIVE_REVIEW_RUN"), "N", out var run)) return;
+        using var fixture = new Fixture(preserve: true, acceptanceRun: run, scenario: "collections");
+        var portrait = File.ReadAllBytes(Path.Combine(Directory.GetParent(fixture.Base)!.FullName, "portrait.png"));
+        var (source, files) = await CompletionDiscoveryTests.Seed(fixture, portrait: portrait);
+        var store = fixture.Store;
+        var face = store.IdentityFaces()[0];
+        var person = store.SaveNamedPerson(new(Guid.NewGuid(), "Rowan", []));
+        store.ReviewFaces([new(face.Face, face.DecisionVersion)], person.Id);
+        var occasion = store.SaveArchiveEvent(new(Guid.NewGuid(), "Park visit", "Activity", null, true));
+        store.AssociatePhotosToEvent(occasion.Id, [(face.Photograph, 1)]);
+        var photos = store.SearchPhotos(new()).Items;
+        var album = store.SaveAlbum(new(Guid.NewGuid(), "Park portraits"));
+        store.AddToAlbum(album.Id, photos);
+        store.EnqueueDescription(source, DescriptionJobTests.Scope() with { Folder = "" });
+        var worker = new ScanWorker(store, files, fixture.Clock,
+            description: new DescriptionWorker(store, files, new WindowsBinaryFiles(files), new DescriptionJobTests.LocalDouble()));
+        while (await worker.RunNextAsync()) { }
+        Assert.True(store.ReadDescription(face.Photograph)!.Current);
+        store.EnrichWithConfirmedPeople(face.Photograph, includeEvents: true);
+        store.SaveReviewedDescription(new(face.Photograph, 1, 0, "Rowan at the park", "Park visit", ["portrait"],
+            "human", fixture.Clock.GetUtcNow(), Headline: "Outside", Credit: "Studio"));
+        var backup = Directory.CreateDirectory(Path.Combine(fixture.Base, "backup")).FullName;
+        File.WriteAllText(Path.Combine(fixture.Catalogue, "workspace-settings.json"),
+            JsonSerializer.Serialize(new { Theme = "Dark", DefaultBackup = backup }));
+        File.WriteAllText(Path.Combine(fixture.Base, "baseline.json"), JsonSerializer.Serialize(
+            Directory.GetFiles(fixture.Archive).ToDictionary(path => Path.GetFileName(path),
+                path => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))))));
     }
 
     [Fact]

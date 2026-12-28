@@ -140,11 +140,20 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
         NextPhoto.Click += async (_, _) => await ShowDetailAsync(detailIndex + 1);
         Advanced.Click += async (_, _) => await ShowEvidenceAsync();
         Identity.Click += async (_, _) => await OpenActionAsync(new NamedPeopleWindow(store, visible[detailIndex].Photo.Id));
-        Review.Click += async (_, _) => await ManageAsync();
-        Manage.Click += async (_, _) => await ManageAsync();
+        Review.Click += async (_, _) => await ManageAsync(PhotoAction.Edit);
+        Manage.Click += async (_, _) => await ManageAsync(PhotoAction.Edit);
+        Publish.Click += async (_, _) => await ManageAsync(PhotoAction.Publish);
+        Organise.Click += async (_, _) => await ManageAsync(PhotoAction.Organise);
+        PublishDetail.Click += async (_, _) => await ManageAsync(PhotoAction.Publish);
+        OrganiseDetail.Click += async (_, _) => await ManageAsync(PhotoAction.Organise);
+        PeopleReview.Click += async (_, _) =>
+        {
+            if (Cards.SelectedItem is Card card) await OpenActionAsync(new NamedPeopleWindow(store, card.Photo.Id));
+        };
         AddAlbum.Click += async (_, _) => await OpenActionAsync(new AlbumsWindow(store, Selection()));
         RemoveAlbum.Click += async (_, _) =>
         {
+            More.Flyout?.Hide();
             if (initialAlbum is not { } id) return;
             var selected = Selection();
             if (selected.Length == 0) return;
@@ -465,7 +474,9 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
         var count = Cards.SelectedItems!.Count;
         SelectionCount.Text = count == 0 ? "" : $"{count} selected";
         Inspect.IsVisible = count == 1;
-        Manage.IsVisible = AddAlbum.IsVisible = AddEvent.IsVisible = count > 0;
+        Manage.IsVisible = More.IsVisible = count > 0;
+        Manage.Content = count > 1 ? "Review shared attribution" : "Edit photograph details";
+        PeopleReview.IsVisible = count == 1;
         RemoveAlbum.IsVisible = initialAlbum.HasValue && count > 0;
     }
 
@@ -474,18 +485,28 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
         if (Cards.SelectedItem is Card card && Inspect.IsVisible) await ShowDetailAsync(Array.IndexOf(visible, card));
     }
 
-    private async Task ManageAsync()
+    private async Task ManageAsync(PhotoAction action)
     {
-        var selection = Selection();
-        if (selection.Length > 0) await OpenActionAsync(new ArchiveManagementWindow(store, selection[0], selection));
+        var selection = Detail.IsVisible ? new[] { visible[detailIndex].Photo } : Selection();
+        if (selection.Length == 0) return;
+        Window window = action == PhotoAction.Edit
+            ? new PrivateReviewWindow(store, selection[0], selection)
+            : new ArchiveManagementWindow(store, action, selection);
+        await OpenActionAsync(window);
+        if (!disposed) await main.CheckRecoveryAsync(store);
     }
 
     private async Task OpenActionAsync(Window window)
     {
+        More.Flyout?.Hide();
         await window.ShowDialog(Owner);
         if (disposed) return;
         if (Detail.IsVisible) await ShowDetailAsync(detailIndex);
-        else await RefreshAsync();
+        else
+        {
+            await RefreshAsync();
+            if (Cards.SelectedItem is Card card) Cards.ScrollIntoView(card);
+        }
     }
 
     private async Task ShowEvidenceAsync(bool locationReview = false)

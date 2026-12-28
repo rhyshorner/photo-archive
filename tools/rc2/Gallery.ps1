@@ -2,7 +2,8 @@
 param(
     [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{32}$')][string]$Run,
     [switch]$Components,
-    [switch]$Collections
+    [switch]$Collections,
+    [switch]$Transactions
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot\..\..").Path
@@ -13,16 +14,20 @@ $clip = Join-Path $root '.artifacts\semantic-model\clip-vit-base-patch32'
 $workspace = Join-Path $evidence 'gallery\catalogue'
 $diagnosticWorkspace = Join-Path $evidence 'diagnostics\catalogue'
 $folders = @($evidence)
-if (!$Collections) { $folders += $diagnosticWorkspace }
-else { $folders += Join-Path $evidence 'collections\catalogue' }
-if (!$Components) { $folders += $workspace }
+if ($Transactions) {
+    $fixture = Join-Path $evidence 'fixture'
+    $folders += $diagnosticWorkspace, (Join-Path $fixture 'catalogue'), (Join-Path $evidence 'recovery\catalogue')
+}
+if ($Collections -or $Transactions) { $folders += Join-Path $evidence 'collections\catalogue' }
+elseif (!$Transactions) { $folders += $diagnosticWorkspace }
+if (!$Components -and !$Transactions) { $folders += $workspace }
 foreach ($folder in $folders) {
     if (!(Test-Path -LiteralPath $folder) -or ((Get-Item -LiteralPath $folder).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
         throw 'Expected a fresh, local synthetic acceptance run.'
     }
 }
 if (!(Test-Path "$evidence\setup.trx") -or (Test-Path "$evidence\empty")) {
-    throw 'Prepare both gallery and diagnostic fixtures in a new run.'
+    throw 'Prepare the requested fixtures in a new run.'
 }
 . "$PSScriptRoot\Desktop.ps1"
 
@@ -66,6 +71,18 @@ function Check-Hashes($scenario) {
         if (!(Test-Path -LiteralPath $image)) { $image = Join-Path $folder "rendering\$($file.Name)" }
         if ((Get-FileHash -LiteralPath $image).Hash -ne $file.Value) { throw 'Synthetic file changed' }
     }
+}
+
+if ($Transactions) {
+    . "$PSScriptRoot\Transactions.ps1"
+    . "$PSScriptRoot\Verify.ps1"
+    function Record($scenario, $method, $status, $actual, $reference) { Write-Output "$status $scenario" }
+    Test-PrivateDetails
+    Test-ReviewConflict
+    Test-OrganisationPreview
+    Test-ReviewAndPublication
+    Test-Recovery
+    return
 }
 
 if ($Collections) {
@@ -196,12 +213,14 @@ try {
     Find-Control 'gamma.png' 5 ListItem | Out-Null
     $dialogs = [ordered]@{
         'Process photographs' = 'Process folder'
-        'Review and recovery' = 'Review and archive management'
     }
     foreach ($route in $dialogs.Keys) {
         Invoke-Control $route
         Close-Dialog $dialogs[$route]
     }
+    Invoke-Control 'Review and recovery'
+    Find-Control 'Refresh saved plans' 6 Button | Out-Null
+    Invoke-Control 'All photographs'
 } finally { Stop-Desktop }
 Check-Hashes 'diagnostics'
 Write-Output 'Gallery checks passed and synthetic originals verified.'

@@ -293,7 +293,8 @@ foreach ($candidate in $candidates) {
             $size += $file.Length
             $local = $file.FullName.Substring($path.Length)
             if ($gallery) {
-                if ($local -match '^\\(archive|rendering)\\[^\\]+\.(jpg|png)$' -or ($fixtureName -eq 'sample' -and $local -eq '\gamma.png')) {
+                if ($local -match '^\\(archive|rendering)\\[^\\]+\.(jpg|png)$' -or ($fixtureName -eq 'sample' -and $local -eq '\gamma.png') -or
+                    ($fixtureName -eq 'diagnostics' -and $local -eq '\archive\review.jpg.xmp' -and $baseline.PSObject.Properties['review.jpg'])) {
                     $entry = $baseline.PSObject.Properties[$file.Name]
                     if (!$entry -or (Get-FileHash -LiteralPath $file.FullName).Hash -ne $entry.Value) { $unsafe = $true }
                 } elseif ($local -eq '\catalogue\workspace-settings.json' -or ($fixtureName -in @('setup','onboarding') -and $local -eq '\workspace-settings.json')) {

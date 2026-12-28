@@ -127,7 +127,7 @@ internal sealed partial class MetadataInspector : Window
                 if (tokenSource.IsCancellationRequested) return;
                 var availability = Enum.TryParse<FileAvailability>(row.Availability, out var parsed) ? parsed : FileAvailability.Present;
                 hit = new(target.Row, row.Id, source.Id, source.Name, row.Name, target.RelativePath, target.Revision, availability, date, row.MetadataState);
-                ReviewFromInspector.IsEnabled = true;
+                ReviewFromInspector.IsEnabled = PublishFromInspector.IsEnabled = OrganiseFromInspector.IsEnabled = true;
                 await ReadReview();
                 var bytes = await thumbnails.Read(new(target.Row, row.Id, source.Id, row.Name, target.RelativePath, ""), tokenSource.Token, 1024);
                 if (tokenSource.IsCancellationRequested) return;
@@ -138,12 +138,17 @@ internal sealed partial class MetadataInspector : Window
             catch (Exception error) when (error is IOException or InventoryPolicyException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
             { if (!tokenSource.IsCancellationRequested) PhotographPreviewStatus.Text = "Photograph preview unavailable. Cached metadata remains accessible."; }
         };
-        ReviewFromInspector.Click += async (_, _) =>
+        async Task OpenActionAsync(PhotoAction action)
         {
             if (hit is null) return;
-            await new ArchiveManagementWindow(catalogue, hit).ShowDialog(this);
+            Window window = action == PhotoAction.Edit ? new PrivateReviewWindow(catalogue, hit)
+                : new ArchiveManagementWindow(catalogue, action, [hit]);
+            await window.ShowDialog(this);
             try { await ReadReview(); } catch (OperationCanceledException) { } catch (Microsoft.Data.Sqlite.SqliteException) { }
-        };
+        }
+        ReviewFromInspector.Click += async (_, _) => await OpenActionAsync(PhotoAction.Edit);
+        PublishFromInspector.Click += async (_, _) => await OpenActionAsync(PhotoAction.Publish);
+        OrganiseFromInspector.Click += async (_, _) => await OpenActionAsync(PhotoAction.Organise);
         ShowObservedMetadata.Click += (_, _) => ObservedTab.IsSelected = true;
         Closed += (_, _) => { tokenSource.Cancel(); PhotographPreview.Source = null; image?.Dispose(); thumbnails.Clear(); };
     }

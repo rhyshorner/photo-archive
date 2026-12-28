@@ -28,6 +28,17 @@ public sealed partial class SqliteCatalogue
     {
         using var c = Open(); using var q = Command(c, ReviewedSelect + " WHERE occurrence=@photo ORDER BY id DESC LIMIT 1", ("photo", Id(photograph))); using var r = q.ExecuteReader(); return r.Read() ? ReadReviewed(r) : null;
     }
+    public IReadOnlyList<ReviewedDescription> ReviewHistory(Guid photograph, int offset = 0)
+    {
+        using var c = Open();
+        using var q = Command(c, ReviewedSelect + " WHERE occurrence=@photo ORDER BY id DESC LIMIT 25 OFFSET @offset",
+            ("photo", Id(photograph)), ("offset", offset));
+        using var r = q.ExecuteReader();
+        var history = new List<ReviewedDescription>();
+        while (r.Read()) history.Add(ReadReviewed(r));
+        return history;
+    }
+
     public ReviewedDescription SaveReviewedDescription(ReviewedDescription review) => Write(t => SaveReviewedDescription(t, review));
 
     public IReadOnlyList<ReviewedDescription> ConfirmNewRightsReviews(IReadOnlyList<(Guid Photograph, long Revision)> photographs, string rights)
@@ -220,9 +231,15 @@ public sealed partial class SqliteCatalogue
         using var c = Open(); using var q = Command(c, "SELECT plan,state,issue FROM archive_operations WHERE id=@id", ("id", Id(id))); using var r = q.ExecuteReader();
         if (!r.Read()) throw new InventoryPolicyException("Operation plan is unavailable."); return new(JsonSerializer.Deserialize<ArchiveOperationPlan>(r.GetString(0))!, (ArchiveOperationState)r.GetInt32(1), Text(r, 2));
     }
-    public IReadOnlyList<ArchiveOperationRecord> ArchiveOperations()
+    public IReadOnlyList<ArchiveOperationRecord> ArchiveOperations(int offset = 0)
     {
-        using var c = Open(); using var q = Command(c, "SELECT plan,state,issue FROM archive_operations ORDER BY CASE WHEN state IN(1,2,3,6) THEN 0 ELSE 1 END,created_at DESC LIMIT 100"); using var r = q.ExecuteReader(); var result = new List<ArchiveOperationRecord>();
+        using var c = Open();
+        using var q = Command(c, """
+            SELECT plan,state,issue FROM archive_operations
+            ORDER BY CASE WHEN state IN(2,3,6) THEN 0 WHEN state=1 THEN 1 WHEN state=0 THEN 2 ELSE 3 END,
+            created_at DESC, rowid DESC LIMIT 100 OFFSET @offset
+            """, ("offset", offset));
+        using var r = q.ExecuteReader(); var result = new List<ArchiveOperationRecord>();
         while (r.Read()) result.Add(new(JsonSerializer.Deserialize<ArchiveOperationPlan>(r.GetString(0))!, (ArchiveOperationState)r.GetInt32(1), Text(r, 2))); return result;
     }
     public IReadOnlyList<ArchiveOperationStep> OperationSteps(Guid id)
