@@ -59,6 +59,9 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
     private readonly Guid? initialPerson;
     private readonly Guid? initialEvent;
     private readonly Guid? initialAlbum;
+    private readonly Guid? initialPlace;
+    private readonly LocationScope? location;
+    private readonly string? pack;
     private CancellationTokenSource? request;
     private CancellationTokenSource? previewRequest;
     private PhotoQuery? last;
@@ -70,13 +73,20 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
 
     public PhotoGallery() => InitializeComponent();
 
-    public PhotoGallery(MainWindow main, SqliteCatalogue store, Guid? person = null, Guid? eventId = null, Guid? albumId = null) : this()
+    public PhotoGallery(MainWindow main, SqliteCatalogue store, Guid? person = null, Guid? eventId = null, Guid? albumId = null,
+        Guid? place = null, LocationScope? location = null, string? pack = null, string? title = null) : this()
     {
         this.main = main;
         this.store = store;
         thumbnails = new(store);
-        contextual = person.HasValue || eventId.HasValue || albumId.HasValue;
-        if (contextual) Heading.Text = "Collection";
+        this.location = location;
+        this.pack = pack;
+        initialPlace = place;
+        contextual = person.HasValue || eventId.HasValue || albumId.HasValue || place.HasValue || location.HasValue;
+        if (contextual) Heading.Text = title ?? "Collection";
+        if (place.HasValue) PlaceChoice.IsVisible = false;
+        if (eventId.HasValue) EventChoice.IsVisible = false;
+        if (albumId.HasValue) AlbumChoice.IsVisible = false;
         PageSize.ItemsSource = new[] { 30, 60, 100 };
         PageSize.SelectedIndex = 0;
         Availability.ItemsSource = new[] { "Any availability", "Available", "Missing", "Source unavailable", "Previous folder binding" };
@@ -133,6 +143,20 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
         Review.Click += async (_, _) => await ManageAsync();
         Manage.Click += async (_, _) => await ManageAsync();
         AddAlbum.Click += async (_, _) => await OpenActionAsync(new AlbumsWindow(store, Selection()));
+        RemoveAlbum.Click += async (_, _) =>
+        {
+            if (initialAlbum is not { } id) return;
+            var selected = Selection();
+            if (selected.Length == 0) return;
+            try
+            {
+                await Task.Run(() => store.RemoveFromAlbum(id, selected.Select(h => h.Id).ToArray()));
+                await RefreshAsync();
+                Summary.Text = $"{selected.Length} removed from this album. Original files remain in place.";
+            }
+            catch (Exception error) when (IsReadError(error)) { Summary.Text = "Could not remove the selection. Refresh and retry."; }
+        };
+        LocationReview.Click += async (_, _) => await ShowEvidenceAsync(locationReview: true);
         AddEvent.Click += async (_, _) =>
         {
             var selection = Selection();
@@ -160,9 +184,9 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
     private async Task<bool> RefreshOptionsAsync()
     {
         var selectedPeople = People.SelectedItems!.OfType<NamedPerson>().Select(p => p.Id).ToHashSet();
-        if (last is null && initialPerson is { } person) selectedPeople.Add(person);
-        var selectedEvent = SelectedId(EventChoice) ?? (last is null ? initialEvent : null);
-        var selectedAlbum = SelectedId(AlbumChoice) ?? (last is null ? initialAlbum : null);
+        if (initialPerson is { } person) selectedPeople.Add(person);
+        var selectedEvent = initialEvent ?? SelectedId(EventChoice);
+        var selectedAlbum = initialAlbum ?? SelectedId(AlbumChoice);
         try
         {
             var options = await Task.Run(() =>
@@ -173,7 +197,10 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
                 var events = store.ArchiveEvents().Where(e => e.Confirmed).ToList();
                 if (selectedEvent is { } key && events.All(e => e.Id != key) &&
                     store.ArchiveEventById(key) is { Confirmed: true, Archived: false } extraEvent) events.Add(extraEvent);
-                return (Sources: store.Sources(), Names: names, Places: store.Places(), Events: events, Albums: store.Albums(archived: true));
+                var albums = store.Albums(archived: true).ToList();
+                if (selectedAlbum is { } album && albums.All(a => a.Id != album) && store.AlbumById(album) is { } extraAlbum)
+                    albums.Add(extraAlbum);
+                return (Sources: store.Sources(), Names: names, Places: store.Places(), Events: events, Albums: albums);
             });
             if (disposed) return false;
             SetChoices(SourceChoice, "All folders", options.Sources.Select(s => new Choice(s.Id,
@@ -257,16 +284,18 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
             if (values.Length != 4) throw new ArgumentException("Enter four coordinate bounds.");
             box = new(values[0], values[1], values[2], values[3]);
         }
+        var people = People.SelectedItems!.OfType<NamedPerson>().Select(p => p.Id).ToHashSet();
+        if (initialPerson is { } person) people.Add(person);
         return new(Mode.SelectedIndex == 0 ? SearchText.Text ?? "" : "", PathFilter.Text ?? "", Ocr.Text ?? "",
             SelectedId(SourceChoice), FromDate.SelectedDate is { } f ? DateOnly.FromDateTime(f.Date) : null,
             ThroughDate.SelectedDate is { } t ? DateOnly.FromDateTime(t.Date) : null, Camera.Text ?? "",
-            People.SelectedItems!.OfType<NamedPerson>().Select(p => p.Id).ToArray(), SelectedId(PlaceChoice),
-            SelectedId(EventChoice), box, Duplicates.IsChecked == true,
+            people.ToArray(), initialPlace ?? SelectedId(PlaceChoice),
+            initialEvent ?? SelectedId(EventChoice), box, Duplicates.IsChecked == true,
             Availability.SelectedIndex > 0 ? (FileAvailability)(Availability.SelectedIndex - 1) : null,
             Metadata.SelectedIndex > 0 ? (MetadataStatus)(Metadata.SelectedIndex - 1) : null,
             (PhotoSort)Sort.SelectedIndex, Size: (int)PageSize.SelectedItem!,
             Review: ReviewStatus.SelectedIndex > 0 ? (DescriptionReviewState)(ReviewStatus.SelectedIndex - 1) : null,
-            Album: SelectedId(AlbumChoice));
+            Album: initialAlbum ?? SelectedId(AlbumChoice), Location: location, Pack: pack);
     }
 
     private string FilterLabels(PhotoQuery query, string? visual)
@@ -275,7 +304,7 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
         if (visual is not null) labels.Add($"Visual meaning · {visual}");
         if (!string.IsNullOrWhiteSpace(query.Text)) labels.Add($"Text · {query.Text}");
         foreach (var box in new[] { SourceChoice, PlaceChoice, EventChoice, AlbumChoice, Availability, Metadata, ReviewStatus })
-            if (box.SelectedIndex > 0) labels.Add(box.SelectedItem!.ToString()!);
+            if (box.IsVisible && box.SelectedIndex > 0) labels.Add(box.SelectedItem!.ToString()!);
         labels.AddRange(People.SelectedItems!.OfType<NamedPerson>().Select(p => p.Name));
         if (query.From is { } from) labels.Add($"From {from:d MMM yyyy}");
         if (query.Through is { } through) labels.Add($"Through {through:d MMM yyyy}");
@@ -349,9 +378,10 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
             Next.IsVisible = page.More;
             Empty.IsVisible = visible.Length == 0;
             AddFolder.IsVisible = !contextual && !Active.IsVisible && SourceChoice.ItemCount == 1;
-            EmptyTitle.Text = AddFolder.IsVisible ? "Your photograph library" : Active.IsVisible ? "No matches" : "No photographs yet";
+            EmptyTitle.Text = AddFolder.IsVisible ? "Your photograph library" : contextual || Active.IsVisible ? "No matches" : "No photographs yet";
             EmptyMessage.Text = AddFolder.IsVisible ? "Choose a folder to browse photographs in their original location."
                 : Active.IsVisible ? "Try different words or clear your filters."
+                : contextual ? "There are no photographs in this collection yet."
                 : "Check Jobs for scan progress or choose a folder to process.";
             var end = query.Offset + visible.Length;
             var total = page.More && !Active.IsVisible && !contextual ? main.Model.Overview.Candidates : end;
@@ -436,6 +466,7 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
         SelectionCount.Text = count == 0 ? "" : $"{count} selected";
         Inspect.IsVisible = count == 1;
         Manage.IsVisible = AddAlbum.IsVisible = AddEvent.IsVisible = count > 0;
+        RemoveAlbum.IsVisible = initialAlbum.HasValue && count > 0;
     }
 
     private async Task InspectAsync()
@@ -457,12 +488,31 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
         else await RefreshAsync();
     }
 
-    private async Task ShowEvidenceAsync()
+    private async Task ShowEvidenceAsync(bool locationReview = false)
     {
         var hit = visible[detailIndex].Photo;
-        await OpenActionAsync(new MetadataInspector(new(hit.Id, hit.Name, hit.Path, hit.Source, "", "", "",
-            hit.Availability.ToString(), hit.Metadata, ""), store.ReadMetadata(hit.Id), store.ReadDescription(hit.Id),
-            store.ReadOcr(hit.Id), store.ReadGeography(hit.Id), catalogue: store));
+        var token = previewRequest!.Token;
+        var geocoder = main.Model.Geocoder;
+        try
+        {
+            var data = await Task.Run(() =>
+            {
+                var active = geocoder?.Availability.Identity;
+                return (Metadata: store.ReadMetadata(hit.Id), Description: store.ReadDescription(hit.Id),
+                    Ocr: store.ReadOcr(hit.Id), Geography: store.ReadGeography(hit.Id),
+                    Enrichment: store.ReadEnrichment(hit.Id, active), Temporal: store.ReadTemporalLocation(hit.Id, active));
+            });
+            if (token.IsCancellationRequested) return;
+            var inspector = new MetadataInspector(new(hit.Id, hit.Name, hit.Path, hit.Source, "", "", "",
+                hit.Availability.ToString(), hit.Metadata, ""), data.Metadata, data.Description, data.Ocr,
+                data.Geography, data.Enrichment, data.Temporal, store, () => geocoder?.Availability.Identity);
+            if (locationReview) inspector.ShowLocationReview();
+            await OpenActionAsync(inspector);
+        }
+        catch (Exception error) when (IsReadError(error))
+        {
+            if (!token.IsCancellationRequested) Warnings.Text = "Could not open the evidence. Refresh the photograph and try again.";
+        }
     }
 
     private void ClearPreview()

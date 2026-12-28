@@ -15,7 +15,7 @@ internal sealed partial class PhotoGallery
         _ => "Available"
     };
 
-    private static string DateLabel(string? value)
+    internal static string DateLabel(string? value)
     {
         if (value is null) return "Date unknown";
         if (value.Length >= 10 && DateOnly.TryParseExact(value[..10], "yyyy-MM-dd", CultureInfo.InvariantCulture,
@@ -46,6 +46,7 @@ internal sealed partial class PhotoGallery
         Warnings.Text = hit.Availability == FileAvailability.Present ? "" : AvailabilityLabel(hit.Availability);
         Reviewed.Text = "Loading details…";
         Associations.Text = "";
+        LocationReview.IsVisible = false;
         Evidence.Text = $"{hit.Source}\n{hit.Path}\n{ProcessingFeedback.MetadataInformation(hit.Metadata)}";
         PreviewMessage.Text = hit.Availability == FileAvailability.Present ? "Loading preview…" : Warnings.Text;
         await Task.WhenAll(ReadDetailsAsync(hit, token), ShowPreviewAsync(hit, token));
@@ -70,6 +71,7 @@ internal sealed partial class PhotoGallery
     {
         try
         {
+            var geocoder = main.Model.Geocoder;
             var details = await Task.Run(() =>
             {
                 var metadata = store.ReadMetadata(hit.Id);
@@ -77,7 +79,11 @@ internal sealed partial class PhotoGallery
                 var people = store.ConfirmedPeople(hit.Id).Select(p => p.Name).ToArray();
                 var events = store.ConfirmedEventNames(hit.Id);
                 var collections = store.PhotoCollections(hit.Id);
-                return (metadata, review, people, events, collections);
+                var gps = store.ReadGeography(hit.Id);
+                var activePack = geocoder?.Availability.Identity;
+                var place = store.ReadEnrichment(hit.Id, activePack);
+                var suggested = store.ReadTemporalLocation(hit.Id, activePack);
+                return (metadata, review, people, events, collections, gps, place, suggested);
             }, token);
             token.ThrowIfCancellationRequested();
             var record = details.metadata;
@@ -102,7 +108,26 @@ internal sealed partial class PhotoGallery
                 : review.Revision != hit.Revision || hit.Availability == FileAvailability.PreviousBinding ? "Historical review"
                 : Lines(review.Title, review.Description, string.Join(", ", review.Keywords));
             if (Reviewed.Text.Length == 0) Reviewed.Text = "No reviewed description";
-            Associations.Text = Lines(Names("People", details.people), Names("Places", details.collections.Places),
+            var locationText = details.gps?.Projection switch
+            {
+                { Searchable: true } => "GPS recorded in the photograph",
+                { State: Application.Geography.GeographicState.Missing } when record is not null => "No GPS recorded",
+                { State: Application.Geography.GeographicState.Conflicting } => "Conflicting GPS observations",
+                { State: Application.Geography.GeographicState.Stale } or null => "Location information needs processing",
+                _ => "Location uncertain · see advanced details"
+            };
+            if (details.place is { Current: true, Result: { } result } && details.gps?.Projection.Searchable == true)
+            {
+                var names = string.Join(", ", new[] { result.Locality, result.AdministrativeRegion, result.Country }.Where(n => n is not null));
+                if (names.Length > 0) locationText += "\nApproximate area · " + names;
+            }
+            if (details.suggested is { Current: true, Result.ProposedLocation: { } proposal } suggestion)
+            {
+                var decision = suggestion.DecisionCurrent ? suggestion.Decision.ToString() : "Suggested";
+                locationText += $"\n{decision} location · {proposal}";
+                LocationReview.IsVisible = true;
+            }
+            Associations.Text = Lines(locationText, Names("People", details.people), Names("Confirmed places", details.collections.Places),
                 Names("Events", details.events), Names("Albums", details.collections.Albums));
             if (review is not null) Evidence.Text += $"\nReview · {review.Provenance}";
         }

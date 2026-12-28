@@ -17,7 +17,7 @@ namespace PhotoArchive.Desktop;
 
 internal sealed class SavedPlacesWindow : Window
 {
-    public SavedPlacesWindow(SqliteCatalogue store, InventoryRow? photograph = null)
+    public SavedPlacesWindow(SqliteCatalogue store, InventoryRow? photograph = null, Guid? initial = null)
     {
         Title = "Saved places — private catalogue"; Width = 1100; Height = 900;
         var text = new TextBox { PlaceholderText = "Find place by name or alias" };
@@ -53,11 +53,16 @@ internal sealed class SavedPlacesWindow : Window
         var inspect = new Button { Content = "Inspect selected photograph metadata" };
         var preview = new Image { Height = 300, Stretch = Stretch.Uniform };
         Bitmap? bitmap = null; var sequence = 0; long? after = null; PlaceSearch? query = null; long? job = null;
+        var thumbs = new MapThumbnails(store);
+        var lifetime = new CancellationTokenSource();
+        var request = 0;
         async Task Refresh()
         {
-            var id = (places.SelectedItem as SavedPlace)?.Id;
+            var id = (places.SelectedItem as SavedPlace)?.Id ?? initial;
+            initial = null;
             var term = text.Text ?? ""; var includeArchived = archived.IsChecked == true; var selectedCategory = category.Text ?? "";
-            var found = await Task.Run(() => store.Places(term, includeArchived, selectedCategory));
+            var found = await Task.Run(() => store.Places(term, includeArchived, selectedCategory).ToList());
+            if (id is { } key && found.All(p => p.Id != key) && store.ReadPlace(key) is { Archived: false } extra) found.Add(extra);
             places.ItemsSource = found; places.SelectedItem = found.FirstOrDefault(p => p.Id == id);
         }
         void Failure() => status.Text = "The operation could not complete. Check the values, reload any changed definition and review active source jobs.";
@@ -69,7 +74,10 @@ internal sealed class SavedPlacesWindow : Window
                     states.SelectedIndex > 0 ? (PlaceAssociationState)(states.SelectedIndex - 1) : null,
                     children.IsChecked == true, archived.IsChecked == true, source.SelectedIndex > 0 ? registered[source.SelectedIndex - 1].Id : null,
                     folder.Text?.Trim() ?? "", recursive.IsChecked == true);
-                var page = await Task.Run(() => store.SearchPlaces(query! with { After = following ? after ?? 0 : 0 }));
+                var version = ++request;
+                var criteria = query! with { After = following ? after ?? 0 : 0 };
+                var page = await Task.Run(() => store.SearchPlaces(criteria));
+                if (version != request || lifetime.IsCancellationRequested) return;
                 results.ItemsSource = page.Items; after = page.Next; next.IsEnabled = after.HasValue;
                 status.Text = $"{page.Items.Count} associations on this page. Select explicit rows before confirming or rejecting.";
             }
@@ -79,6 +87,11 @@ internal sealed class SavedPlacesWindow : Window
         archived.IsCheckedChanged += async (_, _) => await Refresh();
         places.SelectionChanged += (_, _) =>
         {
+            request++;
+            results.ItemsSource = null;
+            query = null;
+            after = null;
+            next.IsEnabled = false;
             if (places.SelectedItem is not SavedPlace p) { counts.Text = "Choose a place to view association counts."; return; }
             var c = store.PlaceCounts(p.Id); counts.Text = $"{c.Total} associations · {c.Suggested} suggested · {c.Confirmed} confirmed · {c.Rejected} rejected · {c.Uncertain} uncertain · {c.Review} stale/review";
         };
@@ -149,19 +162,13 @@ internal sealed class SavedPlacesWindow : Window
             if (results.SelectedItem is not PlaceAssociation a) return;
             try
             {
-                var bytes = await Task.Run(() =>
-                {
-                    var registeredSource = store.Source(a.SourceId); var files = new WindowsArchiveFileSystem();
-                    var probe = InventoryService.Assess(registeredSource, files.Probe(registeredSource.BoundPath));
-                    if (probe.Availability != SourceAvailability.Available || probe.Evidence is null) throw new ArchiveReadException("PreviewUnavailable");
-                    using var handle = new WindowsBinaryFiles(files).OpenVisual(probe.Evidence, a.Path);
-                    var decoder = new SkiaImageDecoder(store.VisualPolicy);
-                    return new ModelPreprocessor(decoder).Prepare(handle.Decode(decoder, default), 512, default).Png.ToArray();
-                });
+                var bytes = await thumbs.Read(new(0, a.Occurrence, a.SourceId, a.Name, a.Path, ""), lifetime.Token, 512);
                 if (current != sequence) return;
                 using var stream = new MemoryStream(bytes); bitmap = new Bitmap(stream); preview.Source = bitmap;
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { status.Text = "Preview unavailable: source offline, changed or unsupported."; }
+            catch (OperationCanceledException) { }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InventoryPolicyException or Microsoft.Data.Sqlite.SqliteException)
+            { if (current == sequence) status.Text = "Preview unavailable. Check the folder connection."; }
         };
         inspect.Click += async (_, _) =>
         {
@@ -179,7 +186,7 @@ internal sealed class SavedPlacesWindow : Window
         } } };
         var timer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         timer.Tick += (_, _) => { if (job.HasValue) status.Text = ProcessingFeedback.Stage(store.Job(job.Value)); };
-        Opened += async (_, _) => { await Refresh(); timer.Start(); }; Closed += (_, _) => { timer.Stop(); sequence++; bitmap?.Dispose(); };
+        Opened += async (_, _) => { await Refresh(); timer.Start(); }; Closed += (_, _) => { timer.Stop(); sequence++; lifetime.Cancel(); thumbs.Clear(); bitmap?.Dispose(); };
     }
     private async Task<bool> Ask(string message)
     {

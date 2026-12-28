@@ -1,0 +1,159 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using PhotoArchive.Application.Discovery;
+using PhotoArchive.Application.Faces;
+using PhotoArchive.Application.Geography;
+using PhotoArchive.Application.Inventory;
+using PhotoArchive.Application.Places;
+using PhotoArchive.Infrastructure.Geography;
+using PhotoArchive.Infrastructure.Inventory;
+using Xunit;
+
+namespace PhotoArchive.InventoryTests;
+
+public sealed class CollectionTests
+{
+    [Fact]
+    public async Task Cards_count_current_distinct_photographs_and_preserve_confirmed_representative()
+    {
+        using var fixture = new Fixture();
+        await CompletionDiscoveryTests.Seed(fixture, multipleFaces: true);
+        var store = fixture.Store;
+        var person = store.SaveNamedPerson(new(Guid.NewGuid(), "Synthetic person", ["Alias"]));
+        var faces = store.IdentityFaces();
+        store.ReviewFaces(faces.Select(f => new IdentityChoice(f.Face, f.DecisionVersion)).ToArray(), person.Id);
+        person = store.SaveNamedPerson(person with { Representative = faces[^1].Photograph });
+        var card = Assert.Single(store.Collections(CollectionKind.People, "Alias", CollectionSort.Name, 0).Items);
+        Assert.Equal(3, card.Count);
+        Assert.Equal(person.Representative, card.Cover!.Id);
+        Assert.Equal(person.Id, store.IdentityFace(card.Face!.Value)!.Person);
+        Assert.Equal(3, store.SearchPhotos(new(Text: person.Name)).Items.Count);
+        var run = store.PeopleRuns()[0];
+        var group = Assert.Single(store.SuggestedPeople(run.Id, 0, default));
+        Assert.Equal(group.Faces, group.Confirmed);
+        store.RejectGroupMember(run.Id, group.Id, group.Representative!.Value);
+        group = Assert.Single(store.SuggestedPeople(run.Id, 0, default));
+        Assert.Equal(1, group.Rejected);
+        Assert.Equal(group.Faces, group.Confirmed + group.Rejected);
+        Assert.Equal(3, store.SearchPhotos(new(People: [person.Id])).Items.Count);
+    }
+
+    [Fact]
+    public async Task Album_upgrade_keeps_membership_and_description_edits_survive_reopen()
+    {
+        using var fixture = new Fixture();
+        await CompletionDiscoveryTests.Seed(fixture);
+        var photos = fixture.Store.SearchPhotos(new()).Items;
+        var album = fixture.Store.SaveAlbum(new(Guid.NewGuid(), "Before"));
+        fixture.Store.AddToAlbum(album.Id, photos);
+        using (var database = fixture.Connect())
+        using (var command = database.CreateCommand())
+        {
+            command.CommandText = "ALTER TABLE virtual_albums DROP COLUMN description; PRAGMA user_version=27";
+            command.ExecuteNonQuery();
+        }
+        using (var upgraded = new SqliteCatalogue(fixture.Catalogue, fixture.Clock))
+        {
+            Assert.Null(upgraded.AlbumById(album.Id)!.Description);
+            Assert.Equal(3, upgraded.SearchPhotos(new(Album: album.Id)).Items.Count);
+            upgraded.SaveAlbum(album with { Name = "After", Description = "A private note" });
+            Assert.Throws<InventoryPolicyException>(() => upgraded.SaveAlbum(album));
+            upgraded.RemoveFromAlbum(album.Id, [photos[0].Id]);
+        }
+        using var reopened = new SqliteCatalogue(fixture.Catalogue, fixture.Clock);
+        var card = Assert.Single(reopened.Collections(CollectionKind.Albums, "private", CollectionSort.Newest, 0).Items);
+        Assert.Equal("After", card.Name);
+        Assert.Equal("A private note", card.Description);
+        Assert.Equal(2, card.Count);
+        Assert.Equal(3, reopened.GetOverview().Candidates);
+        Assert.Single(Directory.GetFiles(Path.Combine(fixture.Catalogue, "migration-backups"), "catalogue-schema-27-before-28-*.sqlite"));
+        for (var index = 0; index < 25; index++) reopened.SaveAlbum(new(Guid.NewGuid(), $"Empty {index:00}"));
+        var page = reopened.Collections(CollectionKind.Albums, "", CollectionSort.MostPhotographs, 0);
+        Assert.True(page.More);
+        Assert.Equal(24, page.Items.Count);
+        Assert.Equal(album.Id, page.Items[0].Id);
+        Assert.All(page.Items.Skip(1), item => Assert.Null(item.Cover));
+        Assert.Equal(2, reopened.Collections(CollectionKind.Albums, "", CollectionSort.MostPhotographs, 24).Items.Count);
+    }
+
+    private static async Task SeedLocations(Fixture fixture, Guid source, WindowsArchiveFileSystem files)
+    {
+        var store = fixture.Store;
+        store.EnqueueMetadata(source, false);
+        var lease = store.Claim(ScanWorker.LeaseDuration)!;
+        var n = 0;
+        while (store.NextMetadata(lease) is { } target)
+        {
+            var record = TemporalLocationTests.Record(target.Id, n * 60, n != 1);
+            var date = $"2026-12-18T12:0{n}:00";
+            using var image = SkiaSharp.SKBitmap.Decode(Path.Combine(fixture.Archive, target.FileName));
+            record = record with
+            {
+                DetectedFormat = "PNG",
+                Projection = record.Projection with { CaptureDate = date, Width = image.Width, Height = image.Height, Format = "PNG" },
+                Evidence = [.. record.Evidence, new(100, "embedded", null, 1, GeographicTests.Tag("DateTimeOriginal", date + "+00:00"))],
+                Assertions = [record.Assertions.Single() with { EvidenceIds = [100] }]
+            };
+            Assert.True(store.CheckpointMetadata(lease, target, $"synthetic-{n}", record));
+            n++;
+        }
+        Assert.True(store.Finish(lease, false, null));
+        var photos = store.SearchPhotos(new(Sort: PhotoSort.Catalogue)).Items;
+        var park = store.SavePlace(new(Guid.NewGuid(), "Harbour park", null, "Outdoors", [], new(-33.8731, 151.2062, 1000),
+            null, false, 0, 0, default, default));
+        store.DecidePlaces(park.Id, [photos[0].Id, photos[2].Id], PlaceDecision.Confirmed);
+        var manual = store.SavePlace(new(Guid.NewGuid(), "Family picnic", null, null, [], new(-33.87, 151.2), null, false, 0, 0, default, default));
+        store.DecidePlaces(manual.Id, [photos[1].Id], PlaceDecision.Confirmed);
+        Assert.Equal(photos[1].Id, Assert.Single(store.SearchPhotos(new(Place: manual.Id)).Items).Id);
+        Assert.Null(store.ReadGeography(photos[1].Id)!.Projection.Longitude);
+        var scope = new PhotoArchive.Application.AiExperiments.DescriptionScope("", false, false, new("unused", "1", "local", "unused", "unused", "", null, 0, false), new());
+        store.EnqueueProcessing(source, scope, false, false, false, false, discover: false, temporalLocation: true);
+        var worker = new ScanWorker(store, files, fixture.Clock, temporal: new TemporalLocationWorker(store), events: new EventWorker(store));
+        while (await worker.RunNextAsync()) { }
+        Assert.Equal(2, store.SearchPhotos(new(Location: LocationScope.Recorded)).Items.Count);
+        var missing = Assert.Single(store.SearchPhotos(new(Location: LocationScope.Missing)).Items);
+        Assert.Equal(photos[1].Id, missing.Id);
+        Assert.Equal(missing.Id, Assert.Single(store.SearchPhotos(new(Location: LocationScope.Suggested)).Items).Id);
+        Assert.Null(store.ReadGeography(missing.Id)!.Projection.Latitude);
+        Assert.Equal(2, store.Collections(CollectionKind.Places, "Harbour", CollectionSort.Name, 0).Items.Single().Count);
+        store.EnqueueEventDiscovery(new(source));
+        while (await worker.RunNextAsync()) { }
+        var suggestion = Assert.Single(store.Collections(CollectionKind.Events, "", CollectionSort.Name, 0).Items);
+        Assert.Equal(3, suggestion.AwaitingReview);
+        Assert.False(suggestion.Confirmed);
+        Assert.Equal(missing.Id, Assert.Single(store.SearchPhotos(new(Location: LocationScope.Suggested)).Items).Id);
+    }
+
+    [Fact]
+    public async Task Locations_separate_gps_missing_evidence_and_private_suggestions()
+    {
+        using var fixture = new Fixture();
+        var (source, files) = await CompletionDiscoveryTests.Seed(fixture);
+        Assert.Equal(3, fixture.Store.SearchPhotos(new(Location: LocationScope.Unprocessed)).Items.Count);
+        await SeedLocations(fixture, source, files);
+    }
+
+    [Fact]
+    public async Task Prepare_collection_fixture()
+    {
+        if (!Guid.TryParseExact(Environment.GetEnvironmentVariable("PHOTOARCHIVE_COLLECTION_RUN"), "N", out var run)) return;
+        using var fixture = new Fixture(preserve: true, acceptanceRun: run, scenario: "collections");
+        var portrait = File.ReadAllBytes(Path.Combine(Directory.GetParent(fixture.Base)!.FullName, "portrait.png"));
+        var (source, files) = await CompletionDiscoveryTests.Seed(fixture, portrait: portrait);
+        var store = fixture.Store;
+        var face = store.IdentityFaces()[0];
+        var person = store.SaveNamedPerson(new(Guid.NewGuid(), "Rowan", []));
+        store.ReviewFaces([new(face.Face, face.DecisionVersion)], person.Id);
+        await SeedLocations(fixture, source, files);
+        var photos = store.SearchPhotos(new()).Items;
+        var album = store.SaveAlbum(new(Guid.NewGuid(), "Park portraits", Description: "A sunny afternoon"));
+        store.AddToAlbum(album.Id, photos);
+        var eventItem = store.SaveArchiveEvent(new(Guid.NewGuid(), "Afternoon walk", "Outing", Confirmed: true));
+        store.AssociatePhotosToEvent(eventItem.Id, photos.Take(2).Select(p => (p.Id, p.Revision)).ToArray());
+        store.SaveArchiveEvent(new(Guid.NewGuid(), "Empty event", "Outing", Confirmed: true));
+        File.WriteAllText(Path.Combine(fixture.Catalogue, "workspace-settings.json"), JsonSerializer.Serialize(new { Theme = "Light" }));
+        File.WriteAllText(Path.Combine(fixture.Base, "baseline.json"), JsonSerializer.Serialize(
+            Directory.GetFiles(fixture.Archive).ToDictionary(path => Path.GetFileName(path),
+                path => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))))));
+    }
+}

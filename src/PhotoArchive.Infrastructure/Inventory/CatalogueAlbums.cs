@@ -13,14 +13,31 @@ public sealed partial class SqliteCatalogue
         """;
     public IReadOnlyList<VirtualAlbum> Albums(bool archived = false, int offset = 0)
     {
-        using var c = Open(); using var q = Command(c, "SELECT id,name,archived,version FROM virtual_albums WHERE archived=0 OR @archived=1 ORDER BY name COLLATE NOCASE,id LIMIT 200 OFFSET @offset", ("archived", archived), ("offset", Math.Max(0, offset)));
-        using var r = q.ExecuteReader(); var result = new List<VirtualAlbum>(); while (r.Read()) result.Add(new(Guid.Parse(r.GetString(0)), r.GetString(1), r.GetBoolean(2), r.GetInt64(3))); return result;
+        using var c = Open(); using var q = Command(c, "SELECT id,name,archived,version,description FROM virtual_albums WHERE archived=0 OR @archived=1 ORDER BY name COLLATE NOCASE,id LIMIT 200 OFFSET @offset", ("archived", archived), ("offset", Math.Max(0, offset)));
+        using var r = q.ExecuteReader(); var result = new List<VirtualAlbum>(); while (r.Read()) result.Add(ReadAlbum(r)); return result;
     }
+    private static VirtualAlbum ReadAlbum(Microsoft.Data.Sqlite.SqliteDataReader r) =>
+        new(Guid.Parse(r.GetString(0)), r.GetString(1), r.GetBoolean(2), r.GetInt64(3), Text(r, 4));
+
+    public VirtualAlbum? AlbumById(Guid id)
+    {
+        using var c = Open();
+        using var q = Command(c, "SELECT id,name,archived,version,description FROM virtual_albums WHERE id=@id", ("id", Id(id)));
+        using var reader = q.ExecuteReader();
+        return reader.Read() ? ReadAlbum(reader) : null;
+    }
+
     public VirtualAlbum SaveAlbum(VirtualAlbum item) => Write(t =>
     {
         var name = item.Name.Trim(); if (item.Id == Guid.Empty || name.Length is < 1 or > 200 || name.Any(char.IsControl)) throw new InventoryPolicyException("Enter an album name.");
-        using var q = Command(t, item.Version == 0 ? "INSERT OR IGNORE INTO virtual_albums VALUES(@id,@name,@archived,1)" : "UPDATE virtual_albums SET name=@name,archived=@archived,version=version+1 WHERE id=@id AND version=@version", ("id", Id(item.Id)), ("name", name), ("archived", item.Archived), ("version", item.Version));
-        if (q.ExecuteNonQuery() != 1) throw new InventoryPolicyException("Album changed. Refresh before editing."); return item with { Name = name, Version = item.Version + 1 };
+        var description = string.IsNullOrWhiteSpace(item.Description) ? null : item.Description.Trim();
+        if (description?.Length > 2000) throw new InventoryPolicyException("Use up to 2,000 characters for the album description.");
+        using var q = Command(t, item.Version == 0
+            ? "INSERT OR IGNORE INTO virtual_albums(id,name,archived,version,description) VALUES(@id,@name,@archived,1,@description)"
+            : "UPDATE virtual_albums SET name=@name,description=@description,archived=@archived,version=version+1 WHERE id=@id AND version=@version",
+            ("id", Id(item.Id)), ("name", name), ("description", description), ("archived", item.Archived), ("version", item.Version));
+        if (q.ExecuteNonQuery() != 1) throw new InventoryPolicyException("Album changed. Refresh before editing.");
+        return item with { Name = name, Description = description, Version = item.Version + 1 };
     });
     public void AddToAlbum(Guid album, IReadOnlyList<PhotoHit> photos) => Write(t =>
     {

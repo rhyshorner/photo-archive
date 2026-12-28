@@ -168,7 +168,7 @@ if ($DevelopmentBuilds) {
 } elseif ($AcceptanceRun) {
     # An isolated run never selects other builds, releases, fixtures or evidence.
     if ($GalleryFixtures) {
-        foreach ($name in @('gallery','diagnostics','empty','setup','onboarding','sample')) {
+        foreach ($name in @('gallery','diagnostics','empty','setup','onboarding','sample','collections')) {
             $fixture = ".artifacts/rc3-acceptance/$AcceptanceRun/$name"
             Assert-PlainPath (Join-Path $root $fixture)
             if (Test-Path -LiteralPath (Join-Path $root "$fixture/.cleanup-disposable") -PathType Leaf) {
@@ -284,7 +284,7 @@ foreach ($candidate in $candidates) {
         $gallery = $candidate.Kind -eq 'Gallery'
         $baseline = $null
         $fixtureName = Split-Path $path -Leaf
-        if ($gallery -and $fixtureName -in @('gallery','diagnostics','sample')) {
+        if ($gallery -and $fixtureName -in @('gallery','diagnostics','sample','collections')) {
             $baselinePath = Join-Path $path 'baseline.json'
             if (!(Test-Path -LiteralPath $baselinePath -PathType Leaf)) { throw 'Missing gallery baseline.' }
             $baseline = Get-Content -LiteralPath $baselinePath -Raw | ConvertFrom-Json

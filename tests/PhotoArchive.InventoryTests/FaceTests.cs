@@ -12,14 +12,18 @@ namespace PhotoArchive.InventoryTests;
 
 public sealed class FaceTests
 {
-    internal sealed class Detector(bool multiple=false) : IFaceProvider
+    internal sealed class Detector(bool multiple=false, bool portrait=false) : IFaceProvider
     {
         public FaceProfile Profile {get;}=new("synthetic-face-fixture","synthetic","test","orientation/padding-fixture-v1");
         public int Calls {get;private set;}
         public FaceInput Prepare(DecodedImage image,CancellationToken cancellation)=>YuNetFaceProvider.PrepareInput(image,cancellation);
         public Task<FaceResult> DetectAsync(FaceInput input,CancellationToken cancellation)
         {
-            cancellation.ThrowIfCancellationRequested();Calls++;return Task.FromResult(input.Pixels.Any(x=>x>0)?new FaceResult(FaceStatus.Complete,multiple?[Face("synthetic-region"),Face("synthetic-second",.65) with {Landmarks=[]}]:[Face("synthetic-region")]):new(FaceStatus.NoFaces,[]));
+            cancellation.ThrowIfCancellationRequested();
+            Calls++;
+            if (portrait) return Task.FromResult(new FaceResult(FaceStatus.Complete,
+                [new("synthetic-portrait", .29, .16, .42, .49, .9, [new(.41,.34),new(.59,.34),new(.5,.43),new(.44,.51),new(.56,.51)])]));
+            return Task.FromResult(input.Pixels.Any(x=>x>0)?new FaceResult(FaceStatus.Complete,multiple?[Face("synthetic-region"),Face("synthetic-second",.65) with {Landmarks=[]}]:[Face("synthetic-region")]):new(FaceStatus.NoFaces,[]));
         }
     }
     internal static DetectedFace Face(string id="fixture-face",double x=.25)=>new(id,x,.2,.25,.4,.9,[new(.3,.3),new(.4,.3),new(.35,.4),new(.3,.5),new(.4,.5)]);

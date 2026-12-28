@@ -1,6 +1,6 @@
 namespace PhotoArchive.Application.Discovery;
 
-public sealed record VirtualAlbum(Guid Id, string Name, bool Archived = false, long Version = 0)
+public sealed record VirtualAlbum(Guid Id, string Name, bool Archived = false, long Version = 0, string? Description = null)
 {
     public override string ToString() => Name + (Archived ? " (archived)" : "");
 }

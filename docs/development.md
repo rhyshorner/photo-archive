@@ -39,6 +39,17 @@ tools/rc2/Gallery.ps1 -Run $run
 
 Use the development executable with an explicit synthetic `--workspace` for manual checks. The gallery harness needs an interactive Windows session and the existing local visual model. Following successful verification, check source hashes and review the generated `gallery`, `diagnostics` and `empty` folders for dependencies and unfinished work. Mark only disposable fixture directories. Preview `tools/Clean-Artifacts.ps1 -AcceptanceRun $run -IncludeSyntheticFixtures -GalleryFixtures` before adding `-Execute`. The scope retains screenshots and archives the hash baselines.
 
+For Phase 13C, use the same Release builds, fresh run, ExifTool and synthetic sheet as for 13A. Add a synthetic face portrait as `portrait.png` in the run directory. The harness uses the existing local CLIP model and offline world pack. Review and mark the `collections` and `gallery` fixtures before the same scoped cleanup preview.
+
+```powershell
+$run = $env:PHOTOARCHIVE_RC3_RUN
+$env:PHOTOARCHIVE_COLLECTION_RUN = $run
+dotnet test tests/PhotoArchive.InventoryTests -c Release --no-build --filter 'FullyQualifiedName~CollectionTests.Prepare_collection_fixture|FullyQualifiedName~Rc2AcceptanceTests.Prepare_gallery_fixture' --results-directory ".artifacts/rc3-acceptance/$run" --logger 'trx;LogFileName=setup.trx'
+tools/rc2/Gallery.ps1 -Run $run -Collections
+```
+
+The 28 December development build passed with zero warnings and errors. Across targeted runs, 49 distinct inventory cases and three architecture cases passed. The location test passed after adding the missing timestamp evidence to its fixture. Windows UI Automation exercised the collection journeys separately at 125% scaling, including restart and both themes. A Places crash was traced to a background read of UI state. Capturing the geocoder on the UI thread restored browsing. All four synthetic workspaces retained their original photograph hashes. The combined harness, real-world recognition accuracy and the full installed RC3 matrix remain unverified. Scoped cleanup removed two test builds and four disposable fixture directories, returning the repository from a temporary 14.15 GiB to about 13.50 GiB.
+
 The 27 December RC3 checkpoint grew from 12.73 to approximately 14.09 GiB. The desktop build retained approximately 969 MiB including native dependencies. The verified package and installation each use about 205 MiB. Acceptance evidence and small synthetic workspaces use about 12 MiB. The scoped dry run found no eligible scratch. An existing desktop process and build servers prevented general cleanup, so the build outputs remain pending safe maintenance. No extra publish tree was created. The harness footprint covers its own run, while `phase-footprint.json` records the full correction phase.
 
 The inventory test fixture disposes ordinary service datasets. For separately generated disposable scratch, review its contents before marking `<run-id>/scratch/.cleanup-disposable`. Preview with `tools/Clean-Artifacts.ps1 -AcceptanceRun <run-id> -IncludeSyntheticFixtures` and add `-Execute` only after checking the preview. This scope selects only marked scratch containing an isolated catalogue, operation log or marker. It protects the default workspace by path without reading owner settings. The process, Git, reparse point, settings, journal and backup safeguards still apply. Keep unresolved operations, backups, owner evidence and other protected dependencies. A budget overrun calls for review.

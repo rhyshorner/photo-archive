@@ -4,7 +4,7 @@ namespace PhotoArchive.Infrastructure.Inventory;
 
 public sealed partial class SqliteCatalogue
 {
-    private const int SchemaVersion = 27;
+    private const int SchemaVersion = 28;
 
     private static void Migrate(SqliteConnection connection, Action<long, int> backup)
     {
@@ -409,6 +409,17 @@ public sealed partial class SqliteCatalogue
                 PRAGMA user_version=27;
                 """);
             destination.ExecuteNonQuery();
+        }
+        if (current < 28)
+        {
+            using var exists = Command(transaction, "SELECT COUNT(*) FROM pragma_table_info('virtual_albums') WHERE name='description'");
+            if ((long)exists.ExecuteScalar()! == 0)
+            {
+                using var description = Command(transaction, "ALTER TABLE virtual_albums ADD COLUMN description TEXT");
+                description.ExecuteNonQuery();
+            }
+            using var upgraded = Command(transaction, "PRAGMA user_version=28");
+            upgraded.ExecuteNonQuery();
         }
         transaction.Commit();
     }

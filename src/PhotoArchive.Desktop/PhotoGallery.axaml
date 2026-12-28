@@ -138,6 +138,7 @@
           <Button x:Name="Inspect" Content="Inspect photograph" IsVisible="False" Classes="accent" />
           <Button x:Name="Manage" Content="Review / publish / organise" IsVisible="False" />
           <Button x:Name="AddAlbum" Content="Add to album" IsVisible="False" />
+          <Button x:Name="RemoveAlbum" Content="Remove from album" IsVisible="False" />
           <Button x:Name="AddEvent" Content="Add to event" AutomationProperties.Name="Add selected photos to event" IsVisible="False" />
         </WrapPanel>
         <TextBlock x:Name="Summary" Classes="muted" TextWrapping="Wrap" VerticalAlignment="Center" />
@@ -167,6 +168,7 @@
             <TextBlock Text="Private review" FontWeight="SemiBold" />
             <TextBlock x:Name="Reviewed" Classes="detail" />
             <TextBlock x:Name="Associations" Classes="detail" />
+            <Button x:Name="LocationReview" Content="Review location suggestion" IsVisible="False" />
             <Expander Header="Advanced details" HorizontalAlignment="Stretch">
               <StackPanel Spacing="8">
                 <TextBlock x:Name="Evidence" Classes="detail muted" />

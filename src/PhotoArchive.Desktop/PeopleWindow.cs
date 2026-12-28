@@ -15,7 +15,7 @@ internal sealed class PeopleWindow : Window
 {
     private sealed record GroupCard(PeopleGroup Group, string Label);
     private sealed record MemberCard(PeopleBrowseMember Member, Bitmap? Preview);
-    public PeopleWindow(SqliteCatalogue store)
+    public PeopleWindow(SqliteCatalogue store, bool awaitingReview = false)
     {
         Title = "Recurring people"; Width = 1120; Height = 790; MinWidth = 680; MinHeight = 480;
         var registered = store.Sources();
@@ -33,8 +33,8 @@ internal sealed class PeopleWindow : Window
         var groups = new ListBox();
         groups.ItemTemplate = new FuncDataTemplate<GroupCard>((card, _) => new Border { Padding = new Thickness(8), Child = new TextBlock { Text = card is null ? "" : $"{card.Label}\n{card.Group.Faces} face instances · {card.Group.Photographs} distinct photographs" + (WorkspacePreferences.Active.Mode == ExperienceMode.Developer ? $"\nReference {card.Group.Id}" : "") , TextWrapping = TextWrapping.Wrap } });
         var representative = new Image { Height = 80, Stretch = Stretch.Uniform, IsVisible = false };
-        var mode = new ComboBox { ItemsSource = new[] { "Selected candidate group", "Unassigned faces", "Ambiguous faces" }, SelectedIndex = 0 };
-        var photographs = new CheckBox { Content = "Distinct photograph gallery (clear for face instances)", IsChecked = true };
+        var mode = new ComboBox { ItemsSource = new[] { "Selected candidate group", "Unassigned faces", "Ambiguous faces" }, SelectedIndex = awaitingReview ? 1 : 0 };
+        var photographs = new CheckBox { Content = "Distinct photograph gallery (clear for face instances)", IsChecked = !awaitingReview };
         var members = new ListBox();
         members.ItemsPanel = new FuncTemplate<Panel?>(() => new WrapPanel { Orientation = Orientation.Horizontal });
         members.ItemTemplate = new FuncDataTemplate<MemberCard>((card, _) => new StackPanel { Width = 180, Margin = new Thickness(5), Spacing = 4, Children = {

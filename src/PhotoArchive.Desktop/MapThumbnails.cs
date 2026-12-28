@@ -13,6 +13,29 @@ internal sealed class MapThumbnails(SqliteCatalogue store)
     private readonly Dictionary<(Guid Photo, long Revision, int Edge), byte[]> cache = [];
     public void Clear() { lock (cache) cache.Clear(); }
 
+    public async Task<byte[]> ReadFace(long face, CancellationToken token)
+    {
+        var identity = await Task.Run(() => store.IdentityFace(face), token);
+        if (identity is not { Current: true } || store.CurrentDetection(face) is not { } bounds)
+            throw new ArchiveReadException("FacePreviewUnavailable");
+        var bytes = await Read(new(0, identity.Photograph, identity.SourceId, identity.Name, identity.Path, ""), token, 1024);
+        return await Task.Run(() =>
+        {
+            token.ThrowIfCancellationRequested();
+            if (store.IdentityFace(face) is not { Current: true } current || current.Photograph != identity.Photograph)
+                throw new ArchiveReadException("FacePreviewChanged");
+            using var full = SkiaSharp.SKBitmap.Decode(bytes);
+            var x = Math.Clamp((int)(bounds.X * full.Width), 0, full.Width - 1);
+            var y = Math.Clamp((int)(bounds.Y * full.Height), 0, full.Height - 1);
+            var right = Math.Clamp((int)Math.Ceiling((bounds.X + bounds.Width) * full.Width), x + 1, full.Width);
+            var bottom = Math.Clamp((int)Math.Ceiling((bounds.Y + bounds.Height) * full.Height), y + 1, full.Height);
+            using var crop = new SkiaSharp.SKBitmap();
+            if (!full.ExtractSubset(crop, new(x, y, right, bottom))) throw new ArchiveReadException("FacePreviewUnavailable");
+            using var encoded = crop.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+            return encoded.ToArray();
+        }, token);
+    }
+
     public async Task<byte[]> Read(MapListItem item, CancellationToken token, int maximumEdge = 160)
     {
         await slots.WaitAsync(token);

@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{32}$')][string]$Run,
-    [switch]$Components
+    [switch]$Components,
+    [switch]$Collections
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot\..\..").Path
@@ -11,7 +12,9 @@ $exif = Join-Path $root '.artifacts\exiftool\exiftool-13.66_64\exiftool.exe'
 $clip = Join-Path $root '.artifacts\semantic-model\clip-vit-base-patch32'
 $workspace = Join-Path $evidence 'gallery\catalogue'
 $diagnosticWorkspace = Join-Path $evidence 'diagnostics\catalogue'
-$folders = @($evidence,$diagnosticWorkspace)
+$folders = @($evidence)
+if (!$Collections) { $folders += $diagnosticWorkspace }
+else { $folders += Join-Path $evidence 'collections\catalogue' }
 if (!$Components) { $folders += $workspace }
 foreach ($folder in $folders) {
     if (!(Test-Path -LiteralPath $folder) -or ((Get-Item -LiteralPath $folder).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
@@ -63,6 +66,14 @@ function Check-Hashes($scenario) {
         if (!(Test-Path -LiteralPath $image)) { $image = Join-Path $folder "rendering\$($file.Name)" }
         if ((Get-FileHash -LiteralPath $image).Hash -ne $file.Value) { throw 'Synthetic file changed' }
     }
+}
+
+if ($Collections) {
+    . "$PSScriptRoot\Collections.ps1"
+    Test-Collections
+    Check-Hashes 'collections'
+    Check-Hashes 'gallery'
+    return
 }
 
 if ($Components) {
@@ -156,7 +167,7 @@ try {
     if (!(Find-Control 'Search photos' 4 Button).Current.IsEnabled) { throw 'Visual search unavailable' }
     Choose-Option 'Search mode' 'Text'
     Invoke-Control 'People'
-    Invoke-Control 'Named people'
+    Invoke-Control 'Manage identities'
     Select-Control 'Synthetic Rowan' ListItem
     Invoke-Control 'Browse confirmed photographs'
     Find-Control $name 5 ListItem | Out-Null
@@ -166,27 +177,14 @@ try {
     Close-Dialog 'Photo explorer'
     Close-Dialog 'Named people'
     Invoke-Control 'All photographs'
-    foreach ($collection in @(@('Events','First outing','Browse confirmed event photographs'),
-                              @('Albums','Synthetic album','Browse album photographs'))) {
+    foreach ($collection in @(@('Events','First outing'),@('Albums','Synthetic album'))) {
         Invoke-Control $collection[0]
-        Select-Control $collection[1] ListItem
-        Invoke-Control $collection[2]
-        $context = Find-Control 'Photo explorer' 5 Window
+        Invoke-Control ("Browse " + $collection[1])
         Start-Sleep -Milliseconds 600
-        $controls = $context.FindAll('Descendants',[Windows.Automation.Condition]::TrueCondition)
-        $list = $controls | Where-Object { $_.Current.Name -eq 'Photograph gallery' }
-        $items = @($list.FindAll('Children',[Windows.Automation.Condition]::TrueCondition) |
-            Where-Object { $_.Current.ControlType -eq [Windows.Automation.ControlType]::ListItem })
-        if ($items.Count -ne 1) { throw 'Collection mismatch' }
-        $box = $controls | Where-Object { $_.Current.Name -eq 'Search mode' }
-        $box.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
-        Start-Sleep -Milliseconds 400
-        Select-Control 'Visual meaning' ListItem
-        Start-Sleep -Milliseconds 400
-        $search = $controls | Where-Object { $_.Current.Name -eq 'Search photos' }
-        if (!$search.Current.IsEnabled) { throw 'Context lost model' }
-        Close-Dialog 'Photo explorer'
-        Close-Dialog $collection[0]
+        Check-Items 1
+        Choose-Option 'Search mode' 'Visual meaning'
+        if (!(Find-Control 'Search photos' 4 Button).Current.IsEnabled) { throw 'Context lost model' }
+        Invoke-Control ("Back to " + $collection[0].ToLowerInvariant())
     }
     Invoke-Control 'Places'
     Invoke-Control 'Offline map'

@@ -49,8 +49,8 @@
           <Button Classes="nav" Content="Folders" Tag="1" Click="Navigate"/>
           <Button Classes="nav" Content="People" Tag="7" Click="Navigate"/>
           <Button Classes="nav" Content="Places" Tag="8" Click="Navigate"/>
-          <Button Classes="nav" Content="Events" Click="OpenEvents"/>
-          <Button Classes="nav" Content="Albums" Click="OpenAlbums"/>
+          <Button Classes="nav" Content="Events" Tag="11" Click="Navigate"/>
+          <Button Classes="nav" Content="Albums" Tag="12" Click="Navigate"/>
           <Button Classes="nav" Content="Duplicates" Tag="4" Click="Navigate"/>
           <TextBlock Classes="muted" Text="Manage" Margin="12,18,0,5" />
           <Button Classes="nav" Content="Process photographs" Click="DescribeFolder"/>
@@ -451,31 +451,8 @@
           </StackPanel>
         </ScrollViewer>
       </TabItem>
-        <TabItem Header="People">
-          <ScrollViewer>
-            <StackPanel Spacing="16" MaxWidth="640" HorizontalAlignment="Left">
-              <TextBlock Text="People" Classes="section" />
-              <TextBlock Text="Choose a name to browse confirmed photographs, or review recurring faces." TextWrapping="Wrap" />
-              <WrapPanel ItemSpacing="8" LineSpacing="8">
-                <Button Content="Named people" Click="OpenNamedPeople" />
-                <Button Content="Recurring people" Click="OpenPeople" />
-              </WrapPanel>
-            </StackPanel>
-          </ScrollViewer>
-        </TabItem>
-        <TabItem Header="Places">
-          <ScrollViewer>
-            <StackPanel Spacing="16" MaxWidth="640" HorizontalAlignment="Left">
-              <TextBlock Text="Places" Classes="section" />
-              <TextBlock Text="Browse saved places, find photographs by location or explore the offline map." TextWrapping="Wrap" />
-              <WrapPanel ItemSpacing="8" LineSpacing="8">
-                <Button Content="Saved places" Click="OpenSavedPlaces" />
-                <Button Content="Offline map" Click="OpenGeographicMap" />
-                <Button Content="Geographic search" Click="OpenGeographicSearch" />
-              </WrapPanel>
-            </StackPanel>
-          </ScrollViewer>
-        </TabItem>
+        <TabItem Header="People"><ContentControl x:Name="PeopleHost" /></TabItem>
+        <TabItem Header="Places"><ContentControl x:Name="PlacesHost" /></TabItem>
         <TabItem Header="Help">
           <ScrollViewer>
             <StackPanel Spacing="16" MaxWidth="640" HorizontalAlignment="Left">
@@ -488,6 +465,8 @@
           </ScrollViewer>
         </TabItem>
         <TabItem Header="Components"><ContentControl x:Name="ComponentHost" /></TabItem>
+        <TabItem Header="Events"><ContentControl x:Name="EventsHost" /></TabItem>
+        <TabItem Header="Albums"><ContentControl x:Name="AlbumsHost" /></TabItem>
       </TabControl>
       <TextBlock Grid.Row="1" Text="{Binding Status}" TextWrapping="Wrap" AutomationProperties.Name="Operation status" />
     </Grid>

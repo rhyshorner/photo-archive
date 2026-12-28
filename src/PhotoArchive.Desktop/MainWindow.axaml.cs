@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using PhotoArchive.Application.Discovery;
 using PhotoArchive.Application.Inventory;
 using PhotoArchive.Application.VisualIdentity;
 using PhotoArchive.Infrastructure.Inventory;
@@ -13,6 +14,7 @@ internal sealed partial class MainWindow : Window
     private readonly DispatcherTimer refresh = new() { Interval = TimeSpan.FromSeconds(1) };
     private PhotoGallery? gallery;
     private ComponentPanel? components;
+    private readonly Dictionary<CollectionKind, CollectionView> collections = [];
     private Overview? lastOverview;
     private bool libraryChanged;
     private bool closing;
@@ -44,6 +46,7 @@ internal sealed partial class MainWindow : Window
             closing = true;
             refresh.Stop();
             gallery?.Dispose();
+            foreach (var view in collections.Values) view.Dispose();
         };
     }
 
@@ -157,25 +160,6 @@ internal sealed partial class MainWindow : Window
             if (Model.Tab == 0 && gallery is not null) await gallery.RefreshAsync();
         }
     }
-    private async void OpenAlbums(object? sender, RoutedEventArgs args)
-    {
-        if(Model.Descriptions is PhotoArchive.Infrastructure.Inventory.SqliteCatalogue store) await new AlbumsWindow(store).ShowDialog(this);
-    }
-    private async void OpenEvents(object? sender, RoutedEventArgs args)
-    {
-        if (Model.Descriptions is PhotoArchive.Infrastructure.Inventory.SqliteCatalogue store)
-            await new EventsWindow(store).ShowDialog(this);
-    }
-    private async void OpenNamedPeople(object? sender, RoutedEventArgs args)
-    {
-        if (Model.Descriptions is PhotoArchive.Infrastructure.Inventory.SqliteCatalogue store)
-            await new NamedPeopleWindow(store).ShowDialog(this);
-    }
-    private async void OpenPeople(object? sender, RoutedEventArgs args)
-    {
-        if (Model.Descriptions is PhotoArchive.Infrastructure.Inventory.SqliteCatalogue store)
-            await new PeopleWindow(store).ShowDialog(this);
-    }
     private async void OpenSemanticSearch(object? sender, RoutedEventArgs args)
     {
         if (Model.Descriptions is PhotoArchive.Infrastructure.Inventory.SqliteCatalogue store)
@@ -186,20 +170,10 @@ internal sealed partial class MainWindow : Window
         if (Model.Descriptions is PhotoArchive.Infrastructure.Inventory.SqliteCatalogue store)
             await new OcrSearchWindow(store, Model.Geocoder).ShowDialog(this);
     }
-    private async void OpenSavedPlaces(object? sender, RoutedEventArgs args)
-    {
-        if (Model.Descriptions is PhotoArchive.Infrastructure.Inventory.SqliteCatalogue store)
-            await new SavedPlacesWindow(store, Model.SelectedImage).ShowDialog(this);
-    }
     private async void OpenGeographicSearch(object? sender, RoutedEventArgs args)
     {
-        if (Model.Descriptions is PhotoArchive.Infrastructure.Inventory.SqliteCatalogue store)
+        if (Model.Descriptions is SqliteCatalogue store)
             await new GeographicSearchWindow(store, Model.Geocoder).ShowDialog(this);
-    }
-    private async void OpenGeographicMap(object? sender, RoutedEventArgs args)
-    {
-        if (Model.Descriptions is PhotoArchive.Infrastructure.Inventory.SqliteCatalogue store)
-            await new GeographicMapWindow(store, Model.Geocoder).ShowDialog(this);
     }
     private async void FindSemanticMatches(object? sender, RoutedEventArgs args)
     {
@@ -220,6 +194,24 @@ internal sealed partial class MainWindow : Window
     {
         if (!ReferenceEquals(sender, args.Source) || DataContext is not MainWindowViewModel) return;
         UpdateNavigation();
+        var collection = Sections.SelectedIndex switch
+        {
+            7 => (CollectionKind.People, PeopleHost),
+            8 => (CollectionKind.Places, PlacesHost),
+            11 => (CollectionKind.Events, EventsHost),
+            12 => (CollectionKind.Albums, AlbumsHost),
+            _ => default
+        };
+        if (collection.Item2 is { } host && Model.Descriptions is SqliteCatalogue store)
+        {
+            if (!collections.TryGetValue(collection.Item1, out var view))
+            {
+                view = new CollectionView(this, store, collection.Item1);
+                collections.Add(collection.Item1, view);
+                host.Content = view;
+            }
+            await view.ActivateAsync();
+        }
         if (Sections.SelectedIndex == 10)
         {
             if (components is null)

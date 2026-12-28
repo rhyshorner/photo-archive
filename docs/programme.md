@@ -6,7 +6,11 @@ Phase 13A starts from the RC3 verification checkpoint `907e12b`. The desktop ope
 
 Phase 13B builds on `a307ebc`. New workspaces offer guided setup with explicit folder scope, optional capabilities, local checks and a review before discovery. **Finish later** saves the folder list and capability choices. **Components** distinguishes working installations, saved changes awaiting restart, failed validation and processing coverage. The only network acquisition is the pinned English text-recognition file with explicit approval. Existing models, map packs and tools stay in their own locations.
 
-The [owner observations](user-guide/usability-observations.md) inform the following stages. Approval covers 13A and 13B. Later stages await the owner’s direction.
+Phase 13C builds on `ac14262`. People, Places, Events and Albums share a sidebar, searchable collection cards and a gallery scoped to the selected collection. Each page shows up to 24 collections with representative photographs and distinct counts. Returning from the inspector restores the gallery selection and filters. Face and event reviews require explicit confirmation. Confirming an event name and type leaves membership decisions to the reviewer.
+
+Places distinguishes recorded GPS, missing evidence, uncertainty, unprocessed photographs and suggestions. A confirmed saved place can describe a photograph without GPS. The offline map uses observed locations and offers a route to Components when the pack is missing. Album descriptions are private catalogue data. The backed schema 28 upgrade adds an optional description and retains existing memberships.
+
+The [owner observations](user-guide/usability-observations.md) inform the following stages. Approval covers 13A through 13C. Later stages await the owner’s direction.
 
 - **13A — Application shell and photograph gallery.** Consolidate settings access, show missing dates explicitly and preserve selections when returning from detail.
 - **13B — Guided onboarding and components.** Address installation assistance, first use, local discovery, offline setup, hardware recommendations and the distinction between configured, active and processed.

@@ -12,6 +12,11 @@ namespace PhotoArchive.Desktop;
 
 internal sealed partial class MetadataInspector
 {
+    internal void ShowLocationReview()
+    {
+        if (TemporalTab.IsVisible) TemporalTab.IsSelected = true;
+    }
+
     private void ConfigureTemporalReview(TemporalLocationRecord? inference, SqliteCatalogue? store, Func<string?>? activePack)
     {
         if (inference is null) return;

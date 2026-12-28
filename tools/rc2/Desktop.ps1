@@ -9,7 +9,7 @@ public static class PhotoArchiveCapture {
     public static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
 }
 '@
-function Start-Desktop([string]$workspace, [string]$clip = '', [string]$executable = '') {
+function Start-Desktop([string]$workspace, [string]$clip = '', [string]$executable = '', [string]$mapPack = '') {
     $info = New-Object Diagnostics.ProcessStartInfo
     $info.FileName = if ($executable) { $executable } else { Join-Path $installation 'app\PhotoArchive.Desktop.exe' }
     $info.Arguments = '--workspace "' + $workspace + '"'
@@ -19,6 +19,7 @@ function Start-Desktop([string]$workspace, [string]$clip = '', [string]$executab
     }
     if ($exif) { $info.EnvironmentVariables['PHOTOARCHIVE_EXIFTOOL'] = $exif }
     if ($clip) { $info.EnvironmentVariables['PHOTOARCHIVE_CLIP_MODEL'] = $clip }
+    if ($mapPack) { $info.EnvironmentVariables['PHOTOARCHIVE_GEO_PACK'] = $mapPack }
     $script:desktop = [Diagnostics.Process]::Start($info)
 }
 function Close-Dialog([string]$name) {
