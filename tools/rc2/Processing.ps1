@@ -92,6 +92,8 @@ try {
     Invoke-Control 'Save workspace settings'
     Close-Dialog 'Workspace settings'
     Invoke-Control 'New processing plan'
+    # Let the reopened plan settle before expanding the source picker after a theme change.
+    Start-Sleep -Milliseconds 800
     Choose-Option 'Processing source' 'Mixed photographs'
     Wait-Ready
     Capture 'recommended'

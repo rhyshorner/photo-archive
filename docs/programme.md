@@ -1,5 +1,15 @@
 # PhotoArchive programme checkpoint
 
+## Engineering RC4 qualification on 29 December 2026
+
+The private Windows x64 package in `.artifacts/release/PhotoArchive-win-x64-engineering-rc-4` uses clean source commit `661652949916f7a794df0dde88dd752433052881`. The installation in `.artifacts/irc4/PhotoArchive-engineering-rc-4` sits alongside RC2 and RC3. Staged installation and **VerifyOnly** checked all 208 files (220,764,806 bytes) against manifest SHA-256 `E0E168A9672F6F239D0E6FE053D1E3D18D97C72F1E75C26AB84198AF64E38E44`. RC2 and RC3 package, installation and baseline matrix hashes matched their prior values. The package retains the guides from the source checkpoint. The repository guides include the subsequent results.
+
+The [owner trial](release.md) is available for private evaluation. All 83 executable scenarios passed, with two blocked physical tests and two deferrals. The local consolidated matrix in `.artifacts/maintenance/rc4-matrix.csv` preserves all 87 identifiers, including the historical RC3 manifest label for the RC4 payload check. The 82 development passes remain separate. The installed programme used 66 service cases, four fixture cases, two read-only catalogue checks and desktop automation. Normal Windows access resolved sandbox handle denials in 24 service cases and the publication and recovery journeys.
+
+Installed RC4 passed registration, gallery and collection navigation, identity and event decisions, settings persistence, processing, private review and XMP publication. The seven published fields and exact packet matched the preview. Original and backup hashes matched. An injected interruption required explicit approval to resume and restore the original. A separate desktop termination test recovered all 16 OCR results after simulated lease expiry. The schema 27 upgrade preserved membership in schema 28. Both databases passed read-only checks and RC3 opened a separate restored copy in Photo explorer.
+
+Keyboard and layout checks passed at 120 DPI with four equivalent window sizes. The 800-photo processing trial passed after allowing the source picker to settle after a theme change. Physical interruption, constrained storage and cross-volume checks, independent usability and accessibility, and owner acceptance remain open. Original atomic replacement, packet expansion and moves across volumes or unequal bindings remain deferred. Signing and redistribution review are outstanding.
+
 ## Consumer experience programme — 28 December 2026
 
 Phase 13A starts from the RC3 verification checkpoint `907e12b`. The desktop opens to a paged photograph gallery with a persistent sidebar, adjustable thumbnails, text and visual search, collection filters and an in-window inspector. A new workspace offers **Add photographs**. The gallery uses existing local search, preview and review services. The same controls serve contextual collections. Specialist workflows retain their existing approval and recovery steps.

@@ -10,7 +10,11 @@ The qualification installation is at `C:\Users\Rhysh\repos\photo-archive\.artifa
 $package = (Resolve-Path '.artifacts/release/PhotoArchive-win-x64-engineering-rc-4').Path
 $parent = (Resolve-Path '.artifacts/irc4').Path
 $installer = Join-Path $package 'Install-Windows.ps1'
-& $installer -Destination $parent -VerifyOnly
+if ((Get-FileHash (Join-Path $package 'manifest.json')).Hash -ne 'E0E168A9672F6F239D0E6FE053D1E3D18D97C72F1E75C26AB84198AF64E38E44') {
+    throw 'Unexpected RC4 manifest'
+}
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File $installer -Destination $parent -VerifyOnly
+if ($LASTEXITCODE -ne 0) { throw 'RC4 verification failed' }
 $exe = Join-Path $parent 'PhotoArchive-engineering-rc-4/app/PhotoArchive.Desktop.exe'
 $trial = Join-Path $PWD ('.artifacts/owner-acceptance/' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $trial | Out-Null
@@ -33,6 +37,8 @@ For a new installation, choose an empty installation parent and run the installe
 Report the step, expected and actual result, exact message, theme, display scale and input method. Exclude personal photographs, names, paths and other private information. Record acceptance or outstanding concerns explicitly.
 
 ## 3. Optional technical verification
+
+The 29 December 2026 qualification passed all 83 executable scenarios across service tests and the installed RC4 application. The four open gates cover constrained storage and cross-volume refusal, physical interruption and reconnection, independent usability and accessibility with owner acceptance, and the deferred file operation scope. See the [programme checkpoint](programme.md) for the evidence split.
 
 The automated programme covers synthetic registration, gallery navigation, private review, publication, recovery and service-level file operations. See the repository's programme checkpoint for results. To repeat the matrix, run `tools/rc2/Run.ps1` from the repository root with the pinned SDK, local components and an interactive Windows session. The script uses a fresh run and reports physical blockers separately. Compare the package and installed manifest with **-VerifyOnly**. For independent checks use `Get-FileHash -Algorithm SHA256` on trial files before and after operations.
 
