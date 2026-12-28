@@ -14,7 +14,9 @@ Phase 13D builds on `8acdeef`. **Edit photograph details** saves a private revie
 
 **Review and recovery** now opens in the main shell. Interrupted operations appear first. Execution and restoration require separate confirmations. The application checks the backup before offering restoration and the transaction service verifies the evidence again before writing. Schema 28 and the original-file restrictions remain in force.
 
-The [owner observations](user-guide/usability-observations.md) inform the following stages. Approval covers 13A through 13D. Later stages await the owner’s direction.
+Phase 13E builds on `33d2903`. **Process photographs** reviews one registered folder at a time. Quick scan, Recommended, Comprehensive and Custom show the selected operations, required steps and local component checks before starting. A reduced plan requires an explicit choice. **Jobs** shows the current operation, results by unit and saved progress. Event suggestions use the same ordered workflow as the other stages. Processing remains private and schema 28 is unchanged.
+
+The [owner observations](user-guide/usability-observations.md) inform the following stages. Approval covers 13A through 13E. Phase 13F awaits the owner’s direction.
 
 - **13A — Application shell and photograph gallery.** Consolidate settings access, show missing dates explicitly and preserve selections when returning from detail.
 - **13B — Guided onboarding and components.** Address installation assistance, first use, local discovery, offline setup, hardware recommendations and the distinction between configured, active and processed.

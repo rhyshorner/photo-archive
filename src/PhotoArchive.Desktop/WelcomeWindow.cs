@@ -14,6 +14,9 @@ internal sealed class WelcomeWindow : Window
     private readonly MainWindowViewModel model;
     private readonly ComponentPanel components;
     private readonly List<SetupFolder> folders = [];
+    public Guid? ProcessSource { get; private set; }
+    public bool ProcessRecursive { get; private set; }
+    private bool reviewProcessing;
     private readonly ListBox queue = new() { MaxHeight = 155 };
     private readonly TextBox location = new() { IsReadOnly = true, PlaceholderText = "Choose a photograph folder" };
     private readonly TextBox name = new() { PlaceholderText = "Folder name" };
@@ -207,7 +210,13 @@ internal sealed class WelcomeWindow : Window
             metadata.IsEnabled = scan.IsChecked == true;
             if (!metadata.IsEnabled) metadata.IsChecked = false;
         };
-        return Section(review, scan, metadata,
+        var process = new Button { Content = "Review processing options" };
+        process.Click += async (_, _) =>
+        {
+            reviewProcessing = true;
+            await FinishAsync();
+        };
+        return Section(review, scan, metadata, process,
             Label("Optional AI, duplicate checks and other analysis stay off. Choose them separately in Process photographs."));
     }
 
@@ -259,12 +268,17 @@ internal sealed class WelcomeWindow : Window
         try
         {
             components.SaveChanges();
-            var discover = scan.IsChecked == true;
+            var discover = scan.IsChecked == true && !reviewProcessing;
             var extract = metadata.IsVisible && metadata.IsChecked == true && discover;
             var service = new InventoryService(store, new WindowsArchiveFileSystem(), TimeProvider.System);
             foreach (var folder in folders.ToArray())
             {
                 var source = await Task.Run(() => service.Register(folder.Path, folder.Name));
+                if (reviewProcessing && ProcessSource is null)
+                {
+                    ProcessSource = source.Id;
+                    ProcessRecursive = folder.Recursive;
+                }
                 folders.Remove(folder);
                 if (discover)
                 {
@@ -286,6 +300,7 @@ internal sealed class WelcomeWindow : Window
         finally
         {
             finishing = false;
+            reviewProcessing = false;
             UpdateActions();
         }
     }

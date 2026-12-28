@@ -168,7 +168,7 @@ if ($DevelopmentBuilds) {
 } elseif ($AcceptanceRun) {
     # An isolated run never selects other builds, releases, fixtures or evidence.
     if ($GalleryFixtures) {
-        foreach ($name in @('gallery','diagnostics','empty','setup','onboarding','sample','collections')) {
+        foreach ($name in @('gallery','diagnostics','empty','setup','onboarding','sample','collections','feedback')) {
             $fixture = ".artifacts/rc3-acceptance/$AcceptanceRun/$name"
             Assert-PlainPath (Join-Path $root $fixture)
             if (Test-Path -LiteralPath (Join-Path $root "$fixture/.cleanup-disposable") -PathType Leaf) {
@@ -284,7 +284,7 @@ foreach ($candidate in $candidates) {
         $gallery = $candidate.Kind -eq 'Gallery'
         $baseline = $null
         $fixtureName = Split-Path $path -Leaf
-        if ($gallery -and $fixtureName -in @('gallery','diagnostics','sample','collections')) {
+        if ($gallery -and $fixtureName -in @('gallery','diagnostics','sample','collections','feedback')) {
             $baselinePath = Join-Path $path 'baseline.json'
             if (!(Test-Path -LiteralPath $baselinePath -PathType Leaf)) { throw 'Missing gallery baseline.' }
             $baseline = Get-Content -LiteralPath $baselinePath -Raw | ConvertFrom-Json
@@ -294,6 +294,7 @@ foreach ($candidate in $candidates) {
             $local = $file.FullName.Substring($path.Length)
             if ($gallery) {
                 if ($local -match '^\\(archive|rendering)\\[^\\]+\.(jpg|png)$' -or ($fixtureName -eq 'sample' -and $local -eq '\gamma.png') -or
+                    ($fixtureName -eq 'gallery' -and $local -eq '\archive\sample-0000.png.xmp' -and $baseline.PSObject.Properties['sample-0000.png.xmp']) -or
                     ($fixtureName -eq 'diagnostics' -and $local -eq '\archive\review.jpg.xmp' -and $baseline.PSObject.Properties['review.jpg'])) {
                     $entry = $baseline.PSObject.Properties[$file.Name]
                     if (!$entry -or (Get-FileHash -LiteralPath $file.FullName).Hash -ne $entry.Value) { $unsafe = $true }
@@ -307,6 +308,15 @@ foreach ($candidate in $candidates) {
                             ($_.Name -eq 'PHOTOARCHIVE_CLIP_MODEL' -and $_.Value.Replace('/','\') -eq $clip) -or
                             ($_.Name -eq 'PHOTOARCHIVE_OCR_DATA' -and $_.Value -eq $english))
                     }).Count) { $unsafe = $true }
+                } elseif ($fixtureName -eq 'gallery' -and $local -eq '\catalogue\operations.jsonl' -and $baseline.PSObject.Properties['sample-0000.png.xmp']) {
+                    # Processing fixtures can contain resumed jobs and expected malformed-image warnings.
+                    $outcomes = @{}
+                    foreach ($line in Get-Content -LiteralPath $file.FullName) {
+                        $entry = (ConvertFrom-Json $line).Event
+                        if (!$entry.JobId -or $entry.Outcome -notin @('Claimed','Completed')) { $unsafe = $true }
+                        $outcomes[$entry.JobId] = $entry.Outcome
+                    }
+                    if (!$outcomes.Count -or @($outcomes.Values | Where-Object { $_ -ne 'Completed' }).Count) { $unsafe = $true }
                 } elseif ($fixtureName -in @('setup','onboarding') -and $local -eq '\operations.jsonl') {
                     $events = @(Get-Content -LiteralPath $file.FullName | ForEach-Object { (ConvertFrom-Json $_).Event })
                     if ($events.Count -ne 2 -or $events[0].Outcome -ne 'Claimed' -or $events[1].Outcome -ne 'Completed' -or $events[1].Errors) { $unsafe = $true }

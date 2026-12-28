@@ -186,8 +186,16 @@ public sealed partial class SqliteCatalogue
         if (active.ExecuteScalar() is not null) throw new InventoryPolicyException("Event discovery is already queued for this source.");
         using var job = Command(t,"INSERT INTO jobs(source_id,binding,state,created_at,kind) VALUES(@source,@binding,0,@now,13) RETURNING id", ("source",Id(source.Id)),("binding",source.Binding),("now",Now()));
         var id=(long)job.ExecuteScalar()!;
-        using var add=Command(t,"INSERT INTO event_jobs VALUES(@job,@scope)",("job",id),("scope",scope.Key));add.ExecuteNonQuery();return id;
+        AddEventJob(t, id, scope);
+        return id;
     });
+
+    private static void AddEventJob(SqliteTransaction transaction, long id, PeopleScope scope)
+    {
+        ValidateEventScope(scope);
+        using var add = Command(transaction, "INSERT INTO event_jobs VALUES(@job,@scope)", ("job", id), ("scope", scope.Key));
+        add.ExecuteNonQuery();
+    }
 
     private static void ValidateEventScope(PeopleScope scope)
     {

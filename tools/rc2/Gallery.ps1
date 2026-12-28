@@ -3,7 +3,8 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{32}$')][string]$Run,
     [switch]$Components,
     [switch]$Collections,
-    [switch]$Transactions
+    [switch]$Transactions,
+    [switch]$Processing
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot\..\..").Path
@@ -19,7 +20,7 @@ if ($Transactions) {
     $folders += $diagnosticWorkspace, (Join-Path $fixture 'catalogue'), (Join-Path $evidence 'recovery\catalogue')
 }
 if ($Collections -or $Transactions) { $folders += Join-Path $evidence 'collections\catalogue' }
-elseif (!$Transactions) { $folders += $diagnosticWorkspace }
+elseif (!$Transactions -and !$Processing) { $folders += $diagnosticWorkspace }
 if (!$Components -and !$Transactions) { $folders += $workspace }
 foreach ($folder in $folders) {
     if (!(Test-Path -LiteralPath $folder) -or ((Get-Item -LiteralPath $folder).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
@@ -71,6 +72,11 @@ function Check-Hashes($scenario) {
         if (!(Test-Path -LiteralPath $image)) { $image = Join-Path $folder "rendering\$($file.Name)" }
         if ((Get-FileHash -LiteralPath $image).Hash -ne $file.Value) { throw 'Synthetic file changed' }
     }
+}
+
+if ($Processing) {
+    . "$PSScriptRoot\Processing.ps1"
+    return
 }
 
 if ($Transactions) {

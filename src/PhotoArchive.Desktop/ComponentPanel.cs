@@ -157,7 +157,9 @@ internal sealed class ComponentPanel : UserControl
         return result;
     }
 
-    private bool Active(string key) => key switch
+    private bool Active(string key) => Active(model, key);
+
+    internal static bool Active(MainWindowViewModel model, string key) => key switch
     {
         LocalComponents.Clip => model.Semantic is not null,
         Ocr => model.Ocr is not null,
@@ -167,8 +169,14 @@ internal sealed class ComponentPanel : UserControl
         _ => true
     };
 
-    private bool NeedsRestart(string key) => key != Ollama && !string.IsNullOrEmpty(Effective(key)) &&
-        !string.Equals(Effective(key), Environment.GetEnvironmentVariable(key), StringComparison.OrdinalIgnoreCase);
+    private bool NeedsRestart(string key) => NeedsRestart(key, Effective(key));
+
+    internal static bool NeedsRestart(string key, string? path) => key != Ollama &&
+        !string.Equals(path ?? "", Environment.GetEnvironmentVariable(key) ?? "", StringComparison.OrdinalIgnoreCase);
+
+    internal static string? ConfiguredPath(string key) => WorkspacePreferences.IsEnvironmentOverride(key)
+        ? Environment.GetEnvironmentVariable(key)
+        : WorkspacePreferences.Active.Components?.GetValueOrDefault(key) ?? Environment.GetEnvironmentVariable(key);
 
     private string StateText(string key, ComponentCheck check) => check.State switch
     {

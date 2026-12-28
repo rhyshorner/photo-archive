@@ -14,6 +14,8 @@ internal sealed partial class MainWindow : Window
     private readonly DispatcherTimer refresh = new() { Interval = TimeSpan.FromSeconds(1) };
     private PhotoGallery? gallery;
     private ComponentPanel? components;
+    private ProcessingPanel? processing;
+    private JobPanel? jobs;
     private OperationPanel? recovery;
     private readonly Dictionary<CollectionKind, CollectionView> collections = [];
     private Overview? lastOverview;
@@ -56,6 +58,7 @@ internal sealed partial class MainWindow : Window
     {
         await Model.PollAsync();
         if (closing || Model.Descriptions is not SqliteCatalogue store) return;
+        if (Model.Tab == 3 && jobs is not null) await jobs.RefreshAsync();
         var previous = lastOverview;
         lastOverview = Model.Overview;
         if (previous is null || previous.ActiveJobs != 0 && lastOverview.ActiveJobs == 0)
@@ -114,7 +117,7 @@ internal sealed partial class MainWindow : Window
         }
     }
 
-    private async Task<string?> PickFolder(string title)
+    internal async Task<string?> PickFolder(string title)
     {
         try
         {
@@ -129,13 +132,33 @@ internal sealed partial class MainWindow : Window
     }
 
     private async void RegisterSource(object? sender, RoutedEventArgs args) => await Model.RegisterAsync();
-    private async void DescribeFolder(object? sender, RoutedEventArgs args)
+    private void DescribeFolder(object? sender, RoutedEventArgs args) => Process(Model.SelectedSource?.Id);
+
+    internal void Process(Guid? source, string folder = "", JobKind? focus = null, bool recursive = false)
     {
-        if (Model.Descriptions is PhotoArchive.Infrastructure.Inventory.SqliteCatalogue store)
-            await new DescriptionWindow(store, Model.SelectedSource, Model.Semantic, Model.Ocr, Model.OcrAvailability, Model.Geocoder, Model.Faces, Model.FaceAvailability, Model.Facial, Model.FacialAvailability, simple: !Model.AdvancedExperience).ShowDialog(this);
+        if (Model.Descriptions is not SqliteCatalogue store) return;
+        processing ??= new ProcessingPanel(this, store);
+        ProcessingHost.Content = processing;
+        var from = Model.Tab;
+        Model.Tab = 14;
+        processing.Open(from, source, folder, focus, recursive);
     }
+
+    internal void OpenProcessingComponents()
+    {
+        ReturnToPlan.IsVisible = true;
+        Model.Tab = 10;
+    }
+
+    internal void SearchPhotos()
+    {
+        Model.Tab = 0;
+        gallery?.FocusSearch();
+    }
+
+    private void ResumePlan(object? sender, RoutedEventArgs e) => Model.Tab = 14;
     private async void OpenSettings(object? sender, RoutedEventArgs args) => await ShowSettingsAsync(false);
-    private async Task ShowSettingsAsync(bool manual)
+    internal async Task ShowSettingsAsync(bool manual)
     {
         var settings = new WorkspaceSettingsWindow(Model, manual);
         settings.GuidedSetup += async () => await StartSetupAsync();
@@ -148,10 +171,12 @@ internal sealed partial class MainWindow : Window
     private async Task StartSetupAsync(bool addFolder = false)
     {
         if (Model.Descriptions is not SqliteCatalogue) return;
-        await new WelcomeWindow(Model, addFolder).ShowDialog(this);
+        var setup = new WelcomeWindow(Model, addFolder);
+        await setup.ShowDialog(this);
         if (closing) return;
         Model.Tab = 0;
         await RefreshWorkspaceAsync();
+        if (setup.ProcessSource is { } id) Process(id, recursive: setup.ProcessRecursive);
     }
     private async void OpenSemanticSearch(object? sender, RoutedEventArgs args)
     {
@@ -187,6 +212,14 @@ internal sealed partial class MainWindow : Window
     {
         if (!ReferenceEquals(sender, args.Source) || DataContext is not MainWindowViewModel) return;
         UpdateNavigation();
+        if (Sections.SelectedIndex != 10) ReturnToPlan.IsVisible = false;
+        if (Sections.SelectedIndex == 14) processing?.Recheck();
+        if (Sections.SelectedIndex == 3 && Model.Descriptions is SqliteCatalogue database)
+        {
+            jobs ??= new JobPanel(this, database);
+            JobHost.Content = jobs;
+            await jobs.RefreshAsync();
+        }
         var collection = Sections.SelectedIndex switch
         {
             7 => (CollectionKind.People, PeopleHost),
@@ -360,7 +393,4 @@ internal sealed partial class MainWindow : Window
     }
     private async void PreviousPage(object? sender, RoutedEventArgs args) => await Model.PageAsync(false);
     private async void NextPage(object? sender, RoutedEventArgs args) => await Model.PageAsync(true);
-    private async void PauseJob(object? sender, RoutedEventArgs args) => await Model.ControlAsync(JobAction.Pause);
-    private async void ResumeJob(object? sender, RoutedEventArgs args) => await Model.ControlAsync(JobAction.Resume);
-    private async void CancelJob(object? sender, RoutedEventArgs args) => await Model.ControlAsync(JobAction.Cancel);
 }

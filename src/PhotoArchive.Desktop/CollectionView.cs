@@ -86,6 +86,17 @@ internal sealed class CollectionView : UserControl, IDisposable
                 explanation.Text = "Albums are virtual collections. Adding or removing photographs leaves the original files in place.";
                 break;
         }
+        if (kind != CollectionKind.Albums)
+            actions.Children.Add(Action("Process a folder", () =>
+            {
+                main.Process(null, focus: kind switch
+                {
+                    CollectionKind.People => JobKind.RecurringPeople,
+                    CollectionKind.Places => JobKind.TemporalLocation,
+                    _ => JobKind.EventDiscovery
+                });
+                return Task.CompletedTask;
+            }));
         var top = new StackPanel { Spacing = 9, Children = { heading, actions, explanation, searchRow, feedback } };
         explanation.IsVisible = !string.IsNullOrEmpty(explanation.Text);
         var body = new StackPanel { Spacing = 12, Children = { message, cards } };

@@ -4,17 +4,20 @@ public static class ProcessingFeedback
 {
     public static ScanJob Summary(IReadOnlyList<ScanJob> stages)
     {
-        var current = stages.FirstOrDefault(stage => stage.State != JobState.Completed) ?? stages[^1];
+        var current = stages.FirstOrDefault(stage => stage.State < JobState.Completed)
+            ?? stages.FirstOrDefault(stage => stage.State == JobState.Failed)
+            ?? stages.FirstOrDefault(stage => stage.State == JobState.Cancelled) ?? stages[^1];
+        var blocked = stages.Any(stage => stage.State == JobState.Failed) && current.State < JobState.Completed;
         return stages[0] with
         {
-            State = current.State,
+            State = blocked ? JobState.Waiting : current.State,
             Candidates = stages.Sum(stage => stage.Candidates),
             Skipped = stages.Sum(stage => stage.Skipped),
             Errors = stages.Sum(stage => stage.Errors),
             Unsupported = stages.Sum(stage => stage.Unsupported),
             Partial = stages.Any(stage => stage.Partial),
             Retries = stages.Sum(stage => stage.Retries),
-            EndedAt = current.State >= JobState.Completed ? current.EndedAt : null,
+            EndedAt = current.State >= JobState.Completed ? stages.Max(stage => stage.EndedAt) : null,
             LastError = stages.LastOrDefault(stage => stage.LastError is not null)?.LastError
         };
     }
@@ -35,17 +38,68 @@ public static class ProcessingFeedback
 
     public static string MetadataInformation(PhotoArchive.Application.Metadata.MetadataStatus status) => status switch
     {
-        PhotoArchive.Application.Metadata.MetadataStatus.Pending => "Information not yet processed. Run Extract existing metadata in Process folder.",
+        PhotoArchive.Application.Metadata.MetadataStatus.Pending => "Information not yet processed. Choose Read photograph information in Process photographs.",
         PhotoArchive.Application.Metadata.MetadataStatus.Complete => "Metadata processing completed. Dates and locations may be absent from the photograph.",
         PhotoArchive.Application.Metadata.MetadataStatus.Partial => "Metadata processing completed with limited information. Review the extraction warnings.",
         PhotoArchive.Application.Metadata.MetadataStatus.Failed => "Metadata processing failed. Check Jobs before retrying extraction.",
-        PhotoArchive.Application.Metadata.MetadataStatus.Stale => "Information needs updating. Run Extract existing metadata again.",
+        PhotoArchive.Application.Metadata.MetadataStatus.Stale => "Information needs updating. Run Read photograph information again.",
         _ => "Information status is unavailable. Check Jobs."
     };
     public static string Outcome(ScanJob job) => job.State == JobState.Completed
         ? job.Errors > 0 ? "Completed with errors" : job.Partial || job.Unsupported > 0
             ? "Completed with warnings" : "Completed successfully"
         : job.State.ToString();
+
+    public static string WorkflowOutcome(IReadOnlyList<ScanJob> stages)
+    {
+        var summary = Summary(stages);
+        if (stages.Any(s => s.State == JobState.Failed))
+            return summary.State == JobState.Waiting ? "Awaiting attention" : "Interrupted";
+        return summary.State switch
+        {
+            JobState.Waiting => "Waiting to retry",
+            JobState.Running => "Processing",
+            _ => Outcome(summary)
+        };
+    }
+
+    public static string Results(ScanJob job)
+    {
+        var count = job.Candidates.ToString("N0");
+        var result = job.Kind switch
+        {
+            JobKind.Inventory => $"{count} photographs found",
+            JobKind.Metadata => $"{count} information records read",
+            JobKind.Binary => $"{count} photographs checked for identical files",
+            JobKind.Visual => $"{count} visual results",
+            JobKind.Description => $"{count} private descriptions generated",
+            JobKind.Semantic => $"{count} photographs indexed for visual search",
+            JobKind.Ocr => $"{count} photographs checked for text",
+            JobKind.GeographicEnrichment => $"{count} place results",
+            JobKind.SavedPlaces => $"{count} photographs checked against saved places",
+            JobKind.TemporalLocation => $"{count} location assessments",
+            JobKind.FaceDetection => $"{count} photographs checked for faces",
+            JobKind.FacialEmbeddings => $"{count} photographs analysed for face comparison",
+            JobKind.RecurringPeople when job.State == JobState.Completed => $"{count} face instances assessed",
+            JobKind.RecurringPeople => $"{count} face instances processed",
+            JobKind.EventDiscovery => $"{count} suggested events",
+            _ => count
+        };
+        if (job.Skipped > 0)
+            result += job.Kind switch
+            {
+                JobKind.Inventory => job.Skipped == 1 ? " · 1 entry skipped" : $" · {job.Skipped:N0} entries skipped",
+                JobKind.RecurringPeople => $" · {job.Skipped:N0} cached face instances reused",
+                JobKind.Visual => $" · {job.Skipped:N0} reused (may include shared results)",
+                _ => $" · {job.Skipped:N0} reused or unchanged"
+            };
+        if (job.Unsupported > 0)
+            result += $" · {job.Unsupported:N0} " + (job.Kind is JobKind.GeographicEnrichment or JobKind.TemporalLocation
+                ? "without suitable evidence" : job.Kind == JobKind.FacialEmbeddings ? "with unsuitable faces" : "unsupported or deferred");
+        if (job.Errors > 0) result += $" · {job.Errors:N0} failed";
+        if (job.Partial && job.Errors == 0) result += " · partial results";
+        return result;
+    }
 
     public static string Stage(ScanJob job) =>
         $"{job.Kind}: {Outcome(job)} — {job.Candidates} processed, {job.Skipped} reused/skipped, " +
@@ -54,6 +108,24 @@ public static class ProcessingFeedback
 
     public static string Explain(string issue) => issue switch
     {
+        "Offline" or "Inaccessible" or "SourceUnavailable" or "ReviewRequired" or "SourceOffline" or "StorageUnavailable" => "Check the folder connection and verify its location in Folders. Waiting jobs can resume after reconnection.",
+        "EntryUnavailable" or "AccessDenied" => "Check that the folder and photographs are accessible. Review the affected folder before trying again.",
+        "IdentityMismatch" or "IdentityUnavailable" => "The folder identity could not be verified. Check the registered location in Folders.",
+        "ReparsePoint" or "UnsafeBinaryPath" => "A redirected or offline entry was skipped. Check the folder and file availability.",
+        "BinaryReadFailure" or "FileUnavailable" or "FileNotFound" or "Missing" => "A photograph could not be read. Check that it is still in the registered folder and that you can open it.",
+        "StaleInput" or "VisualInputChanged" or "DirectoryChangedDuringReplay" => "Files changed during processing. Check the folder and run discovery again.",
+        "MalformedOrUnreadableImage" => "The photograph could not be read. Check its format and open it in the inspector.",
+        "UnsupportedFormat" or "UnqualifiedImageFormat" => "This format could not be processed. Check the affected photograph in the inspector.",
+        "ProcessingFailure" => "Processing stopped unexpectedly. Check the folder and available storage, then review a retry plan.",
+        "UnsupportedXmpStructure" => "The companion file has an unsupported structure. Review the photograph information and the original sidecar.",
+        "TransientRead" => "Reading the folder was interrupted. Check the connection and retry.",
+        "VisualDeadline" => "The photograph took too long to decode. Try again with fewer concurrent workloads.",
+        "ProviderUnavailable" or "ModelUnavailable" => "Check the local description service and approved model in Components.",
+        "ResourceExhausted" or "InsufficientStorage" => "Check free space and available memory before trying again.",
+        "UnsupportedHardware" or "UnsupportedCapability" => "This computer or model cannot perform this operation. Check Components.",
+        "UnsupportedInput" or "InvalidInput" => "The photograph could not be decoded for this operation. Check its format in the inspector.",
+        "Timeout" or "ProviderFailure" or "InvalidOutput" => "The local description service could not finish this photograph. Check the service and retry.",
+        "EventInputsChanged" => "Evidence changed during event discovery. Check the dates and retry the selected folder.",
         "PeopleConfigurationChanged" => "The saved clustering profile changed. Cancel this job and explicitly rebuild with the current experimental profile.",
         "PeopleInputChanged" => "Cached face evidence changed during discovery. The durable job will retry; rebuild stale results explicitly if needed.",
         "PeopleWorkerUnavailable" => "Local recurring-person discovery is unavailable in this host.",
@@ -80,7 +152,7 @@ public static class ProcessingFeedback
         "SemanticTimeout" => "Local embedding inference exceeded its time limit. Retry after reducing concurrent system workloads.",
         "MalformedImage" => "Image decoding failed. Earlier decoder versions also rejected JPEG trailing data. Retry visual and AI processing with the current decoder; if it persists, inspect the image format.",
         "UnqualifiedJpegTrailer" => "JPEG has excessive trailing data or another image after its end marker. Use a qualified single-image export.",
-        "ProviderWarning" => "ExifTool returned metadata warnings. Available observations were retained; review the inspector.",
+        "ProviderWarning" => "ExifTool returned metadata warnings. Available information was saved. Review the inspector.",
         "VisualResourceLimit" or "ModelInputResourceLimit" => "Image exceeds configured decoding limits. Review dimensions and resource settings.",
         "UnqualifiedJpegEncoding" => "JPEG encoding is outside the qualified decoder subset. Use a baseline JPEG export.",
         "UnqualifiedRenderingMetadata" => "This colour or rendering metadata is outside the qualified analysis profile. Ordinary previews use separate browsing rules.",

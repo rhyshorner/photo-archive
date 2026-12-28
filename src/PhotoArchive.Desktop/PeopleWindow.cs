@@ -25,7 +25,7 @@ internal sealed class PeopleWindow : Window
         var discover = new Button { Content = "Discover recurring people (local AI)" };
         var rebuild = new CheckBox { Content = "Rebuild groups (force)", IsChecked = false };
         var refresh = new Button { Content = "Refresh people" };
-        var status = new TextBlock { Text = "Choose a source/folder or explicitly select the entire catalogue. Only cached current compatible embeddings are used. Detection and embedding generation are separate Process folder operations.", TextWrapping = TextWrapping.Wrap };
+        var status = new TextBlock { Text = "Choose a folder or explicitly select the entire catalogue. This uses existing compatible face comparisons. To analyse new photographs, choose Find suggested people in Process photographs.", TextWrapping = TextWrapping.Wrap };
         var processing = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var provenance = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var runs = new ComboBox { PlaceholderText = "Completed discovery runs" };

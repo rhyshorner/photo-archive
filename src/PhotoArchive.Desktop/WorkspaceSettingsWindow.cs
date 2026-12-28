@@ -70,7 +70,7 @@ internal sealed class WorkspaceSettingsWindow : Window
                 var setting = effective.Length == 0 ? "Not configured. Choose an installed file or folder to enable this optional feature." :
                     !exists ? "Configured but unavailable. Check the selected file or folder." :
                     !string.Equals(effective, activePath, StringComparison.OrdinalIgnoreCase) ? "Path available. Save settings and reopen the workspace to activate it." :
-                    ready ? "Available and ready. Use Process folder to analyse your photographs." :
+                    ready ? "Available and ready. Use Process photographs to analyse your photographs." :
                     "Path available. Check readiness in Components.";
                 if (overridden) setting += prefs.Mode == ExperienceMode.Simple
                     ? " A launch setting controls this component. Ask your supplier before changing it."
@@ -144,7 +144,7 @@ internal sealed class WorkspaceSettingsWindow : Window
             new TextBlock { Text = "Colour theme", FontWeight = FontWeight.SemiBold }, theme,
             new Expander { Header = "Local hardware and installed capabilities", Content = capability }) };
         var local = new TabItem { Header = "Local components", Content = Section(
-            new TextBlock { Text = "Choose components already installed by your supplier. These optional tools run locally. Save settings and reopen to activate changes, then use Process folder. Component readiness and completed photograph processing are separate.", TextWrapping = TextWrapping.Wrap }, components,
+            new TextBlock { Text = "Choose components already installed by your supplier. These optional tools run locally. Save settings and reopen to activate changes, then use Process photographs to analyse your library.", TextWrapping = TextWrapping.Wrap }, components,
             new TextBlock { Text = "Check processing in Jobs. Not started means photographs still need analysis. Completed means the selected stage finished; missing dates or locations may simply be absent from the photograph. Completed with warnings or errors needs review. Failed means that stage could not finish; read its message before retrying.", TextWrapping = TextWrapping.Wrap }) };
         var storage = new TabItem { Header = "Backups & speed", Content = Section(
             new TextBlock { Text = "Privacy and backups", FontWeight = FontWeight.SemiBold },

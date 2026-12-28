@@ -148,6 +148,7 @@
                   <Button x:Name="RemoveAlbum" Content="Remove from album" Classes="nav" />
                   <Button x:Name="AddEvent" Content="Add to event" AutomationProperties.Name="Add selected photos to event" Classes="nav" />
                   <Button x:Name="PeopleReview" Content="Review people" Classes="nav" />
+                  <Button x:Name="ProcessFolder" Content="Process containing folder" Classes="nav"/>
                 </StackPanel>
               </Flyout>
             </Button.Flyout>

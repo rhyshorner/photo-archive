@@ -5,6 +5,39 @@ namespace PhotoArchive.InventoryTests;
 
 public sealed class ProcessingFeedbackTests
 {
+    [Fact]
+    public void Presets_and_dependencies_respect_configuration_and_existing_inventory()
+    {
+        var empty = new ProcessingCoverage(0, 0, 0, 0, false);
+        var known = new ProcessingCoverage(5, 5, 3, 2, false);
+        Assert.Equal([JobKind.Inventory, JobKind.Metadata], ProcessingPlan.Select(ProcessingPreset.QuickScan, _ => false));
+        Assert.Equal([JobKind.Inventory, JobKind.Metadata, JobKind.Binary, JobKind.Visual, JobKind.Ocr],
+            ProcessingPlan.Select(ProcessingPreset.Recommended, kind => kind == JobKind.Ocr));
+        Assert.Equal(Enum.GetValues<JobKind>(), ProcessingPlan.Select(ProcessingPreset.Comprehensive, _ => false));
+        Assert.Empty(ProcessingPlan.Select(ProcessingPreset.Custom, _ => true));
+        var people = ProcessingPlan.Resolve([JobKind.RecurringPeople], empty);
+        Assert.Equal([JobKind.Inventory, JobKind.FaceDetection, JobKind.FacialEmbeddings, JobKind.RecurringPeople], people.Select(s => s.Kind));
+        Assert.All(people.Take(3), step => Assert.NotNull(step.RequiredFor));
+        Assert.Null(people[^1].RequiredFor);
+        Assert.Single(ProcessingPlan.Resolve([JobKind.EventDiscovery], known));
+        Assert.Single(ProcessingPlan.Resolve([JobKind.RecurringPeople], known with { Faces = 5, Comparisons = 5 }));
+        Assert.Equal([JobKind.FacialEmbeddings, JobKind.RecurringPeople],
+            ProcessingPlan.Resolve([JobKind.RecurringPeople], known with { Faces = 5 }).Select(s => s.Kind));
+        Assert.Equal([JobKind.Inventory, JobKind.Metadata, JobKind.EventDiscovery],
+            ProcessingPlan.Resolve([JobKind.Inventory, JobKind.EventDiscovery], known).Select(s => s.Kind));
+        Assert.Empty(ProcessingPlan.Resolve([], empty));
+    }
+
+    [Fact]
+    public void Face_instances_and_photograph_counts_have_distinct_units()
+    {
+        var job = new ScanJob(1, Guid.Empty, "Synthetic", 1, JobState.Completed,
+            DateTimeOffset.UtcNow, null, null, 3, 0, 1, 0, 0, false, null, JobKind.FaceDetection);
+        Assert.Contains("3 photographs", ProcessingFeedback.Results(job));
+        Assert.Contains("3 face instances", ProcessingFeedback.Results(job with { Kind = JobKind.RecurringPeople }));
+        Assert.Contains("3 suggested events", ProcessingFeedback.Results(job with { Kind = JobKind.EventDiscovery }));
+    }
+
     [Theory]
     [InlineData(JobState.Completed)]
     [InlineData(JobState.Cancelled)]

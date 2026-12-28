@@ -1,0 +1,92 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="PhotoArchive.Desktop.ProcessingPanel">
+  <UserControl.Styles>
+    <Style Selector="Border.card">
+      <Setter Property="Padding" Value="12,9"/>
+      <Setter Property="CornerRadius" Value="8"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Background" Value="{DynamicResource LibrarySurface}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource LibraryLine}"/>
+    </Style>
+    <Style Selector="Border.card.selected">
+      <Setter Property="Background" Value="{DynamicResource LibrarySelected}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource LibraryAccent}"/>
+    </Style>
+    <Style Selector="TextBlock.step">
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="FontSize" Value="17"/>
+    </Style>
+  </UserControl.Styles>
+  <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
+    <DockPanel>
+      <Button DockPanel.Dock="Right" Content="View jobs" Click="ShowJobs"/>
+      <TextBlock Classes="section" Text="Process photographs"/>
+    </DockPanel>
+    <ScrollViewer x:Name="Page" Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled">
+      <Grid x:Name="Layout" ColumnDefinitions="*,1.1*" ColumnSpacing="24" RowSpacing="20" Margin="0,0,10,0">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Spacing="10">
+          <TextBlock Classes="step" Text="1. Choose a registered folder"/>
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <ComboBox x:Name="Sources" HorizontalAlignment="Stretch" AutomationProperties.Name="Processing source"/>
+            <Button Grid.Column="1" x:Name="Browse" Content="Subfolder…" Click="ChooseFolder"/>
+          </Grid>
+          <TextBlock x:Name="PathLabel" TextWrapping="Wrap" Classes="muted"/>
+          <CheckBox x:Name="Recursive" Content="Include subfolders" IsChecked="False"/>
+          <Button x:Name="Register" Content="Add a photo folder" Click="AddFolder"/>
+          <Separator Margin="0,4"/>
+          <TextBlock Classes="step" Text="2. Choose a processing preset"/>
+          <StackPanel x:Name="Presets" Spacing="8"/>
+          <Expander Header="Advanced settings" HorizontalAlignment="Stretch">
+            <StackPanel Spacing="8">
+              <CheckBox x:Name="Force" Content="Force reprocessing"/>
+              <TextBlock Classes="muted" TextWrapping="Wrap" Text="Repeat compatible analysis where supported. This can take much longer. Leave off to reuse valid results."/>
+              <StackPanel x:Name="ModelSettings" Spacing="6">
+                <TextBlock Text="Local description model"/>
+                <ComboBox x:Name="Models" SelectedIndex="0" AutomationProperties.Name="Description model">
+                  <ComboBoxItem Content="Standard · Qwen3-VL 4B"/>
+                  <ComboBoxItem Content="Lightweight · Qwen3-VL 2B (experimental)"/>
+                </ComboBox>
+              </StackPanel>
+              <StackPanel x:Name="TemporalSettings" Spacing="6">
+                <TextBlock TextWrapping="Wrap" Text="Location suggestions use current GPS references within this scope. Suggestions require review."/>
+                <TextBlock Text="Maximum time from each reference (minutes)"/>
+                <TextBox x:Name="Minutes" Text="10" AutomationProperties.Name="Temporal window minutes"/>
+                <TextBlock Text="Maximum spread including GPS accuracy (metres)" TextWrapping="Wrap"/>
+                <TextBox x:Name="Metres" Text="250" AutomationProperties.Name="Temporal agreement metres"/>
+              </StackPanel>
+              <Button Content="Resource settings" Click="ResourcesClick"/>
+            </StackPanel>
+          </Expander>
+        </StackPanel>
+        </ScrollViewer>
+        <ScrollViewer x:Name="Review" Grid.Column="1" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Spacing="10">
+          <TextBlock Classes="step" Text="3. Review processing operations"/>
+          <Border Classes="card">
+            <StackPanel Spacing="5">
+              <TextBlock x:Name="Summary" FontWeight="SemiBold" TextWrapping="Wrap"/>
+              <TextBlock x:Name="Count" Classes="muted" TextWrapping="Wrap"/>
+              <TextBlock x:Name="Notice" TextWrapping="Wrap"/>
+            </StackPanel>
+          </Border>
+          <WrapPanel ItemSpacing="8" LineSpacing="6">
+            <Button x:Name="Components" Content="Open Components" Click="OpenComponents"/>
+            <Button x:Name="Reduce" Content="Use available operations" Click="ReducePlan"/>
+            <Button Content="Check again" Click="CheckAgain"/>
+          </WrapPanel>
+          <StackPanel x:Name="Operations" Spacing="9"/>
+        </StackPanel>
+        </ScrollViewer>
+      </Grid>
+    </ScrollViewer>
+    <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+      <TextBlock x:Name="Status" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.Name="Processing plan status"/>
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+        <Button Content="Cancel" Click="CancelPlan"/>
+        <Button x:Name="Start" Classes="accent" Content="Start processing" IsEnabled="False" Click="StartProcessing"/>
+      </StackPanel>
+    </Grid>
+  </Grid>
+</UserControl>

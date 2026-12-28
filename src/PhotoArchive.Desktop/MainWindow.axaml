@@ -53,13 +53,13 @@
           <Button Classes="nav" Content="Albums" Tag="12" Click="Navigate"/>
           <Button Classes="nav" Content="Duplicates" Tag="4" Click="Navigate"/>
           <TextBlock Classes="muted" Text="Manage" Margin="12,18,0,5" />
-          <Button Classes="nav" Content="Process photographs" Click="DescribeFolder"/>
+          <Button Classes="nav" Content="Process photographs" Tag="14" Click="DescribeFolder"/>
           <Button Classes="nav" Content="Components" Tag="10" Click="Navigate"/>
           <Button Classes="nav" Content="Settings" Click="OpenSettings"/>
           <Button Classes="nav" Content="Help" Tag="9" Click="Navigate"/>
           <Separator Margin="10,10" />
           <Button Classes="nav" Tag="3" Click="Navigate" AutomationProperties.Name="Jobs">
-            <TextBlock Text="{Binding Overview.ActiveJobs, StringFormat='Jobs  ·  {0} active'}" />
+            <TextBlock Text="{Binding ActiveWorkflows, StringFormat='Jobs  ·  {0} active'}" />
           </Button>
           <Button Classes="nav" Content="Review and recovery" Tag="13" Click="Navigate"/>
           <Button x:Name="RecoveryNotice" Classes="nav" Tag="13" Click="Navigate" IsVisible="False">
@@ -216,40 +216,7 @@
           </WrapPanel>
         </Grid>
       </TabItem>
-      <TabItem Header="Jobs">
-        <Grid Margin="0,18,0,0" ColumnDefinitions="*,1.2*" ColumnSpacing="16">
-          <Grid RowDefinitions="Auto,Auto,*" RowSpacing="8">
-            <TextBlock Classes="section" Text="Jobs" />
-            <TextBlock Grid.Row="1" Text="{Binding JobsStatus}" />
-            <ListBox Grid.Row="2" ItemsSource="{Binding Jobs}" SelectedItem="{Binding SelectedJob, Mode=TwoWay}"
-                     AutomationProperties.Name="Scan jobs">
-              <ListBox.ItemTemplate>
-                <DataTemplate x:DataType="inventory:ScanJob">
-                  <Grid ColumnDefinitions="88,*,Auto" ColumnSpacing="8">
-                    <StackPanel Orientation="Horizontal" Spacing="4">
-                      <TextBlock Text="{Binding Kind}" />
-                      <TextBlock Text="{Binding Id}" />
-                    </StackPanel>
-                    <TextBlock Grid.Column="1" Text="{Binding SourceName}" TextTrimming="CharacterEllipsis" />
-                    <TextBlock Grid.Column="2" Text="{Binding OutcomeLabel}" />
-                  </Grid>
-                </DataTemplate>
-              </ListBox.ItemTemplate>
-            </ListBox>
-          </Grid>
-          <Border Grid.Column="1" Classes="panel" VerticalAlignment="Top">
-            <StackPanel Spacing="12">
-              <TextBlock Classes="heading" Text="Job progress" />
-              <TextBlock Text="{Binding JobDetails}" TextWrapping="Wrap" />
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button Content="Pause" Click="PauseJob" IsEnabled="{Binding CanPause}" />
-                <Button Content="Resume" Click="ResumeJob" IsEnabled="{Binding CanResume}" />
-                <Button Content="Cancel processing" Click="CancelJob" IsEnabled="{Binding CanCancel}" />
-              </StackPanel>
-            </StackPanel>
-          </Border>
-        </Grid>
-      </TabItem>
+      <TabItem Header="Jobs"><ContentControl x:Name="JobHost" /></TabItem>
       <TabItem Header="Duplicates">
         <TabControl x:Name="RelationshipTabs" SelectionChanged="RelationshipChanged" Margin="0,8,0,0">
           <TabItem Header="Exact binary duplicates">
@@ -464,10 +431,16 @@
             </StackPanel>
           </ScrollViewer>
         </TabItem>
-        <TabItem Header="Components"><ContentControl x:Name="ComponentHost" /></TabItem>
+        <TabItem Header="Components">
+          <Grid RowDefinitions="Auto,*" RowSpacing="8">
+            <Button x:Name="ReturnToPlan" Content="Return to processing plan" Click="ResumePlan" IsVisible="False"/>
+            <ContentControl Grid.Row="1" x:Name="ComponentHost" />
+          </Grid>
+        </TabItem>
         <TabItem Header="Events"><ContentControl x:Name="EventsHost" /></TabItem>
         <TabItem Header="Albums"><ContentControl x:Name="AlbumsHost" /></TabItem>
         <TabItem Header="Review and recovery"><ContentControl x:Name="RecoveryHost" /></TabItem>
+        <TabItem Header="Process photographs"><ContentControl x:Name="ProcessingHost" /></TabItem>
       </TabControl>
       <TextBlock Grid.Row="1" Text="{Binding Status}" TextWrapping="Wrap" AutomationProperties.Name="Operation status" />
     </Grid>

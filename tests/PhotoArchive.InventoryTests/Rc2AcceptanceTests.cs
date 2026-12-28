@@ -435,12 +435,36 @@ public sealed class Rc2AcceptanceTests
     }
 
     [AcceptanceFact]
+    public void Prepare_processing_fixture()
+    {
+        var run = Guid.ParseExact(Environment.GetEnvironmentVariable("PHOTOARCHIVE_RC3_RUN")!, "N");
+        using var fixture = new Fixture(preserve: true, acceptanceRun: run, scenario: "gallery");
+        var image = VisualFixtures.Encode(64, 48, VisualFixtures.Pattern);
+        for (var i = 0; i < 800; i++)
+            File.WriteAllBytes(Path.Combine(fixture.Archive, $"sample-{i:D4}.png"), image);
+        fixture.Put("sample-0000.png.xmp", MetadataFixtures.Xmp);
+        var others = Directory.CreateDirectory(Path.Combine(fixture.Base, "rendering")).FullName;
+        File.WriteAllBytes(Path.Combine(others, "a.jpg"), MetadataFixtures.PlainJpeg);
+        File.WriteAllBytes(Path.Combine(others, "b.jpg"), MetadataFixtures.PlainJpeg);
+        File.WriteAllText(Path.Combine(others, "broken.jpg"), "invalid synthetic photograph");
+        var service = fixture.Service(new WindowsArchiveFileSystem());
+        service.Register(fixture.Archive, "Holiday photographs");
+        service.Register(others, "Mixed photographs");
+        File.WriteAllText(Path.Combine(fixture.Catalogue, "workspace-settings.json"),
+            JsonSerializer.Serialize(new { WelcomeCompleted = true, Theme = "Light" }));
+        File.WriteAllText(Path.Combine(fixture.Base, "baseline.json"), JsonSerializer.Serialize(
+            Directory.GetFiles(fixture.Archive).Concat(Directory.GetFiles(others)).ToDictionary(path => Path.GetFileName(path), Hash)));
+    }
+
+    [AcceptanceFact]
     public async Task Prepare_mixed_job_feedback()
     {
         var run = Guid.ParseExact(Environment.GetEnvironmentVariable("PHOTOARCHIVE_RC3_RUN")!, "N");
         using var fixture = new Fixture(preserve: true, acceptanceRun: run, scenario: "feedback");
         fixture.Put("broken.jpg", "synthetic invalid JPEG");
         File.WriteAllBytes(Path.Combine(fixture.Archive, "valid.jpg"), MetadataFixtures.PlainJpeg);
+        File.WriteAllText(Path.Combine(fixture.Base, "baseline.json"), JsonSerializer.Serialize(
+            Directory.GetFiles(fixture.Archive).ToDictionary(path => Path.GetFileName(path), Hash)));
         await Extract(fixture);
         var failed = fixture.Store.GetInventory(new()).Items.Single(item => item.FileName == "broken.jpg");
         Assert.Equal(MetadataStatus.Failed, fixture.Store.ReadMetadata(failed.Id)!.Status);

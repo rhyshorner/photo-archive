@@ -41,7 +41,7 @@ internal sealed partial class MetadataInspector
             try {
                 record=await Task.Run(()=>store.ReadFace(row.Id),cancel.Token);
                 if(cancel.IsCancellationRequested)return;
-                FaceSummary.Text=record is null?"Faces: not processed. Use Process folder -> Detect faces (local AI). No automatic detection is performed.":
+                FaceSummary.Text=record is null?"Faces have not been processed. Choose Detect faces in Process photographs.":
                     $"Faces: {record.Result.Status} · {record.Result.Faces.Count} detections · {(record.Current?"current":"stale or incompatible; process explicitly to refresh")}\nDetector: {record.Profile.Model}\n"+
                     "Detection scores are not calibrated probabilities. No faces detected does not prove nobody appears. Private local catalogue; not encrypted by this feature.";
                 if(record?.Result.Issue is { } issue)FaceSummary.Text+="\n"+ProcessingFeedback.Explain(issue);

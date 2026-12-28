@@ -1,0 +1,47 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:db="using:PhotoArchive.Infrastructure.Inventory"
+             x:Class="PhotoArchive.Desktop.JobPanel">
+  <Grid RowDefinitions="Auto,*" RowSpacing="12">
+    <DockPanel>
+      <Button DockPanel.Dock="Right" Content="New processing plan" Click="NewPlan"/>
+      <TextBlock Classes="section" Text="Jobs"/>
+    </DockPanel>
+    <Grid Grid.Row="1" ColumnDefinitions="*,2*" ColumnSpacing="16">
+      <ListBox x:Name="History" AutomationProperties.Name="Scan jobs">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="db:ProcessingActivity">
+            <StackPanel Spacing="3" Margin="0,6">
+              <TextBlock Text="{Binding Scope}" TextWrapping="Wrap" FontWeight="SemiBold"/>
+              <TextBlock Text="{Binding Outcome}" TextWrapping="Wrap" Classes="muted"/>
+              <TextBlock Text="{Binding Created, StringFormat='{}{0:g}'}" Classes="muted"/>
+            </StackPanel>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+      <Grid Grid.Column="1" RowDefinitions="Auto,*,Auto" RowSpacing="10">
+        <StackPanel Spacing="5">
+          <TextBlock x:Name="Outcome" FontWeight="SemiBold" FontSize="21" TextWrapping="Wrap"/>
+          <TextBlock x:Name="Current" TextWrapping="Wrap"/>
+          <ProgressBar x:Name="Progress" Height="8" AutomationProperties.Name="Current operation progress"/>
+        </StackPanel>
+        <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Spacing="10" Margin="0,0,8,0">
+            <TextBlock x:Name="Advice" TextWrapping="Wrap" Classes="muted"/>
+            <WrapPanel x:Name="Actions" ItemSpacing="8" LineSpacing="6"/>
+            <StackPanel x:Name="Sequence" Spacing="8"/>
+            <Expander x:Name="Details" Header="Advanced diagnostics" HorizontalAlignment="Stretch">
+              <SelectableTextBlock x:Name="Diagnostics" TextWrapping="Wrap"/>
+            </Expander>
+          </StackPanel>
+        </ScrollViewer>
+        <WrapPanel Grid.Row="2" ItemSpacing="8" LineSpacing="6">
+          <Button x:Name="Pause" Content="Pause" Click="PauseJob"/>
+          <Button x:Name="Resume" Content="Resume" Click="ResumeJob"/>
+          <Button x:Name="Cancel" Content="Cancel processing" Click="CancelJob"/>
+          <Button Content="Browse photographs" Click="Browse"/>
+        </WrapPanel>
+      </Grid>
+    </Grid>
+  </Grid>
+</UserControl>

@@ -142,6 +142,14 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
         Identity.Click += async (_, _) => await OpenActionAsync(new NamedPeopleWindow(store, visible[detailIndex].Photo.Id));
         Review.Click += async (_, _) => await ManageAsync(PhotoAction.Edit);
         Manage.Click += async (_, _) => await ManageAsync(PhotoAction.Edit);
+        ProcessFolder.Click += (_, _) =>
+        {
+            More.Flyout?.Hide();
+            if (Cards.SelectedItem is not Card card) return;
+            var hit = card.Photo;
+            var path = hit.Path.Contains('/') ? hit.Path[..hit.Path.LastIndexOf('/')] : "";
+            main.Process(hit.SourceId, path);
+        };
         Publish.Click += async (_, _) => await ManageAsync(PhotoAction.Publish);
         Organise.Click += async (_, _) => await ManageAsync(PhotoAction.Organise);
         PublishDetail.Click += async (_, _) => await ManageAsync(PhotoAction.Publish);
@@ -256,6 +264,8 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
         FilterPanel.IsVisible = false;
         Filters.Focus();
     }
+
+    public void FocusSearch() => SearchText.Focus();
 
     public async Task BrowseFolderAsync(Guid source)
     {
@@ -471,6 +481,7 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
 
     private void UpdateSelection()
     {
+        ProcessFolder.IsVisible = !contextual && Cards.SelectedItems?.Count == 1;
         var count = Cards.SelectedItems!.Count;
         SelectionCount.Text = count == 0 ? "" : $"{count} selected";
         Inspect.IsVisible = count == 1;

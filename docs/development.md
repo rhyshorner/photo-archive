@@ -19,6 +19,19 @@ For a constrained development environment, set the dotnet CLI home, NuGet caches
 
 ## Artifact retention and cleanup
 
+Phase 13E uses a fresh RC3 acceptance directory, the Release development executable and the existing local ExifTool. Set `PHOTOARCHIVE_RC3_RUN` to a new GUID in N format. Build the inventory tests and desktop in sequence because both write the same project outputs.
+
+```powershell
+$run = $env:PHOTOARCHIVE_RC3_RUN
+$results = ".artifacts/rc3-acceptance/$run"
+dotnet test tests/PhotoArchive.InventoryTests -c Release --no-build --filter 'FullyQualifiedName~Prepare_processing_fixture' --results-directory $results --logger 'trx;LogFileName=setup.trx'
+tools/rc2/Gallery.ps1 -Run $run -Processing
+```
+
+The 28 December checks passed 49 targeted inventory cases and three architecture cases. Two opt-in real-inference cases were skipped. Release built without warnings. Windows UI Automation exercised the presets, folder selection, missing components, return to the plan, explicit reduction, cancellation before starting, browsing while processing, pause, reopening, resume, mixed results and diagnostics. A transient UI Automation error required reopening the same synthetic workspace and continuing the run. The initial sidecar fixture produced a warning. A fresh run used a valid sidecar. Independent SHA-256 checks matched all 803 photographs and one sidecar in each run.
+
+The screenshots, job evidence and test results are in `.artifacts/rc3-acceptance/985895c8c8704f5289f99b4f9668e8c0/`. Service tests covered simulated lease expiry, disconnection, cancellation, interrupted stages and preservation of private decisions. Physical interruption, real model inference, full keyboard and accessibility review and the integrated 83-scenario programme remain separate. Scoped cleanup removed the reviewed synthetic workspaces and Release test binaries, retaining the development desktop. Repository size was 13.54 GiB before development, 14.19 GiB during testing and 13.55 GiB after cleanup.
+
 For Phase 13D, use the Release desktop and inventory tests with the fresh GUID, approved ExifTool and synthetic images described below. The transaction tests require Windows directory handles on fixed local NTFS. The harness uses four isolated workspaces and performs real writes only in its synthetic publication and recovery fixtures. Use a fresh run for each attempt.
 
 ```powershell

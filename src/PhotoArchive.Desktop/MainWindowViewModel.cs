@@ -83,6 +83,8 @@ internal sealed class MainWindowViewModel(InventoryService? service, string work
         ? "ExifTool is configured. The Jobs view reports provider errors."
         : "Set PHOTOARCHIVE_EXIFTOOL to the absolute path of a trusted ExifTool executable and restart PhotoArchive.";
     public IReadOnlyList<StorageSource> Sources { get; private set; } = [];
+    public IReadOnlyList<PhotoArchive.Infrastructure.Inventory.ProcessingActivity> Activities { get; private set; } = [];
+    public int ActiveWorkflows => Activities.Count(a => a.Stages.Any(stage => stage.State < JobState.Completed));
     public IReadOnlyList<ScanJob> Jobs { get; private set; } = [];
     public IReadOnlyList<string> Recent { get; private set; } = [];
     public IReadOnlyList<string> Issues { get; private set; } = [];
@@ -144,47 +146,6 @@ internal sealed class MainWindowViewModel(InventoryService? service, string work
         $"Last scan attempt: {DisplayTime(source.LastAttemptedAt)}\nLast complete scan: {DisplayTime(source.LastSuccessfulAt)}" +
         (source.NeedsReconciliation ? "\nIdentity review required. Inspect a folder before confirming a binding." : "");
 
-    public string JobDetails
-    {
-        get
-        {
-            if (job is null)
-            {
-                return "Select a scan to view progress and controls.";
-            }
-
-            var elapsed = job.Elapsed;
-            var rate = job.StartedAt is not null && elapsed.TotalSeconds >= 1 && job.Candidates > 0
-                ? $" · {job.Candidates / elapsed.TotalSeconds:N0} {(job.Kind == JobKind.Inventory ? "candidates" : "files")}/s average" : "";
-            var progress = job.Kind switch
-            {
-                JobKind.Description => $"{job.Candidates:N0} suggested · {job.Skipped:N0} reused",
-                JobKind.Semantic => $"{job.Candidates:N0} semantic embeddings · {job.Skipped:N0} reused",
-                JobKind.Metadata => $"{job.Candidates:N0} extracted · {job.Skipped:N0} unchanged",
-                JobKind.Binary => $"{job.Candidates:N0} files hashed · {job.BytesProcessed:N0} committed bytes · " +
-                    $"{job.Skipped:N0} unchanged" + (elapsed.TotalSeconds >= 1
-                        ? $" · {job.BytesProcessed / elapsed.TotalSeconds / (1024 * 1024):N1} MiB/s" : ""),
-                JobKind.Visual => $"{job.Candidates:N0} successful results · {job.Skipped:N0} reused · " +
-                    $"{job.Unsupported:N0} unsupported or deferred · {job.VisualPixels / 1_000_000.0:N1} decoded MP",
-                _ => $"{job.Candidates:N0} candidates · {job.Directories:N0} directories · {job.Skipped:N0} skipped"
-            };
-            var stages = descriptions?.ProcessingJobs(job.Id) ?? [];
-            if (stages.Count > 0)
-            {
-                progress = $"{job.Candidates:N0} processed · {job.Skipped:N0} reused/skipped · {job.Unsupported:N0} unsupported across stages";
-                rate = job.Candidates > 0 && elapsed.TotalSeconds >= 1
-                    ? $" · {job.Candidates / elapsed.TotalSeconds:F2} successful stage operations/s" : "";
-            }
-            var stageDetails = stages.Count == 0 ? "" : "\n" +
-                string.Join("\n", stages.Select(ProcessingFeedback.Stage)) + "\n";
-            stageDetails += descriptions?.ProcessingIssues(job.Id) + "\n";
-            return $"{JobLabel(job)} {job.Id} · {State(job)}\n" + stageDetails +
-                   $"{progress}\n" +
-                   $"{job.Errors:N0} errors · {job.Retries:N0} retries · {elapsed:c}{rate}" +
-                   (job.LastError is null ? "" : $"\nLast issue: {Issue(job.LastError)}");
-        }
-    }
-
     public StorageSource? SelectedSource
     {
         get => source;
@@ -202,7 +163,7 @@ internal sealed class MainWindowViewModel(InventoryService? service, string work
         set
         {
             job = value;
-            Changed(nameof(SelectedJob), nameof(JobDetails), nameof(CanPause), nameof(CanResume), nameof(CanCancel));
+            Changed(nameof(SelectedJob));
         }
     }
 
@@ -211,9 +172,6 @@ internal sealed class MainWindowViewModel(InventoryService? service, string work
     public bool HasSource => Ready && source is not null;
     public bool CanRegister => Ready && folder is not null;
     public bool CanConfirm => HasSource && review is { } pending && source?.Id == pending.Source.Id;
-    public bool CanPause => Ready && job?.State is JobState.Queued or JobState.Running or JobState.Waiting;
-    public bool CanResume => Ready && job?.State is JobState.Paused or JobState.Waiting;
-    public bool CanCancel => Ready && job?.State is < JobState.Completed;
     public bool CanNext => Ready && next is not null;
     public bool CanPrevious => Ready && previous.Count > 0;
 
@@ -317,6 +275,12 @@ internal sealed class MainWindowViewModel(InventoryService? service, string work
         }
     });
 
+    public Task ShowJobAsync(long id) => Run(async inventory =>
+    {
+        await LoadActivity(inventory, selectJob: id);
+        Tab = 3;
+    });
+
     public Task ControlAsync(JobAction action) => Run(async inventory =>
     {
         if (job is { } selected)
@@ -376,7 +340,7 @@ internal sealed class MainWindowViewModel(InventoryService? service, string work
         var coverageSelection = (activeTab, activeTab == 1 ? activeSource : null);
         var refreshCoverage = (activeTab is 6 or 1) && (coverageSelection != lastCoverageSelection ||
             Environment.TickCount64 >= nextCoverageRefresh);
-        var snapshot = await Task.Run(() => (Counts: inventory.Overview(), Sources: inventory.Sources(), Jobs: inventory.Jobs(),
+        var snapshot = await Task.Run(() => (Counts: inventory.Overview(), Sources: inventory.Sources(), Jobs: (descriptions as PhotoArchive.Infrastructure.Inventory.SqliteCatalogue)?.ProcessingActivities() ?? [],
             Metadata: refreshCoverage && activeTab == 6 ? metadata?.MetadataCounts() : null,
             Coverage: refreshCoverage && activeTab == 1 && activeSource is Guid id ? metadata?.MetadataCounts(id) : null,
             BinaryTotal: refreshCoverage && activeTab == 6 ? binary?.BinaryCounts() : null,
@@ -443,30 +407,24 @@ internal sealed class MainWindowViewModel(InventoryService? service, string work
             FilterSource = SourceChoices.FirstOrDefault(item => item.Id == filterId) ?? SourceChoices[0];
             Changed(nameof(FilterSource));
         }
-        var displayedJobs = snapshot.Jobs.GroupBy(item => descriptions?.ProcessingJobs(item.Id).FirstOrDefault()?.Id ?? item.Id)
-            .Select(group =>
-            {
-                var stages = descriptions?.ProcessingJobs(group.Key) ?? [];
-                if (stages.Count == 0) return group.First();
-                return ProcessingFeedback.Summary(stages);
-            }).ToArray();
+        var displayedJobs = snapshot.Jobs.Select(activity => activity.Summary).ToArray();
+        Activities = snapshot.Jobs;
         if (!Jobs.SequenceEqual(displayedJobs))
         {
             var id = selectJob ?? job?.Id;
             Jobs = displayedJobs;
-            Changed(nameof(Jobs), nameof(JobsStatus));
-            SelectedJob = Jobs.FirstOrDefault(item => item.Id == id);
-            Recent = Jobs.OrderByDescending(item => item.Id).Take(8)
-                .Select(item => $"{item.SourceName} · {JobLabel(item)} {item.Id} · {State(item)} · {item.Candidates:N0} processed").ToArray();
-            Issues = Jobs.Where(item => item.LastError is not null).Take(8)
-                .Select(item => $"{item.SourceName} · {JobLabel(item)} {item.Id} · {Issue(item.LastError!)}").ToArray();
+            Changed(nameof(Jobs), nameof(JobsStatus), nameof(ActiveWorkflows));
+            SelectedJob = Jobs.FirstOrDefault(item => item.Id == id) ?? Jobs.FirstOrDefault();
+            Recent = Activities.Take(8).Select(item => $"{item.Scope} · {item.Outcome}").ToArray();
+            Issues = Activities.Where(item => item.Summary.LastError is not null).Take(8)
+                .Select(item => $"{item.Scope} · {Issue(item.Summary.LastError!)}").ToArray();
             Changed(nameof(Recent), nameof(Issues));
         }
         else if (selectJob is long id)
         {
             SelectedJob = Jobs.FirstOrDefault(item => item.Id == id);
         }
-        Changed(nameof(Overview), nameof(JobDetails));
+        Changed(nameof(Overview));
     }
 
     private async Task LoadPage(InventoryService inventory)
@@ -540,21 +498,10 @@ internal sealed class MainWindowViewModel(InventoryService? service, string work
     }
 
     private void NotifyControls() => Changed(nameof(Ready), nameof(HasSource), nameof(CanRegister), nameof(CanConfirm),
-        nameof(CanPause), nameof(CanResume), nameof(CanCancel), nameof(CanNext), nameof(CanPrevious), nameof(InventoryStatus),
+        nameof(CanNext), nameof(CanPrevious), nameof(InventoryStatus),
         nameof(CanInspectMetadata), nameof(CanExtract), nameof(CanHash), nameof(CanProcessVisual), nameof(CanFindSimilar));
 
     private static bool? Flag(int index) => index switch { 1 => true, 2 => false, _ => null };
-
-    private string JobLabel(ScanJob item) => descriptions?.ProcessingLabel(item.Id) is { } scope
-        ? scope + " / " + item.Kind : item.Kind switch
-        {
-            JobKind.Metadata => "Metadata",
-            JobKind.Binary => "Hashing",
-            JobKind.Visual => "Visual",
-            JobKind.Description => "AI descriptions",
-            JobKind.Semantic => "Semantic embeddings",
-            _ => "Scan"
-        };
 
     private static string Coverage(BinaryOverview item) =>
         $"{item.Verified:N0} of {item.Eligible:N0} eligible hashed · {item.Unhashed:N0} unhashed · " +
@@ -611,7 +558,6 @@ internal sealed class MainWindowViewModel(InventoryService? service, string work
     private static string DisplayTime(DateTimeOffset? value) =>
         value?.ToLocalTime().ToString("g", CultureInfo.CurrentCulture) ?? "Never";
 
-    private static string State(ScanJob item) => ProcessingFeedback.Outcome(item);
 
     private static string AvailabilityLabel(FileAvailability status) => status switch
     {

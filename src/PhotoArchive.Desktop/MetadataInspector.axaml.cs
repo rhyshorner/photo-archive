@@ -31,7 +31,7 @@ internal sealed partial class MetadataInspector : Window
         view = view with
         {
             Sections = [.. view.Sections,
-            new("Recognised text (OCR)", ocr is null ? "This image has not been processed with OCR. Use Process folder and select Recognise text (OCR)." :
+            new("Recognised text (OCR)", ocr is null ? "Choose Read text in photographs in Process photographs to search visible text." :
                 $"{ocr.Result.Status} · revision {ocr.Revision} · {(ocr.Current ? "current" : "stale")}\n" +
                 (ocr.Result.Status == PhotoArchive.Application.Ocr.OcrStatus.NoText ? "No text was recognised." : ocr.Result.Text) +
                 (ocr.Result.Issue is null ? "" : "\n" + PhotoArchive.Application.Inventory.ProcessingFeedback.Explain(ocr.Result.Issue)) +
@@ -57,7 +57,7 @@ internal sealed partial class MetadataInspector : Window
         view = view with
         {
             Sections = [..view.Sections, new("Derived geography and nearby suggestions", enrichment is null ?
-            "No enrichment. Use Process folder or Offline place names and enrichment with an installed pack." :
+            "Choose Explore locations in Process photographs with an installed offline map pack." :
             $"{enrichment.Status} · {(enrichment.Current ? "current" : "stale / installed pack unavailable")} · revision {enrichment.Revision} · metadata run {enrichment.MetadataRun}\n" +
             (enrichment.Result is not { } result ? "No eligible resolved WGS84 coordinates." :
             $"Worldwide country: {result.Country ?? "unknown"} ({result.CountryCoverage})\nWorldwide state/province: {(result.RegionCoverage == PhotoArchive.Application.Geography.BoundaryCoverage.Covered ? result.Regions.Single().Name : "unknown")} ({result.RegionCoverage})\nEffective state/province: {result.AdministrativeRegion ?? "unknown"}\n" +
