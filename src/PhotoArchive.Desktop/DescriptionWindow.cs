@@ -25,7 +25,7 @@ internal sealed class DescriptionWindow : Window
         var folder = new TextBox { IsReadOnly = true, PlaceholderText = "Select a registered source or browse to a folder" };
         var recursive = new CheckBox { Content = "Include subfolders", IsChecked = false };
         var force = new CheckBox { Content = "Force reprocessing", IsChecked = false };
-        var modelTags = new[] { "qwen3-vl:4b-instruct-q4_K_M", "qwen3-vl:2b-instruct-q4_K_M" };
+        var modelTags = new[] { OllamaDescriptionProvider.StandardModel, OllamaDescriptionProvider.LightweightModel };
         var models = new ComboBox { ItemsSource = new[] { "Standard: Qwen3-VL 4B", "Lightweight: Qwen3-VL 2B (experimental)" }, SelectedIndex = 0 };
         var status = new TextBlock { Text = "Choose a registered source or browse to a folder. Originals and companion files remain unchanged.", TextWrapping = Avalonia.Media.TextWrapping.Wrap };
         var dependencies = new TextBlock { Text = "Checking ExifTool and local model availability...", TextWrapping = Avalonia.Media.TextWrapping.Wrap };

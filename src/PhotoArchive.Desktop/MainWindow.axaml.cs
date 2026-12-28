@@ -12,6 +12,7 @@ internal sealed partial class MainWindow : Window
 {
     private readonly DispatcherTimer refresh = new() { Interval = TimeSpan.FromSeconds(1) };
     private PhotoGallery? gallery;
+    private ComponentPanel? components;
     private Overview? lastOverview;
     private bool libraryChanged;
     private bool closing;
@@ -35,6 +36,8 @@ internal sealed partial class MainWindow : Window
             if (closing) return;
             refresh.Start();
             await gallery.StartAsync();
+            if (!closing && WorkspacePreferences.FirstLaunch && !WorkspacePreferences.Active.WelcomeCompleted && Model.Overview.Sources == 0)
+                await StartSetupAsync();
         };
         Closed += (_, _) =>
         {
@@ -126,12 +129,23 @@ internal sealed partial class MainWindow : Window
         if (Model.Descriptions is PhotoArchive.Infrastructure.Inventory.SqliteCatalogue store)
             await new DescriptionWindow(store, Model.SelectedSource, Model.Semantic, Model.Ocr, Model.OcrAvailability, Model.Geocoder, Model.Faces, Model.FaceAvailability, Model.Facial, Model.FacialAvailability, simple: !Model.AdvancedExperience).ShowDialog(this);
     }
-    private async void OpenSettings(object? sender, RoutedEventArgs args) => await new WorkspaceSettingsWindow(Model).ShowDialog(this);
-    private async void OpenComponents(object? sender, RoutedEventArgs args) => await new WorkspaceSettingsWindow(Model, true).ShowDialog(this);
-    private async void OpenWelcome(object? sender, RoutedEventArgs args) => await AddFolderAsync();
-    internal async Task AddFolderAsync()
+    private async void OpenSettings(object? sender, RoutedEventArgs args) => await ShowSettingsAsync(false);
+    private async Task ShowSettingsAsync(bool manual)
     {
-        await new WelcomeWindow(Model).ShowDialog(this);
+        var settings = new WorkspaceSettingsWindow(Model, manual);
+        settings.GuidedSetup += async () => await StartSetupAsync();
+        await settings.ShowDialog(this);
+        if (!closing && Model.Tab == 10 && components is not null) await components.RefreshAsync();
+    }
+    private async void OpenSetup(object? sender, RoutedEventArgs args) => await StartSetupAsync();
+    private async void OpenWelcome(object? sender, RoutedEventArgs args) => await AddFolderAsync();
+    internal Task AddFolderAsync() => StartSetupAsync(WorkspacePreferences.Active.WelcomeCompleted || Model.Overview.Sources != 0);
+    private async Task StartSetupAsync(bool addFolder = false)
+    {
+        if (Model.Descriptions is not SqliteCatalogue) return;
+        await new WelcomeWindow(Model, addFolder).ShowDialog(this);
+        if (closing) return;
+        Model.Tab = 0;
         await RefreshWorkspaceAsync();
     }
     private async void OpenManagement(object? sender, RoutedEventArgs args)
@@ -206,6 +220,17 @@ internal sealed partial class MainWindow : Window
     {
         if (!ReferenceEquals(sender, args.Source) || DataContext is not MainWindowViewModel) return;
         UpdateNavigation();
+        if (Sections.SelectedIndex == 10)
+        {
+            if (components is null)
+            {
+                components = new ComponentPanel(Model);
+                components.OpenSetup += async () => await StartSetupAsync();
+                components.OpenManual += async () => await ShowSettingsAsync(true);
+                ComponentHost.Content = components;
+            }
+            await components.RefreshAsync();
+        }
         if (Sections.SelectedIndex == 0 && libraryChanged) await UpdateGalleryAsync();
         if (ReferenceEquals(sender, args.Source) && sender is TabControl { SelectedIndex: 4 } && DataContext is MainWindowViewModel model)
         {

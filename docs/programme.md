@@ -4,7 +4,9 @@
 
 Phase 13A starts from the RC3 verification checkpoint `907e12b`. The desktop opens to a paged photograph gallery with a persistent sidebar, adjustable thumbnails, text and visual search, collection filters and an in-window inspector. A new workspace offers **Add photographs**. The gallery uses existing local search, preview and review services. The same controls serve contextual collections. Specialist workflows retain their existing approval and recovery steps.
 
-The [owner observations](user-guide/usability-observations.md) inform the following stages. Approval covers 13A. Later stages await the owner’s direction.
+Phase 13B builds on `a307ebc`. New workspaces offer guided setup with explicit folder scope, optional capabilities, local checks and a review before discovery. **Finish later** saves the folder list and capability choices. **Components** distinguishes working installations, saved changes awaiting restart, failed validation and processing coverage. The only network acquisition is the pinned English text-recognition file with explicit approval. Existing models, map packs and tools stay in their own locations.
+
+The [owner observations](user-guide/usability-observations.md) inform the following stages. Approval covers 13A and 13B. Later stages await the owner’s direction.
 
 - **13A — Application shell and photograph gallery.** Consolidate settings access, show missing dates explicitly and preserve selections when returning from detail.
 - **13B — Guided onboarding and components.** Address installation assistance, first use, local discovery, offline setup, hardware recommendations and the distinction between configured, active and processed.

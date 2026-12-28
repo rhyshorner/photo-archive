@@ -26,30 +26,34 @@ public sealed class TesseractOcrProvider(string dataFolder, string hostExecutabl
 
     public static TesseractOcrProvider? OpenConfigured(string host, out string availability)
     {
-        availability = "OCR unavailable: set PHOTOARCHIVE_OCR_DATA to the folder containing the approved eng.traineddata.";
-        if (string.IsNullOrWhiteSpace(ConfiguredData)) return null;
+        var result = ProbeAsync(ConfiguredData, host, default).GetAwaiter().GetResult();
+        availability = result.Message;
+        return result.Provider;
+    }
+
+    public static async Task<(TesseractOcrProvider? Provider, string Message)> ProbeAsync(
+        string? folder, string host, CancellationToken cancellation)
+    {
+        if (string.IsNullOrWhiteSpace(folder)) return (null, "OCR unavailable: set PHOTOARCHIVE_OCR_DATA to the folder containing the approved eng.traineddata.");
         try
         {
-            using var model = File.OpenRead(Path.Combine(ConfiguredData, "eng.traineddata"));
-            if (Convert.ToHexString(SHA256.HashData(model)) != EnglishDigest)
+            using var model = File.OpenRead(Path.Combine(folder, "eng.traineddata"));
+            if (model.Length != EnglishData.Bytes || Convert.ToHexString(await SHA256.HashDataAsync(model, cancellation).ConfigureAwait(false)) != EnglishDigest)
             {
-                availability = "OCR unavailable: English language data checksum differs from the approved version.";
-                return null;
+                return (null, "OCR unavailable: English language data checksum differs from the approved version.");
             }
-            var provider = new TesseractOcrProvider(Path.GetFullPath(ConfiguredData), host, EnglishDigest);
-            var result = provider.InvokeAsync(new([], 0, 0), default).GetAwaiter().GetResult();
+            var provider = new TesseractOcrProvider(Path.GetFullPath(folder), host, EnglishDigest);
+            var result = await provider.InvokeAsync(new([], 0, 0), cancellation).ConfigureAwait(false);
+            cancellation.ThrowIfCancellationRequested();
             if (result.Status == OcrStatus.Failed)
             {
-                availability = $"OCR unavailable ({result.Issue}). Check the bundled native runtime and English data, then restart.";
-                return null;
+                return (null, $"OCR unavailable ({result.Issue}). Check the bundled native runtime and English data, then restart.");
             }
-            availability = "OCR available: local Tesseract 5.5.5, English, CPU.";
-            return provider;
+            return (provider, "OCR available: local Tesseract 5.5.5, English, CPU.");
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            availability = "OCR unavailable: cannot read the configured English language data. Check PHOTOARCHIVE_OCR_DATA and restart.";
-            return null;
+            return (null, "OCR unavailable: cannot read the configured English language data. Check PHOTOARCHIVE_OCR_DATA and restart.");
         }
     }
 

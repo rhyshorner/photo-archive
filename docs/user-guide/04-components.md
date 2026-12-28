@@ -6,6 +6,18 @@
 
 Essential setup needs no AI models. Start with ordinary discovery and filename searching. Optional components add metadata extraction, visual search, text recognition, face suggestions and richer geography.
 
+## Phase 13B development build
+
+Open **Components** from the sidebar. **Guided setup** opens the first-run steps. Choose **Finish later** to resume a folder list and capability choices. The review lists the folders and shows whether subfolders are included. Choosing an optional feature checks its prerequisites. Start analysis separately in **Process photographs**.
+
+Choose **Use installed** to reference a validated installation in place. **Check and use** verifies a discovered map pack or runs an approved ExifTool version check. Choose **Choose location** to select your own installation. **Advanced configuration** opens the detailed settings. Save changes and reopen the workspace to activate the new providers. A launch setting takes precedence over saved values. Use **Check again** if an external installation becomes unavailable.
+
+**Read text inside photographs** uses the included reader and the approved English data. Select **Import English data** to copy an existing `eng.traineddata` into this workspace, or select the folder to use it in place. When no reusable installation is found, **Download English data** displays the exact source, size, licence and digest before asking for permission. You can transfer the same [English data](https://github.com/tesseract-ocr/tessdata_fast/tree/87416418657359cb625c412a48b6e1d6d41c29bd) from another machine. The offline import runs the same checks.
+
+Visual search needs the approved CLIP folder with its models and vocabulary. Recurring faces need both the approved YuNet and SFace files. Maps need prepared data packs. For descriptions, start your approved local Ollama service with cloud disabled and a supported Qwen3-VL model. PhotoArchive checks the existing service and store. Keep face files and reviewed identity data private.
+
+## Installed tutorial
+
 1. Open **Settings**, then **Local components**.
 2. Ask your supplier which approved components are already installed. Use the labelled **Browse** buttons to select the supplied files or folders.
 3. Read the status beneath each component. **Not configured** means you can choose an optional installed component. **Configured but unavailable** means its path needs attention. **Available and ready** means the running application can use it. A newly selected path needs saving and reopening before activation. Some tools report unconfirmed readiness until they are checked after reopening.

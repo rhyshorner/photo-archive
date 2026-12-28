@@ -54,7 +54,7 @@
           <Button Classes="nav" Content="Duplicates" Tag="4" Click="Navigate"/>
           <TextBlock Classes="muted" Text="Manage" Margin="12,18,0,5" />
           <Button Classes="nav" Content="Process photographs" Click="DescribeFolder"/>
-          <Button Classes="nav" Content="Components" Click="OpenComponents"/>
+          <Button Classes="nav" Content="Components" Tag="10" Click="Navigate"/>
           <Button Classes="nav" Content="Settings" Click="OpenSettings"/>
           <Button Classes="nav" Content="Help" Tag="9" Click="Navigate"/>
           <Separator Margin="10,10" />
@@ -394,7 +394,7 @@
             <SelectableTextBlock Text="{Binding Workspace}" TextWrapping="Wrap" />
             <TextBlock Text="The private catalogue and processing settings are stored on this computer." TextWrapping="Wrap" />
             <Button Content="Workspace settings" Click="OpenSettings" />
-            <Button Content="Guided setup" Click="OpenWelcome" />
+            <Button Content="Guided setup" Click="OpenSetup" />
             <TextBlock Classes="heading" Text="Metadata provider" Margin="0,10,0,0" />
             <TextBlock Text="{Binding ProviderStatus}" TextWrapping="Wrap" />
             <TextBlock Classes="heading" Text="Hashing I/O" Margin="0,10,0,0" IsVisible="{Binding DeveloperExperience}" />
@@ -487,6 +487,7 @@
             </StackPanel>
           </ScrollViewer>
         </TabItem>
+        <TabItem Header="Components"><ContentControl x:Name="ComponentHost" /></TabItem>
       </TabControl>
       <TextBlock Grid.Row="1" Text="{Binding Status}" TextWrapping="Wrap" AutomationProperties.Name="Operation status" />
     </Grid>

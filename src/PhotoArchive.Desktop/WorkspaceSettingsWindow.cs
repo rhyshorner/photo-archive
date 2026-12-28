@@ -6,12 +6,13 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Microsoft.Win32;
 using PhotoArchive.Application.Inventory;
-using PhotoArchive.Infrastructure.Inventory;
+using PhotoArchive.Infrastructure.AiExperiments;
 
 namespace PhotoArchive.Desktop;
 
 internal sealed class WorkspaceSettingsWindow : Window
 {
+    public event Action? GuidedSetup;
     public WorkspaceSettingsWindow(MainWindowViewModel model, bool showComponents = false)
     {
         Title = "Workspace settings"; Width = 760; Height = 790; MinWidth = 540; MinHeight = 470;
@@ -23,15 +24,18 @@ internal sealed class WorkspaceSettingsWindow : Window
         Avalonia.Automation.AutomationProperties.SetName(theme, "Colour theme");
         Avalonia.Automation.AutomationProperties.SetName(hash, "Concurrent hash reads");
         Avalonia.Automation.AutomationProperties.SetName(visual, "Concurrent visual reads");
+        var setup = new Button { Content = "Guided setup" };
+        setup.Click += (_, _) => { Close(); GuidedSetup?.Invoke(); };
         var status = new TextBlock { TextWrapping = TextWrapping.Wrap, Text = "Optional installed components can be configured here. Component and performance changes apply on reopening the workspace." };
         var capability = new TextBlock { TextWrapping = TextWrapping.Wrap, Text = "Checking local capabilities…" };
         var components = new StackPanel { Spacing = 6 }; var fields = new Dictionary<string, TextBox>();
         foreach (var (key, label) in WorkspacePreferences.ComponentNames)
         {
             var configured = Environment.GetEnvironmentVariable(key);
-            var field = new TextBox { PlaceholderText = label, Text = prefs.Components?.GetValueOrDefault(key) ?? (File.Exists(configured) || Directory.Exists(configured) ? configured : "") };
+            var field = new TextBox { PlaceholderText = label, Text = prefs.Components?.GetValueOrDefault(key) ?? configured ?? "",
+                IsReadOnly = WorkspacePreferences.IsEnvironmentOverride(key) };
             Avalonia.Automation.AutomationProperties.SetName(field, label); fields[key] = field;
-            var browse = new Button { Content = "Browse" }; var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { field, browse } }; Grid.SetColumn(browse, 1);
+            var browse = new Button { Content = "Browse", IsEnabled = !field.IsReadOnly }; var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { field, browse } }; Grid.SetColumn(browse, 1);
             Avalonia.Automation.AutomationProperties.SetName(browse, "Browse " + label);
             var fileComponent = key is "PHOTOARCHIVE_EXIFTOOL" or "PHOTOARCHIVE_FACE_MODEL" or "PHOTOARCHIVE_FACIAL_MODEL";
             string description = key switch
@@ -54,7 +58,7 @@ internal sealed class WorkspaceSettingsWindow : Window
                 var exists = fileComponent ? File.Exists(effective) : Directory.Exists(effective);
                 var ready = key switch
                 {
-                    "PHOTOARCHIVE_EXIFTOOL" => File.Exists(activePath),
+                    "PHOTOARCHIVE_EXIFTOOL" => false,
                     "PHOTOARCHIVE_CLIP_MODEL" => model.Semantic is not null,
                     "PHOTOARCHIVE_OCR_DATA" => model.Ocr is not null,
                     "PHOTOARCHIVE_FACE_MODEL" => model.Faces is not null,
@@ -67,7 +71,7 @@ internal sealed class WorkspaceSettingsWindow : Window
                     !exists ? "Configured but unavailable. Check the selected file or folder." :
                     !string.Equals(effective, activePath, StringComparison.OrdinalIgnoreCase) ? "Path available. Save settings and reopen the workspace to activate it." :
                     ready ? "Available and ready. Use Process folder to analyse your photographs." :
-                    "Path available, but readiness is unconfirmed. Reopen and check Installed capabilities in Process folder.";
+                    "Path available. Check readiness in Components.";
                 if (overridden) setting += prefs.Mode == ExperienceMode.Simple
                     ? " A launch setting controls this component. Ask your supplier before changing it."
                     : $" Environment override active ({key}). Saved values apply after it is removed.";
@@ -90,22 +94,36 @@ internal sealed class WorkspaceSettingsWindow : Window
         Avalonia.Automation.AutomationProperties.SetName(backup, "Default independent backup folder");
         chooseBackup.Click += async (_, _) => { var path = (await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Default backup folder" })).FirstOrDefault()?.TryGetLocalPath(); if (path is not null) backup.Text = path; };
         var save = new Button { Content = "Save workspace settings" }; var reopen = new Button { Content = "Reopen workspace to apply components" }; var other = new Button { Content = "Create / open another workspace" };
-        save.Click += (_, _) =>
+        var validation = new CancellationTokenSource();
+        Closed += (_, _) => validation.Cancel();
+        save.Click += async (_, _) =>
         {
             try
             {
-                var paths = fields.ToDictionary(x => x.Key, x => (x.Value.Text ?? "").Trim());
-                foreach (var (key, path) in paths)
+                var current = WorkspacePreferences.Active;
+                var paths = new Dictionary<string, string>(current.Components ?? []);
+                var changed = fields.Where(x => !x.Value.IsReadOnly && (x.Value.Text ?? "").Trim() != (prefs.Components?.GetValueOrDefault(x.Key) ?? "")).ToArray();
+                save.IsEnabled = false;
+                status.Text = "Checking the selected installations…";
+                foreach (var (key, field) in changed)
                 {
-                    if (path.Length == 0) continue;
-                    var exists = key is "PHOTOARCHIVE_EXIFTOOL" or "PHOTOARCHIVE_FACE_MODEL" or "PHOTOARCHIVE_FACIAL_MODEL" ? File.Exists(path) : Directory.Exists(path);
-                    if (!Path.IsPathFullyQualified(path) || !exists) throw new InventoryPolicyException("Select an existing absolute path for " + WorkspacePreferences.ComponentNames[key] + ".");
+                    var path = (field.Text ?? "").Trim();
+                    if (path.Length > 0)
+                    {
+                        var host = Path.Combine(AppContext.BaseDirectory, "PhotoArchive.Desktop.exe");
+                        var check = await Task.Run(() => LocalComponents.InspectAsync(key, path, host, true, validation.Token));
+                        validation.Token.ThrowIfCancellationRequested();
+                        if (!check.Valid) throw new InventoryPolicyException(WorkspacePreferences.ComponentNames[key] + " · " + check.Message);
+                    }
+                    paths[key] = path;
                 }
                 if (!string.IsNullOrWhiteSpace(backup.Text) && (!Path.IsPathFullyQualified(backup.Text) || !Directory.Exists(backup.Text))) throw new InventoryPolicyException("Select an existing backup folder.");
-                var selected = new WorkspacePreferences((ExperienceMode)mode.SelectedIndex, theme.SelectedItem as string ?? "System", WorkspacePreferences.Active.WelcomeCompleted, paths, (int)(hash.Value ?? 1), (int)(visual.Value ?? 1), backup.Text);
+                var selected = new WorkspacePreferences((ExperienceMode)mode.SelectedIndex, theme.SelectedItem as string ?? "System", current.WelcomeCompleted, paths, (int)(hash.Value ?? 1), (int)(visual.Value ?? 1), backup.Text, current.Draft);
                 WorkspacePreferences.Save(model.Workspace, selected); model.RefreshExperience(); ApplyTheme(); status.Text = "Settings saved. Reopen the workspace to apply component and performance changes.";
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InventoryPolicyException or ArgumentException) { status.Text = e is InventoryPolicyException ? e.Message : "Settings could not be saved. Check the workspace and component paths."; }
+            catch (OperationCanceledException) { }
+            finally { save.IsEnabled = true; }
         };
         void Launch(string workspace)
         {
@@ -120,7 +138,7 @@ internal sealed class WorkspaceSettingsWindow : Window
             return new ScrollViewer { Content = panel, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
         }
         var general = new TabItem { Header = "Workspace", Content = Section(
-            new TextBlock { Text = "Local workspace", FontWeight = FontWeight.SemiBold }, new SelectableTextBlock { Text = model.Workspace, TextWrapping = TextWrapping.Wrap }, other,
+            new TextBlock { Text = "Local workspace", FontWeight = FontWeight.SemiBold }, new SelectableTextBlock { Text = model.Workspace, TextWrapping = TextWrapping.Wrap }, other, setup,
             new TextBlock { Text = "Experience mode", FontWeight = FontWeight.SemiBold }, mode,
             new TextBlock { Text = "Simple shows the main library workflows. Advanced exposes specialist tools; Developer includes technical evidence.", TextWrapping = TextWrapping.Wrap },
             new TextBlock { Text = "Colour theme", FontWeight = FontWeight.SemiBold }, theme,

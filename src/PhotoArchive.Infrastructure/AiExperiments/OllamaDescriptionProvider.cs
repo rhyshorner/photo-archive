@@ -8,6 +8,8 @@ namespace PhotoArchive.Infrastructure.AiExperiments;
 
 public sealed class OllamaDescriptionProvider : ILocalDescriptionProvider, IDisposable
 {
+    public const string StandardModel = "qwen3-vl:4b-instruct-q4_K_M";
+    public const string LightweightModel = "qwen3-vl:2b-instruct-q4_K_M";
     private const string Provider = "photoarchive.ollama-local";
     private const string ProviderVersion = "1";
     private const int EnvelopeLimit = 1024 * 1024;

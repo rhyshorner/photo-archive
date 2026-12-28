@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{32}$')][string]$Run
+    [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{32}$')][string]$Run,
+    [switch]$Components
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot\..\..").Path
@@ -10,7 +11,9 @@ $exif = Join-Path $root '.artifacts\exiftool\exiftool-13.66_64\exiftool.exe'
 $clip = Join-Path $root '.artifacts\semantic-model\clip-vit-base-patch32'
 $workspace = Join-Path $evidence 'gallery\catalogue'
 $diagnosticWorkspace = Join-Path $evidence 'diagnostics\catalogue'
-foreach ($folder in $evidence,$workspace,$diagnosticWorkspace) {
+$folders = @($evidence,$diagnosticWorkspace)
+if (!$Components) { $folders += $workspace }
+foreach ($folder in $folders) {
     if (!(Test-Path -LiteralPath $folder) -or ((Get-Item -LiteralPath $folder).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
         throw 'Expected a fresh, local synthetic acceptance run.'
     }
@@ -62,8 +65,18 @@ function Check-Hashes($scenario) {
     }
 }
 
+if ($Components) {
+    . "$PSScriptRoot\Registration.ps1"
+    . "$PSScriptRoot\Components.ps1"
+    Test-ComponentSetup
+    Check-Hashes 'diagnostics'
+    return
+}
+
 Start-Desktop (Join-Path $evidence 'empty') '' $exe
 try {
+    Find-Control 'Skip setup' 10 Button | Out-Null
+    Invoke-Control 'Skip setup'
     Find-Control 'Add photographs' 10 Button | Out-Null
     Capture 'empty'
     Invoke-Control 'Add photographs'
@@ -111,8 +124,11 @@ try {
     Choose-Option 'Search mode' 'Visual meaning'
     Find-Control 'Configure components' 4 Button | Out-Null
     Invoke-Control 'Configure components'
+    Find-Control 'Advanced configuration' 5 Button | Out-Null
+    Invoke-Control 'Advanced configuration'
     Find-Control 'Local CLIP model folder' 5 Edit | Out-Null
     Close-Dialog 'Workspace settings'
+    Invoke-Control 'All photographs'
     Choose-Option 'Search mode' 'Text'
     Invoke-Control 'Settings'
     Choose-Option 'Colour theme' 'Light'
@@ -182,7 +198,6 @@ try {
     Find-Control 'gamma.png' 5 ListItem | Out-Null
     $dialogs = [ordered]@{
         'Process photographs' = 'Process folder'
-        Components = 'Workspace settings'
         'Review and recovery' = 'Review and archive management'
     }
     foreach ($route in $dialogs.Keys) {

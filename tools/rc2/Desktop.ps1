@@ -17,7 +17,7 @@ function Start-Desktop([string]$workspace, [string]$clip = '', [string]$executab
     foreach ($key in @($info.EnvironmentVariables.Keys)) {
         if ($key -like 'PHOTOARCHIVE_*' -or $key -like 'OLLAMA_*') { $info.EnvironmentVariables.Remove($key) }
     }
-    $info.EnvironmentVariables['PHOTOARCHIVE_EXIFTOOL'] = $exif
+    if ($exif) { $info.EnvironmentVariables['PHOTOARCHIVE_EXIFTOOL'] = $exif }
     if ($clip) { $info.EnvironmentVariables['PHOTOARCHIVE_CLIP_MODEL'] = $clip }
     $script:desktop = [Diagnostics.Process]::Start($info)
 }
@@ -62,11 +62,15 @@ function Find-Control([string]$name, [int]$seconds = 10, [string]$kind = '') {
     $until = [DateTime]::UtcNow.AddSeconds($seconds)
     $condition = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, $name)
     do {
-        $matchesFound = @(foreach ($window in Windows) {
-            $window.FindAll('Descendants', $condition) | Where-Object {
-                !$kind -or $_.Current.ControlType.ProgrammaticName -eq "ControlType.$kind"
-            }
-        })
+        try {
+            $matchesFound = @(foreach ($window in Windows) {
+                $window.FindAll('Descendants', $condition) | Where-Object {
+                    !$kind -or $_.Current.ControlType.ProgrammaticName -eq "ControlType.$kind"
+                }
+            })
+        } catch [System.Runtime.InteropServices.COMException] {
+            $matchesFound = @()
+        }
         if ($matchesFound.Count -eq 1) { return $matchesFound[0] }
         if ($desktop.HasExited) { throw 'Desktop exited' }
         Start-Sleep -Milliseconds 200

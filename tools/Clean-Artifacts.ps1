@@ -168,7 +168,7 @@ if ($DevelopmentBuilds) {
 } elseif ($AcceptanceRun) {
     # An isolated run never selects other builds, releases, fixtures or evidence.
     if ($GalleryFixtures) {
-        foreach ($name in @('gallery','diagnostics','empty')) {
+        foreach ($name in @('gallery','diagnostics','empty','setup','onboarding','sample')) {
             $fixture = ".artifacts/rc3-acceptance/$AcceptanceRun/$name"
             Assert-PlainPath (Join-Path $root $fixture)
             if (Test-Path -LiteralPath (Join-Path $root "$fixture/.cleanup-disposable") -PathType Leaf) {
@@ -283,7 +283,8 @@ foreach ($candidate in $candidates) {
         $size = [long]0
         $gallery = $candidate.Kind -eq 'Gallery'
         $baseline = $null
-        if ($gallery -and (Split-Path $path -Leaf) -ne 'empty') {
+        $fixtureName = Split-Path $path -Leaf
+        if ($gallery -and $fixtureName -in @('gallery','diagnostics','sample')) {
             $baselinePath = Join-Path $path 'baseline.json'
             if (!(Test-Path -LiteralPath $baselinePath -PathType Leaf)) { throw 'Missing gallery baseline.' }
             $baseline = Get-Content -LiteralPath $baselinePath -Raw | ConvertFrom-Json
@@ -292,15 +293,24 @@ foreach ($candidate in $candidates) {
             $size += $file.Length
             $local = $file.FullName.Substring($path.Length)
             if ($gallery) {
-                if ($local -match '^\\(archive|rendering)\\[^\\]+\.(jpg|png)$') {
+                if ($local -match '^\\(archive|rendering)\\[^\\]+\.(jpg|png)$' -or ($fixtureName -eq 'sample' -and $local -eq '\gamma.png')) {
                     $entry = $baseline.PSObject.Properties[$file.Name]
                     if (!$entry -or (Get-FileHash -LiteralPath $file.FullName).Hash -ne $entry.Value) { $unsafe = $true }
-                } elseif ($local -eq '\catalogue\workspace-settings.json') {
+                } elseif ($local -eq '\catalogue\workspace-settings.json' -or ($fixtureName -in @('setup','onboarding') -and $local -eq '\workspace-settings.json')) {
                     $settings = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json
                     $exif = Join-Path $artifacts 'exiftool\exiftool-13.66_64\exiftool.exe'
-                    if ($settings.DefaultBackup -or @($settings.Components.PSObject.Properties | Where-Object {
-                        $_.Value -and ($_.Name -ne 'PHOTOARCHIVE_EXIFTOOL' -or $_.Value -ne $exif)
+                    $clip = Join-Path $artifacts 'semantic-model\clip-vit-base-patch32'
+                    $english = Join-Path $path 'components\english-87416418657359cb625c412a48b6e1d6d41c29bd'
+                    if ($settings.DefaultBackup -or $settings.Draft -or @($settings.Components.PSObject.Properties | Where-Object {
+                        $_.Value -and !(($_.Name -eq 'PHOTOARCHIVE_EXIFTOOL' -and $_.Value -eq $exif) -or
+                            ($_.Name -eq 'PHOTOARCHIVE_CLIP_MODEL' -and $_.Value.Replace('/','\') -eq $clip) -or
+                            ($_.Name -eq 'PHOTOARCHIVE_OCR_DATA' -and $_.Value -eq $english))
                     }).Count) { $unsafe = $true }
+                } elseif ($fixtureName -in @('setup','onboarding') -and $local -eq '\operations.jsonl') {
+                    $events = @(Get-Content -LiteralPath $file.FullName | ForEach-Object { (ConvertFrom-Json $_).Event })
+                    if ($events.Count -ne 2 -or $events[0].Outcome -ne 'Claimed' -or $events[1].Outcome -ne 'Completed' -or $events[1].Errors) { $unsafe = $true }
+                } elseif ($fixtureName -eq 'onboarding' -and $local -eq '\components\english-87416418657359cb625c412a48b6e1d6d41c29bd\eng.traineddata') {
+                    if ((Get-FileHash -LiteralPath $file.FullName).Hash -ne '7D4322BD2A7749724879683FC3912CB542F19906C83BCC1A52132556427170B2') { $unsafe = $true }
                 } elseif ($local -notmatch '^\\(\.cleanup-disposable|baseline\.json|catalogue\\catalogue\.sqlite|catalogue\.sqlite)$') {
                     $unsafe = $true
                 }

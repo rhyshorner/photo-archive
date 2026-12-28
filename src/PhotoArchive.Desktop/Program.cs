@@ -58,20 +58,20 @@ internal static class Program
                 if (PhotoArchive.Infrastructure.AiExperiments.ClipSemanticProvider.ConfiguredFolder is { } modelFolder)
                 {
                     try { semanticProvider = new(modelFolder); }
-                    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or Microsoft.ML.OnnxRuntime.OnnxRuntimeException)
+                    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or Microsoft.ML.OnnxRuntime.OnnxRuntimeException or DllNotFoundException or TypeInitializationException or BadImageFormatException)
                     { diagnostics.TraceEvent(TraceEventType.Warning, 3, "Local semantic model unavailable ({0}).", exception.GetType().Name); }
                 }
                 var faceAvailability="Face detection unavailable: configure PHOTOARCHIVE_FACE_MODEL after approved acquisition. No automatic downloads.";
                 if(Environment.GetEnvironmentVariable("PHOTOARCHIVE_FACE_MODEL") is {Length:>0} faceFile)
                 {
                     try{faceProvider=new(faceFile);faceAvailability="Local YuNet detector available. Detection only, no identity recognition.";}
-                    catch(Exception error)when(error is IOException or UnauthorizedAccessException or Microsoft.ML.OnnxRuntime.OnnxRuntimeException){faceAvailability="Face detection unavailable: local model missing, invalid or incompatible.";}
+                    catch(Exception error)when(error is IOException or UnauthorizedAccessException or InvalidDataException or Microsoft.ML.OnnxRuntime.OnnxRuntimeException or DllNotFoundException or TypeInitializationException or BadImageFormatException){faceAvailability="Face detection unavailable: local model missing, invalid or incompatible.";}
                 }
                 var facialAvailability="Facial embeddings unavailable: configure PHOTOARCHIVE_FACIAL_MODEL after approved acquisition. No automatic downloads.";
                 if(Environment.GetEnvironmentVariable("PHOTOARCHIVE_FACIAL_MODEL") is {Length:>0} facialFile)
                 {
                     try{facialProvider=new(facialFile);facialAvailability="Local SFace embedding model available. Similarity candidates require human review; no identity confirmation.";}
-                    catch(Exception error)when(error is IOException or UnauthorizedAccessException or Microsoft.ML.OnnxRuntime.OnnxRuntimeException){facialAvailability="Facial embeddings unavailable: local model missing, invalid or incompatible.";}
+                    catch(Exception error)when(error is IOException or UnauthorizedAccessException or InvalidDataException or Microsoft.ML.OnnxRuntime.OnnxRuntimeException or DllNotFoundException or TypeInitializationException or BadImageFormatException){facialAvailability="Facial embeddings unavailable: local model missing, invalid or incompatible.";}
                 }
                 var facialWorker=new PhotoArchive.Infrastructure.AiExperiments.FacialWorker(catalogue,files,observedFiles,facialProvider);
                 var faceWorker=new PhotoArchive.Infrastructure.AiExperiments.FaceWorker(catalogue,files,observedFiles,faceProvider);

@@ -29,7 +29,7 @@ public sealed class ClipSemanticProvider : ISemanticProvider, IDisposable
         foreach (var (file, expected) in hashes)
         {
             using var stream = File.OpenRead(Path.Combine(folder, file));
-            if (!string.Equals(Convert.ToHexStringLower(SHA256.HashData(stream)), expected, StringComparison.Ordinal))
+            if (stream.Length > 100_000_000 || !string.Equals(Convert.ToHexStringLower(SHA256.HashData(stream)), expected, StringComparison.Ordinal))
                 throw new InvalidDataException("CLIP model or tokenizer checksum differs from the qualified package.");
         }
         var digest = Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(string.Join("|", hashes.Values))));

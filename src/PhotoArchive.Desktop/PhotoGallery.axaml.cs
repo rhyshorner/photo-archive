@@ -95,7 +95,11 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
         {
             if (last is not null && similarity is null) await LoadAsync();
         };
-        Configure.Click += async (_, _) => await new WorkspaceSettingsWindow(main.Model, true).ShowDialog(Owner);
+        Configure.Click += async (_, _) =>
+        {
+            if (contextual) await new WorkspaceSettingsWindow(main.Model, true).ShowDialog(Owner);
+            else main.Model.Tab = 10;
+        };
         AddFolder.Click += async (_, _) => await main.AddFolderAsync();
         Filters.Click += async (_, _) =>
         {

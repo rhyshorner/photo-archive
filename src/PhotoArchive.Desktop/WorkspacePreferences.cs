@@ -4,8 +4,13 @@ using PhotoArchive.Application.Inventory;
 namespace PhotoArchive.Desktop;
 
 internal enum ExperienceMode { Simple, Advanced, Developer }
+internal sealed record SetupFolder(string Path, string Name, bool Recursive)
+{
+    public override string ToString() => $"{Name} · {Path}" + (Recursive ? " · Include subfolders" : "");
+}
+internal sealed record SetupDraft(SetupFolder[] Folders, string[] Capabilities, bool Discover);
 internal sealed record WorkspacePreferences(ExperienceMode Mode = ExperienceMode.Simple, string Theme = "System", bool WelcomeCompleted = false,
-    Dictionary<string, string>? Components = null, int HashReaders = 1, int VisualReaders = 1, string? DefaultBackup = null)
+    Dictionary<string, string>? Components = null, int HashReaders = 1, int VisualReaders = 1, string? DefaultBackup = null, SetupDraft? Draft = null)
 {
     public static readonly IReadOnlyDictionary<string, string> ComponentNames = new Dictionary<string, string>
     {
@@ -14,8 +19,9 @@ internal sealed record WorkspacePreferences(ExperienceMode Mode = ExperienceMode
         ["PHOTOARCHIVE_GEO_PACK"] = "Worldwide offline geography pack", ["PHOTOARCHIVE_AU_GEO_PACK"] = "Australian offline geography pack"
     };
     public static WorkspacePreferences Active { get; private set; } = new();
+    public static bool FirstLaunch { get; private set; }
     private static readonly HashSet<string> AppliedVariables = new(StringComparer.Ordinal);
-    public static bool IsEnvironmentOverride(string key) => Environment.GetEnvironmentVariable(key) is not null && !AppliedVariables.Contains(key);
+    public static bool IsEnvironmentOverride(string key) => !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(key)) && !AppliedVariables.Contains(key);
     private static string FilePath(string workspace) => Path.Combine(ArchivePaths.NormalizeRoot(workspace), "workspace-settings.json");
     private static void CheckPath(string path)
     {
@@ -28,6 +34,7 @@ internal sealed record WorkspacePreferences(ExperienceMode Mode = ExperienceMode
         try
         {
             var path = FilePath(workspace); CheckPath(path);
+            FirstLaunch = !File.Exists(path) && !File.Exists(Path.Combine(Path.GetDirectoryName(path)!, "catalogue.sqlite"));
             if (!File.Exists(path) || new FileInfo(path).Length > 64 * 1024) return Active = new();
             var value = JsonSerializer.Deserialize<WorkspacePreferences>(File.ReadAllText(path));
             Active = value is null || !Enum.IsDefined(value.Mode) || value.Theme is not ("System" or "Light" or "Dark") || value.HashReaders is < 1 or > 4 || value.VisualReaders is < 1 or > 2 ? new() : value;
@@ -47,8 +54,17 @@ internal sealed record WorkspacePreferences(ExperienceMode Mode = ExperienceMode
         var path = FilePath(workspace); CheckPath(path);
         if (!Directory.Exists(workspace)) throw new InventoryPolicyException("Open a valid workspace before saving settings.");
         var stage = Path.Combine(workspace, "settings-" + Guid.NewGuid().ToString("N") + ".tmp");
-        using (var stream = new FileStream(stage, FileMode.CreateNew, FileAccess.Write, FileShare.None)) { JsonSerializer.Serialize(stream, value, new JsonSerializerOptions { WriteIndented = true }); stream.Flush(true); }
-        File.Move(stage, path, overwrite: true); Active = value;
+        try
+        {
+            using (var stream = new FileStream(stage, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                JsonSerializer.Serialize(stream, value, new JsonSerializerOptions { WriteIndented = true });
+                stream.Flush(true);
+            }
+            File.Move(stage, path, overwrite: true);
+            Active = value;
+        }
+        finally { if (File.Exists(stage)) File.Delete(stage); }
     }
 
     public static bool OpenWorkspace(string path)

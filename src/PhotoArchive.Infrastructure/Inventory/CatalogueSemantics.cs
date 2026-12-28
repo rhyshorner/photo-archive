@@ -6,6 +6,18 @@ namespace PhotoArchive.Infrastructure.Inventory;
 
 public sealed partial class SqliteCatalogue
 {
+    public long CurrentSemanticCount(EmbeddingSpace space)
+    {
+        using var connection = Open();
+        using var command = Command(connection, """
+            SELECT COUNT(*) FROM semantic_current c
+            JOIN semantic_runs r ON r.id=c.run_id JOIN semantic_inputs v ON v.space=r.space AND v.input_identity=r.input_identity
+            JOIN occurrences i ON i.id=c.occurrence_id JOIN sources s ON s.id=i.source_id
+            WHERE c.space=@space AND r.revision=i.revision AND i.binding=s.binding AND i.last_job>=s.authoritative_job
+            """, ("space", space.Key));
+        return (long)command.ExecuteScalar()!;
+    }
+
     public (string Identity, float[] Vector)? CurrentSemanticInput(Guid occurrence, EmbeddingSpace space)
     {
         using var connection = Open();
