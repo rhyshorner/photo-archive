@@ -48,7 +48,7 @@ internal sealed class OperationPanel : UserControl, IDisposable
             var plan = Record.Plan;
             var summary = plan.ReviewVersion is null ? "" : $"\nReview #{plan.ReviewVersion} · {plan.Fields}";
             return $"{StateLabel(Record)}{(Older ? " · Older alternative" : "")}\n{OperationLabel(plan)} · {plan.Files[0].Source.Path}\n" +
-                $"To {OutputPath(plan)}{summary}\n{plan.CreatedAt.ToLocalTime():g} · {plan.Id.ToString("N")[..8]}";
+                $"To {OutputPath(plan)}{summary}\n{PhotoArchive.Application.Inventory.ProcessingFeedback.OperationTime(plan.CreatedAt)} · {plan.Id.ToString("N")[..8]}";
         }
     }
 
@@ -109,6 +109,7 @@ internal sealed class OperationPanel : UserControl, IDisposable
     private readonly Button cancel = new() { Content = "Cancel", IsEnabled = false };
     private readonly Button dismiss = new() { Content = "Dismiss draft", IsVisible = false };
     private readonly TextBlock requirement = new() { FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
+    private readonly Button alternative = new() { Content = "Preview separate XMP", IsVisible = false };
     private readonly Button prepare = new() { Content = "Preview changes", Classes = { "accent" } };
     private readonly StackPanel configuration = new() { Spacing = 8, Margin = new Thickness(0, 0, 10, 0) };
     private readonly StackPanel review = new() { Spacing = 6 };
@@ -165,8 +166,14 @@ internal sealed class OperationPanel : UserControl, IDisposable
         cancel.Click += (_, _) => running?.Cancel();
         approval.IsCheckedChanged += (_, _) => { if (approval.IsChecked == true) restoreApproval.IsChecked = false; EnableActions(); };
         restoreApproval.IsCheckedChanged += (_, _) => { if (restoreApproval.IsChecked == true) approval.IsChecked = false; EnableActions(); };
+        alternative.Click += async (_, _) =>
+        {
+            if (Busy || !alternative.IsVisible) return;
+            operation.SelectedIndex = choices.FindIndex(c => c.Kind == ArchiveOperationKind.Sidecar);
+            await PrepareAsync();
+        };
         var footer = new StackPanel { Spacing = 6, Children = { requirement, approval, restoreApproval, new WrapPanel {
-            ItemSpacing = 8, LineSpacing = 4, Children = { execute, restore, cancel } }, status } };
+            ItemSpacing = 8, LineSpacing = 4, Children = { execute, restore, cancel, alternative, UserGuide.Link(Recovery ? 16 : Publishing ? 14 : 15, "Guide") } }, status } };
         review.Children.AddRange([evidence, warning, details]);
         preview.PlaceholderText = Recovery ? "Select a saved plan to inspect its status and paths." :
             "Preview changes to see exact source, output and backup paths. Review the proposed result before approving.";
@@ -315,6 +322,7 @@ internal sealed class OperationPanel : UserControl, IDisposable
 
     private void InvalidatePlan()
     {
+        alternative.IsVisible = false;
         inspection?.Cancel();
         inspected = [];
         eligible = false;
@@ -481,6 +489,15 @@ internal sealed class OperationPanel : UserControl, IDisposable
                         (Publishing ? ObservedValues(metadata[photo.Id].Observed, selected) : "") +
                         (created.Count == 0 ? "" : $"\n{created.Count} earlier drafts remain in Review and recovery. No files changed.");
                     status.Text = "Preview stopped. Resolve the issue and preview again.";
+                    if (choice.Kind is ArchiveOperationKind.EmbeddedJpegCopy or ArchiveOperationKind.EmbeddedJpegReplace &&
+                        e is InventoryPolicyException { SuggestSidecarPreview: true })
+                    {
+                        alternative.IsVisible = true;
+                        preview.Text = "PhotoArchive cannot safely embed these details. This alone does not mean the picture is damaged. " +
+                            "Both JPEG methods need a compatible metadata area. A separate XMP beside the photograph keeps the original unchanged. " +
+                            "Preview again to check compatibility and review the destination. Fresh approval is required.\n\n" + preview.Text;
+                        status.Text = "Embedding unavailable · check a separate XMP with the same fields.";
+                    }
                     return;
                 }
             }

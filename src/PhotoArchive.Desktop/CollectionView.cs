@@ -234,14 +234,23 @@ internal sealed class CollectionView : UserControl, IDisposable
         pack = map?.Identity;
         feedback.Text = map?.Available == true ? "Offline map ready. Place names derived from map data are approximate."
             : "Offline map data is missing. Open Components to choose a pack. Recorded locations remain available.";
+        var counts = await Task.Run(() => store.LocationCoverage(pack, token), token);
+        token.ThrowIfCancellationRequested();
+        feedback.Text += "\nOnly recorded GPS with a supported coordinate reference can be plotted. Unknown or unsupported references stay unplaced."
+            + " Confirming a place adds a name, not precise GPS. Suggestions and confirmations can overlap other counts.";
+        if (counts[LocationScope.Unprocessed] > 0)
+            feedback.Text += " For waiting photos, run Read photograph information.";
+        cards.Children.Add(UserGuide.Link(10, "Location help"));
         foreach (var (title, filter) in new[]
         {
-            ("Recorded GPS", LocationScope.Recorded), ("Suggested locations", LocationScope.Suggested),
+            ("Recorded GPS · plottable", LocationScope.Recorded),
+            ("Recorded · unknown or unsupported reference", LocationScope.UnsupportedCoordinates),
+            ("Confirmed places", LocationScope.Confirmed), ("Suggested locations", LocationScope.Suggested),
             ("No recorded location", LocationScope.Missing), ("Uncertain or conflicting", LocationScope.Uncertain),
             ("Awaiting location processing", LocationScope.Unprocessed)
         })
         {
-            var button = Action(title, () => OpenGalleryAsync(title, location: filter));
+            var button = Action($"{title} · {counts[filter]:N0}", () => OpenGalleryAsync(title, location: filter));
             cards.Children.Add(button);
         }
     }

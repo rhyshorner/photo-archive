@@ -22,6 +22,31 @@ public sealed record ProcessingStep(JobKind Kind, string? RequiredFor);
 
 public static class ProcessingPlan
 {
+    public static IReadOnlyDictionary<JobKind, string> Omissions(IEnumerable<JobKind> selection,
+        ProcessingCoverage coverage, IReadOnlyDictionary<JobKind, string> problems)
+    {
+        var omitted = new Dictionary<JobKind, string>(problems);
+        var discovery = selection.Contains(JobKind.Inventory);
+        foreach (var kind in selection)
+        {
+            var steps = Resolve(discovery ? [kind, JobKind.Inventory] : [kind], coverage);
+            foreach (var step in steps.Where(s => problems.ContainsKey(s.Kind)))
+                omitted.TryAdd(kind, $"Requires {step.Kind switch
+                {
+                    JobKind.Metadata => "photograph information",
+                    JobKind.FaceDetection => "face detection",
+                    JobKind.FacialEmbeddings => "face comparison",
+                    _ => "a missing tool"
+                }}. {problems[step.Kind]}");
+        }
+        // A prerequisite may only have been added for an operation that cannot run.
+        var remaining = Resolve(selection.Except(omitted.Keys), coverage);
+        foreach (var step in Resolve(selection, coverage))
+            if (!remaining.Any(s => s.Kind == step.Kind))
+                omitted.TryAdd(step.Kind, "Only needed for another omitted operation.");
+        return omitted;
+    }
+
     public static IReadOnlyList<JobKind> Select(ProcessingPreset preset, Func<JobKind, bool> configured)
     {
         var basic = new[] { JobKind.Inventory, JobKind.Metadata };

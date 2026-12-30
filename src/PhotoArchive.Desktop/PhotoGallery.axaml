@@ -173,7 +173,7 @@
         <Border Background="{DynamicResource LibrarySurface}" CornerRadius="6">
           <Grid>
             <Image x:Name="Preview" Stretch="Uniform" AutomationProperties.Name="Selected photograph preview" />
-            <TextBlock x:Name="PreviewMessage" Classes="muted" TextWrapping="Wrap" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <TextBlock x:Name="PreviewMessage" Margin="18" AutomationProperties.LiveSetting="Polite" Classes="muted" TextWrapping="Wrap" HorizontalAlignment="Center" VerticalAlignment="Center" />
           </Grid>
         </Border>
         <ScrollViewer Grid.Column="1" x:Name="DetailsScroll" HorizontalScrollBarVisibility="Disabled">
@@ -181,6 +181,11 @@
             <TextBlock x:Name="FileName" Classes="section detail" />
             <TextBlock x:Name="Information" Classes="detail" />
             <TextBlock x:Name="Warnings" Classes="detail" Foreground="{DynamicResource LibraryAccent}" />
+            <WrapPanel x:Name="PreviewActions" ItemSpacing="6" LineSpacing="6" IsVisible="False">
+              <Button x:Name="RetryPreview" Content="Retry preview"/>
+              <Button x:Name="SourceInfo" Content="Source information"/>
+              <Button x:Name="PreviewDetails" Content="View details"/>
+            </WrapPanel>
             <Button x:Name="Review" Content="Edit photograph details" Classes="accent" HorizontalAlignment="Stretch" />
             <WrapPanel ItemSpacing="6" LineSpacing="6">
               <Button x:Name="PublishDetail" Content="Publish metadata" />

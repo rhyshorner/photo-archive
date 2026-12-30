@@ -4,6 +4,8 @@
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
   </PropertyGroup>
   <ItemGroup>
+    <Content Include="../../docs/user-guide/*.md" Exclude="../../docs/user-guide/usability-observations.md"
+             Link="user-guide/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />
     <ProjectReference Include="../PhotoArchive.Application/PhotoArchive.Application.csproj" />
     <ProjectReference Include="../PhotoArchive.Infrastructure/PhotoArchive.Infrastructure.csproj" />
     <!-- Keep Avalonia's build telemetry task out of the build. -->

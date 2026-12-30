@@ -27,6 +27,7 @@ internal sealed partial class MainWindow : Window
     {
         InitializeComponent();
         Glossary.Children.AddRange([
+            UserGuide.Link(),
             SetupHelp.Explain("discovery and workspace", SetupHelp.Library),
             SetupHelp.Explain("components", SetupHelp.Choices),
             SetupHelp.Explain("local AI and faces", SetupHelp.Intelligence),
@@ -142,16 +143,18 @@ internal sealed partial class MainWindow : Window
     }
 
     private async void RegisterSource(object? sender, RoutedEventArgs args) => await Model.RegisterAsync();
-    private void DescribeFolder(object? sender, RoutedEventArgs args) => Process(Model.SelectedSource?.Id);
+    private void DescribeFolder(object? sender, RoutedEventArgs args) => Process(sender is Button { Tag: "14" }
+        ? Model.Tab == 0 ? gallery?.ContextSource : null
+        : Model.SelectedSource?.Id);
 
-    internal void Process(Guid? source, string folder = "", JobKind? focus = null, bool recursive = false)
+    internal void Process(Guid? source, string folder = "", JobKind? focus = null, bool recursive = false, ProcessingActivity? retry = null)
     {
         if (Model.Descriptions is not SqliteCatalogue store) return;
         processing ??= new ProcessingPanel(this, store);
         ProcessingHost.Content = processing;
         var from = Model.Tab;
         Model.Tab = 14;
-        processing.Open(from, source, folder, focus, recursive);
+        processing.Open(from, source, folder, focus, recursive, retry);
     }
 
     internal void OpenProcessingComponents()

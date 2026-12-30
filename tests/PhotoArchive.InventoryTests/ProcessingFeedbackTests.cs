@@ -6,6 +6,35 @@ namespace PhotoArchive.InventoryTests;
 public sealed class ProcessingFeedbackTests
 {
     [Fact]
+    public void Local_operation_times_distinguish_midnight_and_repeated_daylight_saving_hour()
+    {
+        var zone = TimeZoneInfo.FindSystemTimeZoneById("AUS Eastern Standard Time");
+        var utc = new DateTimeOffset(2026, 4, 4, 15, 30, 0, TimeSpan.Zero);
+        Assert.Equal("2026-04-05 02:30:00 +11:00", ProcessingFeedback.OperationTime(utc, zone));
+        Assert.Equal("2026-04-05 02:30:00 +10:00", ProcessingFeedback.OperationTime(utc.AddHours(1), zone));
+        Assert.Equal("2026-04-04 15:30:00 +00:00", ProcessingFeedback.OperationTime(utc, TimeZoneInfo.Utc));
+        Assert.Equal("—", ProcessingFeedback.OperationTime(null, zone));
+        var capture = TemporalLocationTests.Record(Guid.NewGuid(), 0, false, zoned: false);
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, capture.Assertions.Single().Value.GetProperty("offset").ValueKind);
+    }
+
+    [Fact]
+    public void Reduced_plan_excludes_dependencies_and_retry_distinguishes_limits()
+    {
+        var coverage = new ProcessingCoverage(6, 6, 0, 0, false, 6, 6);
+        var omitted = ProcessingPlan.Omissions(Enum.GetValues<JobKind>(), coverage,
+            new Dictionary<JobKind, string> { [JobKind.FaceDetection] = "Missing model", [JobKind.Metadata] = "Missing reader" });
+        Assert.Contains("Missing model", omitted[JobKind.RecurringPeople]);
+        Assert.Contains("Missing reader", omitted[JobKind.EventDiscovery]);
+        Assert.DoesNotContain(JobKind.Binary, omitted.Keys);
+        var failed = new ScanJob(1, Guid.Empty, "Test", 1, JobState.Completed, DateTimeOffset.UnixEpoch,
+            null, null, 0, 0, 0, 1, 0, true, "TransientRead");
+        Assert.True(ProcessingFeedback.RetryCandidate(failed));
+        Assert.False(ProcessingFeedback.RetryCandidate(failed with { LastError = "VisualResourceLimit" }));
+        Assert.False(ProcessingFeedback.RetryCandidate(failed with { Errors = 0, Unsupported = 2 }));
+    }
+
+    [Fact]
     public void Presets_and_dependencies_respect_configuration_and_existing_inventory()
     {
         var empty = new ProcessingCoverage(0, 0, 0, 0, false);

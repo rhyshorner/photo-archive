@@ -171,7 +171,7 @@ internal sealed record InspectorView(
         var sections = new List<InspectorSection>
         {
             new("Overview", $"{row.Path}\n{record.Provider.Name} {record.Provider.Version} · revision {record.Revision}\n" +
-                $"Observed {record.ObservedAt.ToLocalTime():g} · {record.Evidence.Count:N0} evidence items\n" +
+                $"Observed {PhotoArchive.Application.Inventory.ProcessingFeedback.OperationTime(record.ObservedAt)} · {record.Evidence.Count:N0} evidence items\n" +
                 (record.HasEmbeddedMetadata ? "Embedded EXIF, IPTC or XMP found." : "No embedded EXIF, IPTC or XMP reported."), true)
         };
         var groups = new (string Name, string[] Fields)[]

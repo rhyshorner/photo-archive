@@ -13,6 +13,6 @@ Publication writes selected confirmed descriptions into a portable form. An **XM
 
 For a separate JPEG with descriptions inside it, choose **New JPEG copy with embedded metadata** and a separate copy destination. Some ordinary JPEGs can expand their XMP packet in this copy route. A packet is the block containing the XMP text.
 
-**Update original JPEG metadata** changes the original. The preview checks eligibility, including sufficient space in the existing packet. Choose a verified separate copy or compatible sidecar if the update is refused.
+**Update original JPEG metadata** changes the original. The preview checks eligibility, including sufficient space in the existing packet. Both embedded methods require a compatible existing XMP packet. Refusal alone does not indicate damage. Choose **Preview separate XMP** to check whether a separate file beside the photograph can hold the selected details. Review existing companion values, replacements, destination and backup before giving fresh approval. If that preview also stops, leave the review private until you resolve the stated problem.
 
 [Previous](13-review.md) · [Contents](README.md) · [Next](15-organisation.md)

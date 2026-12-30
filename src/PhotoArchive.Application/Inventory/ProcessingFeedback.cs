@@ -2,6 +2,20 @@ namespace PhotoArchive.Application.Inventory;
 
 public static class ProcessingFeedback
 {
+    public static string OperationTime(DateTimeOffset? instant, TimeZoneInfo? zone = null) =>
+        instant is null ? "—" : TimeZoneInfo.ConvertTime(instant.Value, zone ?? TimeZoneInfo.Local)
+            .ToString("yyyy-MM-dd HH:mm:ss zzz", System.Globalization.CultureInfo.InvariantCulture);
+
+    public static bool RetryCandidate(ScanJob stage)
+    {
+        if (stage.State != JobState.Failed && stage.Errors == 0) return false;
+        // A single last issue cannot classify every failure in a mixed batch.
+        if (stage.Errors > 1 || stage.Unsupported > 0) return true;
+        return stage.LastError is not ("UnsupportedHardware" or "UnsupportedCapability" or "UnsupportedFormat"
+            or "UnqualifiedImageFormat" or "UnqualifiedRenderingMetadata" or "UnqualifiedJpegEncoding"
+            or "VisualResourceLimit" or "ModelInputResourceLimit" or "OcrDecodeLimit" or "MalformedImage");
+    }
+
     public static ScanJob Summary(IReadOnlyList<ScanJob> stages)
     {
         var current = stages.FirstOrDefault(stage => stage.State < JobState.Completed)
@@ -63,26 +77,29 @@ public static class ProcessingFeedback
         };
     }
 
+    public static string Photographs(long count) => count == 1 ? "1 photograph" : $"{count:N0} photographs";
+
     public static string Results(ScanJob job)
     {
         var count = job.Candidates.ToString("N0");
+        var photos = Photographs(job.Candidates);
         var result = job.Kind switch
         {
-            JobKind.Inventory => $"{count} photographs found",
-            JobKind.Metadata => $"{count} information records read",
-            JobKind.Binary => $"{count} photographs checked for identical files",
-            JobKind.Visual => $"{count} visual results",
-            JobKind.Description => $"{count} private descriptions generated",
-            JobKind.Semantic => $"{count} photographs indexed for visual search",
-            JobKind.Ocr => $"{count} photographs checked for text",
-            JobKind.GeographicEnrichment => $"{count} place results",
-            JobKind.SavedPlaces => $"{count} photographs checked against saved places",
-            JobKind.TemporalLocation => $"{count} location assessments",
-            JobKind.FaceDetection => $"{count} photographs checked for faces",
-            JobKind.FacialEmbeddings => $"{count} photographs analysed for face comparison",
+            JobKind.Inventory => $"{photos} found",
+            JobKind.Metadata => $"{photos} examined for information",
+            JobKind.Binary => $"{photos} checked for identical files",
+            JobKind.Visual => job.Candidates == 1 ? "1 visual result" : $"{count} visual results",
+            JobKind.Description => job.Candidates == 1 ? "1 private description generated" : $"{count} private descriptions generated",
+            JobKind.Semantic => $"{photos} indexed for visual search",
+            JobKind.Ocr => $"{photos} checked for text",
+            JobKind.GeographicEnrichment => job.Candidates == 1 ? "1 place result" : $"{count} place results",
+            JobKind.SavedPlaces => $"{photos} checked against saved places",
+            JobKind.TemporalLocation => job.Candidates == 1 ? "1 location assessment" : $"{count} location assessments",
+            JobKind.FaceDetection => $"{photos} checked for faces",
+            JobKind.FacialEmbeddings => $"{photos} analysed for face comparison",
             JobKind.RecurringPeople when job.State == JobState.Completed => $"{count} face instances assessed",
             JobKind.RecurringPeople => $"{count} face instances processed",
-            JobKind.EventDiscovery => $"{count} suggested events",
+            JobKind.EventDiscovery => job.Candidates == 1 ? "1 suggested event" : $"{count} suggested events",
             _ => count
         };
         if (job.Skipped > 0)
@@ -90,7 +107,7 @@ public static class ProcessingFeedback
             {
                 JobKind.Inventory => job.Skipped == 1 ? " · 1 entry skipped" : $" · {job.Skipped:N0} entries skipped",
                 JobKind.RecurringPeople => $" · {job.Skipped:N0} cached face instances reused",
-                JobKind.Visual => $" · {job.Skipped:N0} reused (may include shared results)",
+                JobKind.Visual => $" · {job.Skipped:N0} reused (shared results also count above)",
                 _ => $" · {job.Skipped:N0} reused or unchanged"
             };
         if (job.Unsupported > 0)

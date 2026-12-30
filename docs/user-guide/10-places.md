@@ -13,4 +13,8 @@ A photograph may have GPS coordinates recorded by its camera. GPS gives a locati
 
 For a photograph already selected in a suitable review window, the place workflow can create a place from its GPS or manually associate it when GPS is absent. Keep observed camera coordinates, your manual association and machine suggestions distinct.
 
+**Places** separates plottable recorded GPS from coordinates with an unknown or unsupported reference system. Open a count to review the matching photos. Check conflicting observations in advanced details. For waiting photos, run **Read photograph information**. A missing map pack affects offline map features. Installing it cannot supply missing GPS or resolve uncertain coordinates.
+
+A suggestion needs review. Confirming a place associates a name and can leave the exact position unknown.
+
 [Previous](09-people.md) · [Contents](README.md) · [Next](11-events.md)

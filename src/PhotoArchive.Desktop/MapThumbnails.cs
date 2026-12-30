@@ -51,7 +51,7 @@ internal sealed class MapThumbnails(SqliteCatalogue store)
                 var files = new WindowsArchiveFileSystem();
                 var probe = InventoryService.Assess(source, files.Probe(source.BoundPath));
                 if (probe.Availability != SourceAvailability.Available || probe.Evidence is null)
-                    throw new ArchiveReadException("PreviewUnavailable");
+                    throw new ArchiveReadException(probe.Availability == SourceAvailability.ReviewRequired ? "IdentityMismatch" : "SourceUnavailable");
                 using var handle = new WindowsBinaryFiles(files).OpenVisual(probe.Evidence, item.Path);
                 var stamp = handle.Observe();
                 if (stamp.Size != target.Size || stamp.ModifiedTicks != target.ModifiedAt.UtcTicks ||

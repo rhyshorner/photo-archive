@@ -1,4 +1,5 @@
 using PhotoArchive.Application.AiExperiments;
+using PhotoArchive.Application.Discovery;
 using PhotoArchive.Application.Inventory;
 using PhotoArchive.Application.Metadata;
 using PhotoArchive.Application.BinaryIdentity;
@@ -14,6 +15,72 @@ namespace PhotoArchive.InventoryTests;
 
 public sealed class ProcessingWorkflowTests
 {
+    [Fact]
+    public async Task Discovery_scope_location_coverage_and_mixed_results_keep_distinct_photographs()
+    {
+        var desktop = Guid.TryParseExact(Environment.GetEnvironmentVariable("PHOTOARCHIVE_FEEDBACK_RUN"), "N", out var run);
+        using var fixture = new Fixture(preserve: desktop, acceptanceRun: desktop ? run : null, scenario: "feedback");
+        var store = fixture.Store;
+        var files = new WindowsArchiveFileSystem();
+        var jpeg = VisualFixtures.Encode(96, 72, VisualFixtures.Pattern, SkiaSharp.SKEncodedImageFormat.Jpeg);
+        Directory.CreateDirectory(Path.Combine(fixture.Archive, "Summer"));
+        foreach (var name in new[] { "Beach", "Harbour", "Park" })
+            File.WriteAllBytes(Path.Combine(fixture.Archive, name + ".jpg"), jpeg);
+        File.WriteAllBytes(Path.Combine(fixture.Archive, "Drawing.png"), VisualFixtures.Encode(160, 120, VisualFixtures.Pattern));
+        File.WriteAllBytes(Path.Combine(fixture.Archive, "Truncated.jpg"), jpeg[..60]);
+        File.WriteAllText(Path.Combine(fixture.Archive, "Unsupported.tif"), "Synthetic unsupported input");
+        File.WriteAllText(Path.Combine(fixture.Archive, "Drawing.png.xmp"), "Synthetic companion");
+        for (var index = 0; index < 129; index++)
+            File.WriteAllBytes(Path.Combine(fixture.Archive, "Summer", $"Walk-{index}.jpg"), jpeg);
+        var before = DiscoveryTests.Snapshot(fixture.Archive);
+        var source = fixture.Service(files).Register(fixture.Archive, "Holiday photos");
+        Assert.Null(store.LastDiscovery(source));
+        store.Enqueue(source.Id);
+        Assert.True(await fixture.Worker(files).RunNextAsync());
+        Assert.Equal(("", true), store.LastDiscovery(source));
+        Assert.Equal(6, store.ProcessingCoverage(source, "", false).Known);
+        Assert.Equal(135, store.ProcessingCoverage(source, "", true).Known);
+        var scope = DescriptionJobTests.Scope() with { Folder = "", Recursive = false };
+        store.EnqueueProcessing(source.Id, scope, true, false, false, false, discover: false);
+        var lease = store.Claim(ScanWorker.LeaseDuration)!;
+        while (store.NextMetadata(lease) is { } target)
+        {
+            var record = TemporalLocationTests.Record(target.Id, 0, target.FileName is "Beach.jpg" or "Harbour.jpg");
+            if (target.FileName == "Harbour.jpg") record = record with { Evidence = record.Evidence.Take(4).ToArray() };
+            Assert.True(store.CheckpointMetadata(lease, target, "synthetic", record with { Assertions = [] }));
+        }
+        Assert.True(store.Finish(lease, false, null));
+        var locations = store.LocationCoverage(null);
+        Assert.Equal(1, locations[LocationScope.Recorded]);
+        Assert.Equal(1, locations[LocationScope.UnsupportedCoordinates]);
+        Assert.Equal(4, locations[LocationScope.Missing]);
+        Assert.Equal(129, locations[LocationScope.Unprocessed]);
+        Assert.Equal("Harbour.jpg", Assert.Single(store.SearchPhotos(new(Location: LocationScope.UnsupportedCoordinates)).Items).Name);
+        if (desktop)
+        {
+            var beach = store.SearchPhotos(new(Location: LocationScope.Recorded)).Items.Single();
+            store.SaveReviewedDescription(new(beach.Id, beach.Revision, 0, "Morning walk", "A day at the beach",
+                ["summer"], "human", fixture.Clock.GetUtcNow()));
+            var backup = Directory.CreateDirectory(Path.Combine(fixture.Base, "backup")).FullName;
+            File.WriteAllText(Path.Combine(fixture.Catalogue, "workspace-settings.json"),
+                System.Text.Json.JsonSerializer.Serialize(new { Theme = "Dark", WelcomeCompleted = true, DefaultBackup = backup }));
+            File.WriteAllLines(Path.Combine(fixture.Base, "before.txt"), before);
+            return;
+        }
+        var job = store.EnqueueProcessing(source.Id, scope, false, true, true, false);
+        var reads = new WindowsBinaryFiles(files);
+        var worker = new ScanWorker(store, files, fixture.Clock,
+            binary: new BinaryWorker(store, store, files, reads),
+            visual: new VisualWorker(store, store, files, reads, new SkiaImageDecoder(store.VisualPolicy)));
+        while (await worker.RunNextAsync()) { }
+        Assert.Equal(("", false), store.LastDiscovery(source));
+        Assert.Equal((4L, 2L, 0L), store.IdentifiedResults(job));
+        Assert.Equal((6L, 0L, 0L), store.CurrentScope(store.ProcessingActivities().First()));
+        Assert.Equal(1, store.MalformedVisualInputs(store.ProcessingJobs(job).Single(s => s.Kind == JobKind.Visual).Id));
+        Assert.Equal(2, store.SearchPhotos(new(AffectedWorkflow: job)).Items.Count);
+        Assert.Equal(before, DiscoveryTests.Snapshot(fixture.Archive));
+    }
+
     [Fact]
     public async Task Scoped_progress_and_interrupted_workflow_survive_reopen()
     {
@@ -114,6 +181,9 @@ public sealed class ProcessingWorkflowTests
         Assert.Single(fixture.Store.ProcessingJobs(job));
         await worker.RunNextAsync();
         Assert.Equal(expected, fixture.Store.Job(job).Skipped);
+        Assert.Equal(0, fixture.Store.ProcessingResultCount(fixture.Store.Job(job)));
+        Assert.Equal(1, fixture.Store.BinaryCounts().Groups);
+        Assert.Equal(("selected", recursive), fixture.Store.LastDiscovery(source));
         var coverage = fixture.Store.ProcessingCoverage(source, "selected", recursive);
         Assert.Equal(expected, coverage.Known);
         Assert.Equal(expected, coverage.Binary);

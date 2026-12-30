@@ -6,7 +6,8 @@ namespace PhotoArchive.Infrastructure.Inventory;
 
 public sealed record ProcessingActivity(ScanJob Summary, IReadOnlyList<ScanJob> Stages, string? Folder, bool Recursive)
 {
-    public DateTimeOffset Created => Summary.CreatedAt.ToLocalTime();
+    public string LocalTime => ProcessingFeedback.OperationTime(Summary.CreatedAt);
+    public override string ToString() => $"{Scope} · {Outcome} · {LocalTime}";
     public string Outcome => ProcessingFeedback.WorkflowOutcome(Stages);
     public string Scope => Folder is null ? Summary.SourceName : Summary.SourceName +
         (Folder.Length == 0 ? "" : " / " + Folder) + (Recursive ? " · including subfolders" : " · this folder only");
@@ -95,6 +96,20 @@ public sealed partial class SqliteCatalogue
         return (long)query.ExecuteScalar()!;
     }
 
+    public (string Folder, bool Recursive)? LastDiscovery(StorageSource source)
+    {
+        using var connection = Open();
+        // Unscoped inventory jobs always traverse the entire source.
+        using var query = Command(connection, """
+            SELECT COALESCE(ps.folder,''), COALESCE(ps.recursive,1)
+            FROM jobs j LEFT JOIN processing_scope ps ON ps.job_id=j.id
+            WHERE j.source_id=@source AND j.binding=@binding AND j.kind=0 AND j.state=4
+            ORDER BY j.ended_at DESC,j.id DESC LIMIT 1
+            """, ("source", Id(source.Id)), ("binding", source.Binding));
+        using var row = query.ExecuteReader();
+        return row.Read() ? (row.GetString(0), row.GetBoolean(1)) : null;
+    }
+
     public ProcessingCoverage ProcessingCoverage(StorageSource source, string folder, bool recursive,
         string? semanticSpace = null, string? ocrProfile = null)
     {
@@ -131,6 +146,60 @@ public sealed partial class SqliteCatalogue
         row.Read();
         return new(row.GetInt64(0), row.GetInt64(1), row.GetInt64(2), row.GetInt64(3), row.GetBoolean(4),
             row.GetInt64(5), row.GetInt64(6), row.GetInt64(7), row.GetInt64(8), row.GetBoolean(9));
+    }
+
+    // Only include attempts that retain both a job identity and a photograph revision.
+    // Metadata and some upstream skips have counters only. Never infer identities from them.
+    private const string WorkflowResults = """
+        WITH stages AS (SELECT job_id FROM processing_scope WHERE workflow=@workflow),
+        attempts AS (
+            SELECT occurrence_id,revision,status<>1 AS issue FROM binary_attempts WHERE job_id IN stages
+            UNION ALL SELECT occurrence_id,revision,status<>1 FROM visual_runs WHERE job_id IN stages
+            UNION ALL SELECT occurrence_id,revision,status>=2 FROM ocr_runs WHERE job_id IN stages
+            UNION ALL SELECT occurrence_id,revision,status>=2 FROM face_runs WHERE job_id IN stages
+            UNION ALL SELECT occurrence_id,revision,status>=2 FROM facial_runs WHERE job_id IN stages
+            UNION ALL SELECT occurrence_id,revision,output IS NULL OR suspicious FROM description_suggestions WHERE job_id IN stages
+            UNION ALL SELECT occurrence_id,revision,0 FROM semantic_runs WHERE job_id IN stages
+        )
+        SELECT occurrence_id,revision,MAX(issue) affected,MIN(issue) only_issues FROM attempts GROUP BY occurrence_id,revision
+        """;
+
+    public (long Successful, long Mixed, long Issues) IdentifiedResults(long workflow)
+    {
+        using var connection = Open();
+        using var query = Command(connection, $"""
+            SELECT COUNT(*) FILTER(WHERE affected=0),COUNT(*) FILTER(WHERE affected=1 AND only_issues=0),
+                COUNT(*) FILTER(WHERE only_issues=1) FROM (
+                SELECT occurrence_id,MAX(affected) affected,MIN(only_issues) only_issues
+                FROM ({WorkflowResults}) GROUP BY occurrence_id)
+            """, ("workflow", workflow));
+        using var row = query.ExecuteReader();
+        row.Read();
+        return (row.GetInt64(0), row.GetInt64(1), row.GetInt64(2));
+    }
+
+    public (long Known, long PendingMetadata, long PendingVisual) CurrentScope(ProcessingActivity activity)
+    {
+        using var connection = Open();
+        using var query = Command(connection, $"""
+            SELECT COUNT(*),COUNT(*) FILTER(WHERE m.occurrence_id IS NULL OR m.revision<>i.revision OR m.status IN (0,4)),
+                COUNT(*) FILTER(WHERE v.id IS NULL OR v.revision<>i.revision OR v.protocol<>@protocol OR v.status=5)
+            FROM occurrences i JOIN sources s ON s.id=i.source_id
+            LEFT JOIN metadata_current m ON m.occurrence_id=i.id
+            LEFT JOIN visual_current vc ON vc.occurrence_id=i.id LEFT JOIN visual_runs v ON v.id=vc.run_id
+            WHERE i.binding=s.binding AND i.binding=@binding AND i.last_job>=s.authoritative_job AND ({GeographicScopeSql})
+            """, ("source", Id(activity.Summary.SourceId)), ("binding", activity.Summary.Binding),
+            ("folder", activity.Folder), ("recursive", activity.Recursive), ("protocol", VisualPolicy.Key));
+        using var row = query.ExecuteReader();
+        row.Read();
+        return (row.GetInt64(0), row.GetInt64(1), row.GetInt64(2));
+    }
+
+    public long MalformedVisualInputs(long job)
+    {
+        using var connection = Open();
+        using var query = Command(connection, "SELECT COUNT(*) FROM visual_runs WHERE job_id=@job AND status=3", ("job", job));
+        return (long)query.ExecuteScalar()!;
     }
 
     public string ProcessingIssues(long job)

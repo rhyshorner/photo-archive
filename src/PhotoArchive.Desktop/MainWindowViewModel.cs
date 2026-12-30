@@ -557,7 +557,7 @@ internal sealed class MainWindowViewModel(InventoryService? service, string work
     }
 
     private static string DisplayTime(DateTimeOffset? value) =>
-        value?.ToLocalTime().ToString("g", CultureInfo.CurrentCulture) ?? "Never";
+        value is null ? "Never" : ProcessingFeedback.OperationTime(value);
 
 
     private static string AvailabilityLabel(FileAvailability status) => status switch

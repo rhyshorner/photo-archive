@@ -26,6 +26,8 @@ internal sealed class ComponentPanel : UserControl
         ("Suggest events", "Uses dates and available location information. Review suggestions before confirming an event.", [Exif])
     ];
 
+    internal static string ToolName(string key) => Details[key].Title;
+
     private static readonly Dictionary<string, (string Title, string Instructions, string Notice)> Details = new()
     {
         [Exif] = ("Camera information", "Choose a trusted ExifTool 13.66 installation with its supporting files. Checking runs the executable with a version request.", "https://exiftool.org/"),

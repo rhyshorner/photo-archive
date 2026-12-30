@@ -1,6 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:db="using:PhotoArchive.Infrastructure.Inventory"
+             xmlns:local="using:PhotoArchive.Desktop" xmlns:db="using:PhotoArchive.Infrastructure.Inventory"
              x:Class="PhotoArchive.Desktop.JobPanel">
   <Grid RowDefinitions="Auto,*" RowSpacing="12">
     <DockPanel>
@@ -14,7 +14,7 @@
             <StackPanel Spacing="3" Margin="0,6">
               <TextBlock Text="{Binding Scope}" TextWrapping="Wrap" FontWeight="SemiBold"/>
               <TextBlock Text="{Binding Outcome}" TextWrapping="Wrap" Classes="muted"/>
-              <TextBlock Text="{Binding Created, StringFormat='{}{0:g}'}" Classes="muted"/>
+              <TextBlock Text="{Binding LocalTime}" TextWrapping="Wrap" Classes="muted"/>
             </StackPanel>
           </DataTemplate>
         </ListBox.ItemTemplate>
@@ -22,12 +22,11 @@
       <Grid Grid.Column="1" RowDefinitions="Auto,*,Auto" RowSpacing="10">
         <StackPanel Spacing="5">
           <TextBlock x:Name="Outcome" FontWeight="SemiBold" FontSize="21" TextWrapping="Wrap"/>
-          <TextBlock x:Name="Current" TextWrapping="Wrap"/>
-          <TextBlock x:Name="Totals" TextWrapping="Wrap" Classes="muted"/>
-          <ProgressBar x:Name="Progress" Height="8" AutomationProperties.Name="Current operation progress"/>
+          <local:SetupActivity x:Name="Current"/>
         </StackPanel>
         <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
           <StackPanel Spacing="10" Margin="0,0,8,0">
+            <TextBlock x:Name="Totals" TextWrapping="Wrap"/>
             <TextBlock x:Name="Advice" TextWrapping="Wrap" Classes="muted"/>
             <WrapPanel x:Name="Actions" ItemSpacing="8" LineSpacing="6"/>
             <StackPanel x:Name="Sequence" Spacing="8"/>

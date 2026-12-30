@@ -37,7 +37,7 @@ internal sealed class SetupActivity : StackPanel
         Spacing = 5;
         Children.Add(message);
         Children.Add(bar);
-        AutomationProperties.SetName(bar, "Setup progress");
+        AutomationProperties.SetName(bar, "Activity progress");
         AutomationProperties.SetLiveSetting(message, AutomationLiveSetting.Polite);
         IsVisible = false;
     }
@@ -52,7 +52,7 @@ internal sealed class SetupActivity : StackPanel
         }
     }
 
-    public void Start(string text, int completed = 0, int total = 0)
+    public void Start(string text, long completed = 0, long total = 0)
     {
         Text = total == 0 ? text : $"{text}  ·  {completed} of {total} complete";
         bar.IsVisible = true;

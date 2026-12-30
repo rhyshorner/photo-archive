@@ -13,7 +13,12 @@ public sealed partial class SqliteCatalogue
         {
             LocationScope.Recorded => $"{observed} AND g.state=1 AND g.searchable=1",
             LocationScope.Missing => $"{observed} AND g.state=0",
-            LocationScope.Uncertain => $"{observed} AND (g.state IN (2,3,4) OR (g.state=1 AND g.searchable=0))",
+            LocationScope.Uncertain => $"{observed} AND g.state IN (2,3,4)",
+            LocationScope.UnsupportedCoordinates => $"{observed} AND g.state=1 AND g.searchable=0",
+            LocationScope.Confirmed => $"""
+                EXISTS(SELECT 1 FROM saved_place_associations a JOIN saved_places p ON p.id=a.place_id
+                    WHERE a.occurrence_id=i.id AND p.archived=0 AND ({AssociationStateSql})=1 AND NOT ({AssociationReview}))
+                """,
             LocationScope.Unprocessed => $"NOT COALESCE(({observed}),0)",
             LocationScope.Suggested => $"""
                 EXISTS(SELECT 1 FROM temporal_current tc JOIN temporal_runs r ON r.id=tc.run_id
@@ -22,6 +27,22 @@ public sealed partial class SqliteCatalogue
                 """,
             _ => throw new ArgumentException("Unknown location filter.")
         };
+    }
+
+    public IReadOnlyDictionary<LocationScope, long> LocationCoverage(string? pack, CancellationToken token = default)
+    {
+        var filters = Enum.GetValues<LocationScope>();
+        var counts = string.Join(",", filters.Select(f => $"COUNT(*) FILTER(WHERE {LocationPredicate(f)})"));
+        using var connection = Open();
+        using var query = Command(connection, $"""
+            SELECT {counts} FROM occurrences i JOIN sources s ON s.id=i.source_id
+            LEFT JOIN metadata_current m ON m.occurrence_id=i.id
+            LEFT JOIN geographic_current g ON g.occurrence_id=i.id
+            """, ("pack", pack));
+        using var cancel = token.Register(query.Cancel);
+        using var reader = query.ExecuteReader();
+        reader.Read();
+        return filters.ToDictionary(f => f, f => reader.GetInt64((int)f));
     }
 
     // Aggregate in SQLite and return only one current representative per collection.

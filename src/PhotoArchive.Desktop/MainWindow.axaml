@@ -101,6 +101,11 @@
             <TextBlock Grid.Row="1" Text="{Binding SourcesStatus}" TextWrapping="Wrap" />
             <ListBox Grid.Row="2" ItemsSource="{Binding Sources}" SelectedItem="{Binding SelectedSource, Mode=TwoWay}"
                      AutomationProperties.Name="Registered storage sources">
+              <ListBox.Styles>
+                <Style Selector="ListBoxItem" x:DataType="inventory:StorageSource">
+                  <Setter Property="AutomationProperties.Name" Value="{Binding Name}"/>
+                </Style>
+              </ListBox.Styles>
               <ListBox.ItemTemplate>
                 <DataTemplate x:DataType="inventory:StorageSource">
                   <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">

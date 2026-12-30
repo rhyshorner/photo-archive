@@ -29,7 +29,7 @@ internal sealed class PeopleWindow : Window
         var processing = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var provenance = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var runs = new ComboBox { PlaceholderText = "Completed discovery runs" };
-        runs.ItemTemplate = new FuncDataTemplate<PeopleRun>((run, _) => new TextBlock { Text = run is null ? "" : $"Run {run.Id} · {run.CreatedAt:g} · {(run.Current ? "published" : "superseded")} · {run.Scope.Label}", TextWrapping = TextWrapping.Wrap });
+        runs.ItemTemplate = new FuncDataTemplate<PeopleRun>((run, _) => new TextBlock { Text = run is null ? "" : $"Run {run.Id} · {PhotoArchive.Application.Inventory.ProcessingFeedback.OperationTime(run.CreatedAt)} · {(run.Current ? "published" : "superseded")} · {run.Scope.Label}", TextWrapping = TextWrapping.Wrap });
         var groups = new ListBox();
         groups.ItemTemplate = new FuncDataTemplate<GroupCard>((card, _) => new Border { Padding = new Thickness(8), Child = new TextBlock { Text = card is null ? "" : $"{card.Label}\n{card.Group.Faces} face instances · {card.Group.Photographs} distinct photographs" + (WorkspacePreferences.Active.Mode == ExperienceMode.Developer ? $"\nReference {card.Group.Id}" : "") , TextWrapping = TextWrapping.Wrap } });
         var representative = new Image { Height = 80, Stretch = Stretch.Uniform, IsVisible = false };
@@ -139,7 +139,7 @@ internal sealed class PeopleWindow : Window
         {
             if (runs.SelectedItem is not PeopleRun run) { groups.ItemsSource = null; await LoadMembers(); return; }
             var current = await Task.Run(() => store.PeopleRunCurrent(run, token), token); if (closed || runs.SelectedItem is not PeopleRun selectedRun || selectedRun.Id != run.Id) return;
-            provenance.Text = $"Run {run.Id} · {(current ? "current" : "STALE / superseded — rebuild explicitly")} · {run.Scope.Label}\n{run.Profile}\n{run.Comparisons:N0} comparisons · {(run.Incremental ? "incremental" : "rebuilt")} · {run.CreatedAt:O}\nSensitive local biometric suggestions; no confirmed identities. Missing/disconnected originals may have unavailable previews.";
+            provenance.Text = $"Run {run.Id} · {(current ? "current" : "STALE / superseded — rebuild explicitly")} · {run.Scope.Label}\n{run.Profile}\n{run.Comparisons:N0} comparisons · {(run.Incremental ? "incremental" : "rebuilt")} · {PhotoArchive.Application.Inventory.ProcessingFeedback.OperationTime(run.CreatedAt)}\nSensitive local biometric suggestions; no confirmed identities. Missing/disconnected originals may have unavailable previews.";
             if (group is null) groupOffset = memberOffset = 0;
             await LoadGroups(group, selectedFace);
         }

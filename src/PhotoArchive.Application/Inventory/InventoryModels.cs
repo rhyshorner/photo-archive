@@ -70,7 +70,10 @@ public sealed record OperationEvent(
     long Candidates = 0, long Directories = 0, long Errors = 0, long ElapsedMilliseconds = 0,
     string? ErrorCategory = null, long BytesProcessed = 0);
 
-public sealed class InventoryPolicyException(string message) : Exception(message);
+public sealed class InventoryPolicyException(string message) : Exception(message)
+{
+    public bool SuggestSidecarPreview { get; init; }
+}
 public sealed class ArchiveReadException(string category, bool transient = false) : IOException(category)
 {
     public string Category { get; } = category;

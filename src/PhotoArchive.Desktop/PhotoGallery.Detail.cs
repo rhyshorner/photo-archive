@@ -1,4 +1,5 @@
 using System.Globalization;
+using PhotoArchive.Application.VisualIdentity;
 using PhotoArchive.Application.Discovery;
 using PhotoArchive.Application.Inventory;
 using PhotoArchive.Application.Metadata;
@@ -58,18 +59,54 @@ internal sealed partial class PhotoGallery
         await Task.WhenAll(ReadDetailsAsync(hit, token), ShowPreviewAsync(hit, token));
     }
 
+    private static (string Title, string Advice, bool Retry, bool Source) PreviewIssue(Exception error) => error switch
+    {
+        ArchiveReadException { Category: "SourceUnavailable" or "StorageUnavailable" } =>
+            ("Folder unavailable", "Reconnect the source folder and retry.", true, true),
+        ArchiveReadException { Category: "IdentityMismatch" } =>
+            ("Check folder identity", "Verify the registered location in Folders.", false, true),
+        FileNotFoundException or ArchiveReadException { Category: "EntryUnavailable" or "FileNotFound" } =>
+            ("File missing or unavailable", "Check the file in the registered folder, then retry.", true, true),
+        ArchiveReadException { Category: "PreviewChanged" } or InventoryPolicyException =>
+            ("Index needs checking", "Run discovery to check for changes or a missing file.", false, true),
+        DecodeException { Status: VisualStatus.Deferred } =>
+            ("Preview safety limit", "This image exceeds the safe decoding budget. Check dimensions in details.", false, false),
+        DecodeException { Status: VisualStatus.Unsupported } =>
+            ("Unsupported preview", "The format or rendering profile is outside the supported preview range.", false, false),
+        DecodeException { Status: VisualStatus.Malformed } =>
+            ("Invalid image data", "The decoder could not read the image structure. Check the original and any backup.", false, false),
+        ArchiveReadException { Transient: true } or DecodeException { Status: VisualStatus.Failed } =>
+            ("Preview interrupted", "Retry after other processing finishes.", true, false),
+        _ => ("Preview unavailable", "Cause unknown. Retry or check details.", true, false)
+    };
+
     private async Task ShowPreviewAsync(PhotoHit hit, CancellationToken token)
     {
-        if (hit.Availability != FileAvailability.Present) return;
+        PreviewActions.IsVisible = hit.Availability != FileAvailability.Present;
+        SourceInfo.IsVisible = true;
+        RetryPreview.IsVisible = hit.Availability == FileAvailability.SourceUnavailable;
+        if (hit.Availability != FileAvailability.Present)
+        {
+            PreviewMessage.Text += hit.Availability == FileAvailability.SourceUnavailable
+                ? " · Reconnect the folder, then retry." : " · Check the source and run discovery.";
+            return;
+        }
         try
         {
-            Preview.Source = await DecodeAsync(hit, 1024, token);
+            var image = await DecodeAsync(hit, 1024, token);
+            if (token.IsCancellationRequested || detailPhoto != hit) { image.Dispose(); return; }
+            Preview.Source = image;
             PreviewMessage.Text = "";
         }
         catch (OperationCanceledException) { }
         catch (Exception e) when (IsReadError(e))
         {
-            if (!token.IsCancellationRequested) PreviewMessage.Text = "Preview unavailable. Saved details are still available.";
+            if (token.IsCancellationRequested || detailPhoto != hit) return;
+            var issue = PreviewIssue(e);
+            PreviewMessage.Text = $"{issue.Title} · {issue.Advice} Saved details remain available.";
+            PreviewActions.IsVisible = true;
+            RetryPreview.IsVisible = issue.Retry;
+            SourceInfo.IsVisible = issue.Source;
         }
     }
 
@@ -103,7 +140,7 @@ internal sealed partial class PhotoGallery
             else if (hit.CaptureDate is { Length: > 10 } && record?.Assertions.Any(a => a.Field == "date" &&
                 a.Qualifier == "capture" && a.Value.TryGetProperty("offset", out var offset) &&
                 offset.ValueKind == System.Text.Json.JsonValueKind.Null) == true) date += " · Time zone unknown";
-            Information.Text = Lines(date, $"{projection?.Format ?? Path.GetExtension(hit.Name).TrimStart('.').ToUpperInvariant()} · {dimensions}",
+            Information.Text = Lines("Capture · " + date, $"{projection?.Format ?? Path.GetExtension(hit.Name).TrimStart('.').ToUpperInvariant()} · {dimensions}",
                 projection?.Camera, Exposure(record));
             if (record?.Conflicts.Count > 0)
                 Warnings.Text = Lines(Warnings.Text, "Conflicting metadata. Open advanced details to compare the observations.");
@@ -117,6 +154,7 @@ internal sealed partial class PhotoGallery
             var locationText = details.gps?.Projection switch
             {
                 { Searchable: true } => "GPS recorded in the photograph",
+                { State: Application.Geography.GeographicState.Valid } => "Coordinates recorded · reference system unknown or unsupported. No map pin.",
                 { State: Application.Geography.GeographicState.Missing } when record is not null => "No GPS recorded",
                 { State: Application.Geography.GeographicState.Conflicting } => "Conflicting GPS observations",
                 { State: Application.Geography.GeographicState.Stale } or null => "Location information needs processing",

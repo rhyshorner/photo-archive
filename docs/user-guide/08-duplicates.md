@@ -12,4 +12,8 @@ Try a nested copy of a test photograph. Including subfolders brings that extra c
 
 Visual similarity, where available after image analysis, suggests related images and needs your review. It is separate from exact file equality. PhotoArchive does not automatically delete photographs. Keep backups and inspect each candidate before making any separate file-management decision.
 
+## Find visually similar photographs
+
+Run **Find similar photographs** for the relevant folder. Open **Library tools**, then **Inventory**. Select a photograph with a completed visual result and choose **Find similar images**. Inspect the suggested matches individually. Similar appearance alone cannot establish that two files are identical.
+
 [Previous](07-search.md) · [Contents](README.md) · [Next](09-people.md)

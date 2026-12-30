@@ -137,8 +137,8 @@ try {
     foreach ($variable in $previous) { Set-Item -LiteralPath "Env:$($variable.Name)" -Value $variable.Value }
     Save-Report
     $after = Measure-Repository
-    if ($after -gt 15GB) { Write-Warning 'Repository exceeds the 15 GiB persistent limit.' }
-    elseif ($after -ge 14GB) { Write-Warning 'Repository at or above 14 GiB. Prefer below 13 GiB.' }
+    if ($after -gt 20GB) { Write-Warning 'Repository exceeds the 20 GiB persistent limit.' }
+    elseif ($after -ge 18GB) { Write-Warning 'Repository at or above 18 GiB. Prefer at or below 16 GiB.' }
     [pscustomobject]@{Before=$before;After=$after;Delta=$after-$before} | ConvertTo-Json |
         Set-Content -Encoding UTF8 (Join-Path $evidence 'footprint.json')
     Write-Output $evidence

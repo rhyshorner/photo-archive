@@ -27,7 +27,7 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
         public string Caption => Photo.Availability == FileAvailability.Present
             ? DateLabel(Photo.CaptureDate) : AvailabilityLabel(Photo.Availability);
         public string PreviewStatus { get; private set; } = photo.Availability == FileAvailability.Present
-            ? "Loading preview…" : AvailabilityLabel(photo.Availability);
+            ? "Loading preview…" : photo.Name + "\n" + AvailabilityLabel(photo.Availability);
         public override string ToString() => Photo.Name;
         public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -38,10 +38,10 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
             PropertyChanged?.Invoke(this, new(nameof(Height)));
         }
 
-        public void SetPreview(Bitmap? image)
+        public void SetPreview(Bitmap? image, string reason = "Preview unavailable")
         {
             Image = image;
-            PreviewStatus = image is null ? "Preview unavailable" : "";
+            PreviewStatus = image is null ? Photo.Name + "\n" + reason : "";
             PropertyChanged?.Invoke(this, new(nameof(Image)));
             PropertyChanged?.Invoke(this, new(nameof(PreviewStatus)));
         }
@@ -61,6 +61,7 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
     private readonly Guid? initialAlbum;
     private readonly Guid? initialPlace;
     private readonly LocationScope? location;
+    private readonly long? affectedWorkflow;
     private readonly string? pack;
     private CancellationTokenSource? request;
     private CancellationTokenSource? previewRequest;
@@ -80,15 +81,16 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
     public PhotoGallery() => InitializeComponent();
 
     public PhotoGallery(MainWindow main, SqliteCatalogue store, Guid? person = null, Guid? eventId = null, Guid? albumId = null,
-        Guid? place = null, LocationScope? location = null, string? pack = null, string? title = null) : this()
+        Guid? place = null, LocationScope? location = null, string? pack = null, string? title = null, long? affectedWorkflow = null) : this()
     {
         this.main = main;
         this.store = store;
         thumbnails = new(store);
         this.location = location;
+        this.affectedWorkflow = affectedWorkflow;
         this.pack = pack;
         initialPlace = place;
-        contextual = person.HasValue || eventId.HasValue || albumId.HasValue || place.HasValue || location.HasValue;
+        contextual = affectedWorkflow.HasValue || person.HasValue || eventId.HasValue || albumId.HasValue || place.HasValue || location.HasValue;
         if (contextual) Heading.Text = title ?? "Collection";
         if (place.HasValue) PlaceChoice.IsVisible = false;
         if (eventId.HasValue) EventChoice.IsVisible = false;
@@ -156,6 +158,29 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
         Cards.AddHandler(KeyDownEvent, InspectWithKeyboard, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         Inspect.Click += async (_, _) => await InspectAsync();
         Back.Click += (_, _) => BackToGallery();
+        PreviewActions.Children.Add(UserGuide.Link(18, "Preview help"));
+        PreviewDetails.Click += async (_, _) => await ShowEvidenceAsync();
+        SourceInfo.Click += (_, _) =>
+        {
+            main.Model.SelectedSource = main.Model.Sources.FirstOrDefault(s => s.Id == detailPhoto?.SourceId);
+            main.Model.Tab = 1;
+            if (Owner != main) Owner.Close();
+        };
+        RetryPreview.Click += async (_, _) =>
+        {
+            if (detailPhoto is not { } photo) return;
+            RetryPreview.IsEnabled = false;
+            try
+            {
+                if (photo.Availability == FileAvailability.SourceUnavailable)
+                {
+                    main.Model.SelectedSource = main.Model.Sources.FirstOrDefault(s => s.Id == photo.SourceId);
+                    await main.Model.RefreshAsync();
+                }
+                if (detailPhoto == photo && !disposed) await RefreshAsync();
+            }
+            finally { RetryPreview.IsEnabled = true; }
+        };
         PriorPhoto.Click += async (_, _) => await ShowDetailAsync(detailIndex - 1);
         NextPhoto.Click += async (_, _) => await ShowDetailAsync(detailIndex + 1);
         Advanced.Click += async (_, _) => await ShowEvidenceAsync();
@@ -168,6 +193,7 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
             if (await ResolveSelectionAsync() is not [var hit]) return;
             var path = hit.Path.Contains('/') ? hit.Path[..hit.Path.LastIndexOf('/')] : "";
             main.Process(hit.SourceId, path);
+            if (Owner != main) Owner.Close();
         };
         Publish.Click += async (_, _) => await ManageAsync(PhotoAction.Publish);
         Organise.Click += async (_, _) => await ManageAsync(PhotoAction.Organise);
@@ -290,6 +316,8 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
         Filters.Focus();
     }
 
+    internal Guid? ContextSource => detailPhoto?.SourceId ?? SelectedId(SourceChoice);
+
     public void FocusSearch() => SearchText.Focus();
 
     public async Task BrowseFolderAsync(Guid source)
@@ -339,7 +367,7 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
             Metadata.SelectedIndex > 0 ? (MetadataStatus)(Metadata.SelectedIndex - 1) : null,
             (PhotoSort)Sort.SelectedIndex, Size: (int)PageSize.SelectedItem!,
             Review: ReviewStatus.SelectedIndex > 0 ? (DescriptionReviewState)(ReviewStatus.SelectedIndex - 1) : null,
-            Album: initialAlbum ?? SelectedId(AlbumChoice), Location: location, Pack: pack);
+            Album: initialAlbum ?? SelectedId(AlbumChoice), Location: location, Pack: pack, AffectedWorkflow: affectedWorkflow);
     }
 
     private string FilterLabels(PhotoQuery query, string? visual)
@@ -439,6 +467,8 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
             EmptyTitle.Text = AddFolder.IsVisible ? "Your photograph library" : contextual || Active.IsVisible ? "No matches" : "No photographs yet";
             EmptyMessage.Text = AddFolder.IsVisible ? "Choose a folder to browse photographs in their original location."
                 : Active.IsVisible ? "Try different words or clear your filters."
+                : location == LocationScope.Recorded ? "No plottable recorded GPS. Return to Places to check unknown references, conflicting records and photos awaiting processing."
+                : affectedWorkflow.HasValue ? "No matching revisions remain. Changed photographs may no longer match these results."
                 : contextual ? "There are no photographs in this collection yet."
                 : "Check Jobs for scan progress or choose a folder to process.";
             var end = query.Offset + visible.Length;
@@ -504,7 +534,7 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
         try { card.SetPreview(await DecodeAsync(card.Photo, 360, token)); }
         catch (Exception e) when (IsReadError(e))
         {
-            if (!token.IsCancellationRequested) card.SetPreview(null);
+            if (!token.IsCancellationRequested) card.SetPreview(null, PreviewIssue(e).Title);
         }
     }
 

@@ -1,7 +1,7 @@
-function Wait-Ready {
+function Wait-Ready([string]$button = 'Start processing') {
     $limit = [DateTime]::UtcNow.AddSeconds(20)
     do {
-        if ((Find-Control 'Start processing' 4 Button).Current.IsEnabled) { return }
+        if ((Find-Control $button 4 Button).Current.IsEnabled) { return }
         Start-Sleep -Milliseconds 250
     } while ([DateTime]::UtcNow -lt $limit)
     throw 'Plan not ready'
@@ -57,7 +57,7 @@ try {
     Find-Control 'Use available operations' 15 Button | Out-Null
     Capture 'comprehensive'
     Invoke-Control 'Use available operations'
-    Wait-Ready
+    if ($Development) { Wait-Ready 'Accept and start reduced plan' } else { Wait-Ready }
     Capture 'reduced'
     Invoke-Control 'Cancel'
     Invoke-Control 'Jobs'

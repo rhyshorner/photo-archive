@@ -267,7 +267,7 @@ internal sealed class PrivateReviewWindow : Window
         provenance = value.Rejected ? "manual correction of rejected review" : value.Provenance;
         overwrite.IsChecked = false;
         overwrite.IsVisible = true;
-        reviewStatus.Text = $"{(value.Revision != hit.Revision ? "Historical review" : value.Rejected ? "Rejected" : "Confirmed private review")} · {value.ReviewedAt:g}\n{value.Provenance}";
+        reviewStatus.Text = $"{(value.Revision != hit.Revision ? "Historical review" : value.Rejected ? "Rejected" : "Confirmed private review")} · {PhotoArchive.Application.Inventory.ProcessingFeedback.OperationTime(value.ReviewedAt)}\n{value.Provenance}";
         dirty = false;
         if (value.Rejected) reviewStatus.Text += "\nTo correct this, edit the fields, explicitly replace the previous review and save. Earlier decisions remain in history.";
         UpdateRejection();
@@ -282,7 +282,7 @@ internal sealed class PrivateReviewWindow : Window
             if (token.IsCancellationRequested || offset > 0 && reviews.Count == 0) return;
             page = offset;
             history.Text = string.Join("\n\n", reviews.Select(r =>
-                $"#{r.Version} · {r.ReviewedAt:g} · {(r.Rejected ? "Rejected" : "Confirmed")} · {r.Provenance}\n" +
+                $"#{r.Version} · {PhotoArchive.Application.Inventory.ProcessingFeedback.OperationTime(r.ReviewedAt)} · {(r.Rejected ? "Rejected" : "Confirmed")} · {r.Provenance}\n" +
                 $"{r.Title}\n{r.Description}\n{string.Join(", ", r.Keywords)}\n{r.Headline}\n{r.Rights}\n{string.Join(" / ", r.Creators ?? [])}\n{r.Credit}"));
             newer.IsEnabled = page > 0;
             older.IsEnabled = reviews.Count == 25;
@@ -421,7 +421,7 @@ internal sealed class PrivateReviewWindow : Window
         reviewed = first;
         overwrite.IsVisible = true;
         overwrite.IsChecked = false;
-        reviewStatus.Text = $"Confirmed shared attribution · {first.ReviewedAt:g}";
+        reviewStatus.Text = $"Confirmed shared attribution · {PhotoArchive.Application.Inventory.ProcessingFeedback.OperationTime(first.ReviewedAt)}";
         rights.Text = first.Rights;
         creators.Text = string.Join("\n", first.Creators ?? []);
         credit.Text = first.Credit;

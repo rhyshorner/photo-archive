@@ -82,6 +82,9 @@ public sealed partial class SqliteCatalogue
             Predicate($"EXISTS(SELECT 1 FROM identity_current ic JOIN identity_reviews ir ON ir.id=ic.review WHERE ic.occurrence=i.id AND ir.person=@{key} AND ({ConfirmedIdentitySql}))", key, Id(person));
         }
         if (query.Place is { } place) Predicate($"EXISTS(SELECT 1 FROM saved_place_associations a JOIN saved_places p ON p.id=a.place_id WHERE a.occurrence_id=i.id AND a.place_id=@place AND p.archived=0 AND ({AssociationStateSql})=1 AND NOT ({AssociationReview}))", "place", Id(place));
+        if (query.AffectedWorkflow is { } workflow)
+            Predicate($"(i.id,i.revision) IN (SELECT occurrence_id,revision FROM ({WorkflowResults}) WHERE affected=1)",
+                "workflow", workflow);
         if (query.Location is { } location)
         {
             conditions.Add(LocationPredicate(location));

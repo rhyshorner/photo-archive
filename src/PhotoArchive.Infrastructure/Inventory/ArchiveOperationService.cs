@@ -173,7 +173,7 @@ public sealed partial class ArchiveOperationService(SqliteCatalogue store, TimeP
         {
             ValidateReplacementProfile(original, inputs.Image);
             if (!inputs.Image.Attributes.HasFlag(FileAttributes.Archive))
-                throw new InventoryPolicyException("Original JPEG packet update requires an ordinary file whose archive attribute is already set.");
+                throw new InventoryPolicyException("Original JPEG packet update requires an ordinary file whose archive attribute is already set.") { SuggestSidecarPreview = true };
         }
         foreach (var stamp in new[] { inputs.Image }.Concat(inputs.Companions.Select(c => c.Stamp!)))
         {
@@ -217,7 +217,7 @@ public sealed partial class ArchiveOperationService(SqliteCatalogue store, TimeP
             if (kind is ArchiveOperationKind.EmbeddedJpegCopy or ArchiveOperationKind.EmbeddedJpegReplace)
             {
                 if (expected != "JPEG" || inputs.Companions.Count != 0)
-                    throw new InventoryPolicyException("Embedded JPEG copy requires a detected JPEG without an existing companion.");
+                    throw new InventoryPolicyException("Embedding requires a detected JPEG without an existing companion.") { SuggestSidecarPreview = true };
                 using var pin = new WindowsMetadataFiles(archives).Pin(original.Evidence, inputs.Image);
                 using var read = OpenVerifiedRead(ArchivePaths.Resolve(original.Path, target.RelativePath));
                 var sourceBytes = JpegEmbeddedXmp.ReadSource(read, token);

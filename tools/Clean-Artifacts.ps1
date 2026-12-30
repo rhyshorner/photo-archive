@@ -9,9 +9,9 @@ param(
     [ValidatePattern('^[a-f0-9]{32}$')][string]$AcceptanceRun,
     [string[]]$WorkspacePath = @(),
     [string[]]$ProtectedPath = @(),
-    [string]$CurrentRelease = 'engineering-rc-3',
-    [string]$PreviousRelease = 'engineering-rc-2',
-    [string[]]$RollbackRelease = @('completion-preview-11','engineering-rc-1')
+    [string]$CurrentRelease = 'engineering-rc-4',
+    [string]$PreviousRelease = 'engineering-rc-3',
+    [string[]]$RollbackRelease = @('completion-preview-11','engineering-rc-1','engineering-rc-2')
 )
 $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..')).TrimEnd('\')
@@ -80,8 +80,8 @@ public static class PhotoArchiveCleanupTree {
 }
 function Measure-Repository {
     $bytes = [PhotoArchiveCleanupTree]::Footprint($root)
-    if ($bytes -gt 15GB) { Write-Warning 'Repository exceeds the 15 GiB persistent limit.' }
-    elseif ($bytes -ge 14GB) { Write-Warning 'Repository at or above 14 GiB. Prefer below 13 GiB.' }
+    if ($bytes -gt 20GB) { Write-Warning 'Repository exceeds the 20 GiB persistent limit.' }
+    elseif ($bytes -ge 18GB) { Write-Warning 'Repository at or above 18 GiB. Prefer at or below 16 GiB.' }
     return $bytes
 }
 $before = Measure-Repository

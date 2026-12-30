@@ -270,5 +270,5 @@ internal static class JpegEmbeddedXmp
         return [.. before, .. Enumerable.Repeat((byte)' ', length - encoded.Length), .. after];
     }
 
-    private static InventoryPolicyException Refuse(string message) => new(message);
+    private static InventoryPolicyException Refuse(string message) => new(message) { SuggestSidecarPreview = true };
 }

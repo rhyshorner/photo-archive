@@ -78,6 +78,8 @@ internal sealed class GeographicMapWindow : Window
                 next.IsEnabled=after.HasValue;
                 status.Text=mode==MapEvidence.Observed?$"{result.clusters.Sum(x=>x.Count)} observed photographs · {result.clusters.Count} marker groups · page up to 50. Select a cluster to zoom and browse its group.":"Unlocated evidence list: source/folder/date/name/place scope; viewport is not an asserted photograph position.";
                 if(filter.Place.HasValue)status.Text+=" Place filter uses current confirmed associations, not automatic membership.";
+                if (mode == MapEvidence.Observed && result.clusters.Count == 0)
+                    status.Text = "No plottable GPS here. Zoom out or clear filters. In Places, check unsupported references, conflicts and photographs awaiting processing.";
                 status.Text += WorkspacePreferences.Active.Mode == ExperienceMode.Simple ? " Blue markers show camera locations; orange circles show your saved places. The map is approximate. Missing locations remain unknown." : " Blue = observed GPS; orange = saved-place boundaries. Up to 256 boundaries. Plate-carree projection; polar/area distortion, not a distance ruler.";
             }
             catch(OperationCanceledException) { }
