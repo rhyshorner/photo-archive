@@ -6,16 +6,21 @@ namespace PhotoArchive.Infrastructure.Inventory;
 
 public sealed partial class SqliteCatalogue
 {
-    public long CurrentSemanticCount(EmbeddingSpace space)
+    public long CurrentSemanticCount(EmbeddingSpace space) => SemanticCoverage(space).Indexed;
+
+    public (long Indexed, long Missing) SemanticCoverage(EmbeddingSpace space)
     {
         using var connection = Open();
         using var command = Command(connection, """
-            SELECT COUNT(*) FROM semantic_current c
+            SELECT COUNT(*), (SELECT COUNT(*) FROM occurrences o JOIN sources s ON s.id=o.source_id
+                WHERE o.binding=s.binding AND o.last_job>=s.authoritative_job) FROM semantic_current c
             JOIN semantic_runs r ON r.id=c.run_id JOIN semantic_inputs v ON v.space=r.space AND v.input_identity=r.input_identity
             JOIN occurrences i ON i.id=c.occurrence_id JOIN sources s ON s.id=i.source_id
             WHERE c.space=@space AND r.revision=i.revision AND i.binding=s.binding AND i.last_job>=s.authoritative_job
             """, ("space", space.Key));
-        return (long)command.ExecuteScalar()!;
+        using var row = command.ExecuteReader();
+        row.Read();
+        return (row.GetInt64(0), row.GetInt64(1) - row.GetInt64(0));
     }
 
     public (string Identity, float[] Vector)? CurrentSemanticInput(Guid occurrence, EmbeddingSpace space)

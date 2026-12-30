@@ -59,7 +59,7 @@ internal sealed partial class PhotoGallery
         await Task.WhenAll(ReadDetailsAsync(hit, token), ShowPreviewAsync(hit, token));
     }
 
-    private static (string Title, string Advice, bool Retry, bool Source) PreviewIssue(Exception error) => error switch
+    internal static (string Title, string Advice, bool Retry, bool Source) PreviewIssue(Exception error) => error switch
     {
         ArchiveReadException { Category: "SourceUnavailable" or "StorageUnavailable" } =>
             ("Folder unavailable", "Reconnect the source folder and retry.", true, true),
@@ -186,7 +186,7 @@ internal sealed partial class PhotoGallery
     private static string? Names(string label, IReadOnlyList<string> names) =>
         names.Count == 0 ? null : $"{label} · {string.Join(", ", names)}";
 
-    private static string Exposure(MetadataRecord? record)
+    internal static string Exposure(MetadataRecord? record)
     {
         string? Value(string field, string prefix, string suffix)
         {

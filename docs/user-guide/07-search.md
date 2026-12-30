@@ -12,7 +12,7 @@ Start with words you know. Optional visual search is useful when you remember wh
 
 For example, find a holiday by a confirmed event and date range, or find photographs of two family members together. Choose dates using the capture-date controls. Missing capture dates can prevent a photograph appearing in a date-filtered result.
 
-For visual meaning, configure CLIP and run **Search by visual meaning** in processing. Set the gallery search mode to **Visual meaning** and try a phrase such as **sailboat on a lake**. The results rank processed photographs by similarity.
+For visual meaning, configure CLIP and run **Search by visual meaning** in processing. Set the gallery search mode to **Visual meaning** and try a phrase such as **sailboat on a lake**. The results rank up to 100 indexed photographs by approximate visual similarity. Even the closest picture can be a poor match. Counts describe the whole library for this model. Check **Jobs** for failures and **Review indexing** to choose a processing scope.
 
 OCR text search needs its separate component and processing. It finds recognised words in an image, such as a sign, and may miss handwriting or difficult lettering.
 

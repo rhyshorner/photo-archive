@@ -73,6 +73,8 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
     private readonly Dictionary<Guid, (PhotoHit Photo, int Offset)> retained = [];
     private bool changingPage;
     private bool searching;
+    private bool hasNext;
+    private string position = "";
     private int optionsRequest;
     private int selectionVersion;
     private string? visualText;
@@ -101,7 +103,11 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
         Metadata.ItemsSource = new[] { "Any metadata status" }.Concat(Enum.GetNames<MetadataStatus>()).ToArray();
         ReviewStatus.ItemsSource = new[] { "Any review status" }.Concat(Enum.GetNames<DescriptionReviewState>()).ToArray();
         Availability.SelectedIndex = Metadata.SelectedIndex = ReviewStatus.SelectedIndex = 0;
-        Mode.SelectionChanged += (_, _) => UpdateMode();
+        Mode.SelectionChanged += (_, _) =>
+        {
+            if (searching) request?.Cancel();
+            UpdateMode();
+        };
         SearchText.KeyDown += async (_, e) =>
         {
             if (e.Key != Key.Enter || !Search.IsEnabled) return;
@@ -113,8 +119,19 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
         {
             if (last is not null && similarity is null) await LoadAsync();
         };
+        PageSize.SelectionChanged += async (_, _) =>
+        {
+            if (last is not null && PageSize.SelectedItem is int size && size != last.Size)
+                await LoadAsync(reload: true, size: size);
+        };
         Configure.Click += async (_, _) =>
         {
+            if (main.Model.Semantic is not null)
+            {
+                main.Process(ContextSource, focus: JobKind.Semantic);
+                if (Owner != main) Owner.Close();
+                return;
+            }
             if (contextual) await new WorkspaceSettingsWindow(main.Model, true).ShowDialog(Owner);
             else main.Model.Tab = 10;
         };
@@ -138,20 +155,35 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
         Larger.Click += (_, _) => Zoom.Value += Zoom.TickFrequency;
         Zoom.ValueChanged += (_, _) => ResizeCards();
         Cards.SizeChanged += (_, _) => ResizeCards();
+        SizeChanged += (_, _) =>
+        {
+            ZoomControls.IsVisible = Bounds.Width >= 740 && Bounds.Height >= 500;
+            UpdateEditPlacement();
+            Heading.IsVisible = Bounds.Width >= 640 || contextual;
+        };
+        Similar.Click += async (_, _) => await CompareAsync(Similar);
+        DetailSimilar.Click += async (_, _) => await CompareAsync(DetailSimilar);
+        Compare.Click += async (_, _) => await CompareAsync(Compare);
         Cards.SelectionChanged += (_, _) => UpdateSelection();
         ClearSelection.Click += (_, _) =>
         {
             retained.Clear();
             Cards.UnselectAll();
             UpdateSelection();
-            Summary.Text = "Selection cleared.";
+            Summary.Text = position + " · Selection cleared.";
+            SelectAll.Focus();
         };
         ShowSelection.Click += async (_, _) =>
         {
-            var target = retained.Values.Where(item => item.Offset != last?.Offset)
+            var target = retained.Values.Where(item => item.Offset / last!.Size * last.Size != last.Offset)
                 .OrderBy(item => item.Offset < last?.Offset).ThenBy(item => item.Offset).FirstOrDefault();
-            if (target.Photo is not null) await LoadAsync(reload: true, offset: target.Offset);
-            else if (Cards.SelectedItem is Card card) Cards.ScrollIntoView(card);
+            if (target.Photo is not null) await LoadAsync(reload: true, offset: target.Offset / last!.Size * last.Size);
+            if (!disposed && Cards.SelectedItem is Card card)
+            {
+                Cards.ScrollIntoView(card);
+                if (Inspect.IsVisible) Inspect.Focus(NavigationMethod.Tab);
+                else ShowSelection.Focus(NavigationMethod.Tab);
+            }
         };
         SelectAll.Click += (_, _) => Cards.SelectAll();
         Cards.DoubleTapped += async (_, _) => await InspectAsync();
@@ -186,6 +218,7 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
         Advanced.Click += async (_, _) => await ShowEvidenceAsync();
         Identity.Click += async (_, _) => await OpenActionAsync(new NamedPeopleWindow(store, detailPhoto!.Id));
         Review.Click += async (_, _) => await ManageAsync(PhotoAction.Edit);
+        CompactEdit.Click += async (_, _) => await ManageAsync(PhotoAction.Edit);
         Manage.Click += async (_, _) => await ManageAsync(PhotoAction.Edit);
         ProcessFolder.Click += async (_, _) =>
         {
@@ -203,32 +236,11 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
         {
             if (await ResolveSelectionAsync() is [var photo]) await OpenActionAsync(new NamedPeopleWindow(store, photo.Id));
         };
-        AddAlbum.Click += async (_, _) =>
-        {
-            var selection = await ResolveSelectionAsync();
-            if (selection.Length > 0) await OpenActionAsync(new AlbumsWindow(store, selection));
-        };
-        RemoveAlbum.Click += async (_, _) =>
-        {
-            More.Flyout?.Hide();
-            if (initialAlbum is not { } id) return;
-            var selected = await ResolveSelectionAsync();
-            if (selected.Length == 0) return;
-            try
-            {
-                await Task.Run(() => store.RemoveFromAlbum(id, selected.Select(h => h.Id).ToArray()));
-                await RefreshAsync();
-                Summary.Text = $"{selected.Length} removed from this album. Original files remain in place.";
-            }
-            catch (Exception error) when (IsReadError(error)) { Summary.Text = "Could not remove the selection. Refresh and retry."; }
-        };
+        AddAlbum.Click += async (_, _) => await MembershipAsync(false, false);
+        AddEvent.Click += async (_, _) => await MembershipAsync(true, false);
+        RemoveAlbum.Click += async (_, _) => await MembershipAsync(false, true);
+        RemoveEvent.Click += async (_, _) => await MembershipAsync(true, true);
         LocationReview.Click += async (_, _) => await ShowEvidenceAsync(locationReview: true);
-        AddEvent.Click += async (_, _) =>
-        {
-            var selection = await ResolveSelectionAsync();
-            if (selection.Length == 0) return;
-            await OpenActionAsync(new EventsWindow(store, selection[0], selection));
-        };
         UpdateMode();
         UpdateSelection();
         initialPerson = person;
@@ -301,14 +313,17 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
     {
         var visual = Mode.SelectedIndex == 1;
         VisualHint.IsVisible = visual;
-        Configure.IsVisible = main.Model.Semantic is null;
-        VisualExplanation.Text = Configure.IsVisible
+        Configure.Content = main.Model.Semantic is null ? "Configure components" : "Review indexing";
+        VisualExplanation.Text = main.Model.Semantic is null
             ? "Visual search needs a local model. Activate it in Components, then process your photographs."
-            : "Describe what you see. Results rank processed photographs by visual similarity.";
+            : VisualAdvice;
         SearchText.PlaceholderText = visual ? "Describe a scene or subject" : "Search names, filenames and descriptions";
-        Search.IsEnabled = !visual || !Configure.IsVisible;
+        Search.IsEnabled = !visual || main.Model.Semantic is not null;
         Sort.IsEnabled = !visual;
     }
+
+    private const string VisualAdvice = "Ranked by approximate visual similarity. Even the closest match may be poor. " +
+        "Unsupported or failed images may be missing. Check Jobs for details.";
 
     private void CloseFilters()
     {
@@ -393,14 +408,18 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
         if (await RefreshOptionsAsync()) await LoadAsync(reload: true);
     }
 
-    private async Task LoadAsync(int direction = 0, bool reload = false, int? offset = null)
+    private async Task LoadAsync(int direction = 0, bool reload = false, int? offset = null, int? size = null)
     {
         if (disposed) return;
         var reuse = last is not null && (direction != 0 || reload);
         PhotoQuery query;
         try
         {
-            query = reuse ? last! with { Offset = offset ?? Math.Max(0, last!.Offset + direction * last.Size) } : ReadQuery();
+            query = reuse ? last! with
+            {
+                Size = size ?? last!.Size,
+                Offset = size is int limit ? last!.Offset / limit * limit : offset ?? Math.Max(0, last!.Offset + direction * last.Size)
+            } : ReadQuery();
             if (query.From > query.Through) throw new ArgumentException();
         }
         catch (Exception e) when (e is ArgumentException or FormatException or OverflowException)
@@ -425,7 +444,7 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
         request?.Dispose();
         request = new();
         var token = request.Token;
-        Previous.IsEnabled = Next.IsEnabled = false;
+        Previous.IsEnabled = Next.IsEnabled = PageSize.IsEnabled = false;
         Cancel.IsVisible = true;
         Summary.Text = "Searching your library…";
         try
@@ -438,12 +457,25 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
             }
             var pageQuery = semantic is null ? query : query with { Size = Math.Min(query.Size, 100 - query.Offset) };
             var page = await Task.Run(() => store.SearchPhotos(pageQuery, semantic, token), token);
+            if (reload && page.Items.Count == 0 && query.Offset > 0)
+            {
+                query = query with { Offset = Math.Max(0, query.Offset - query.Size) };
+                page = await Task.Run(() => store.SearchPhotos(query, semantic, token), token);
+            }
             token.ThrowIfCancellationRequested();
+            string? explanation = null;
+            if (semantic is not null)
+            {
+                var coverage = await Task.Run(() => store.SemanticCoverage(semantic.Space), token);
+                token.ThrowIfCancellationRequested();
+                explanation = $"{coverage.Indexed:N0} indexed · {coverage.Missing:N0} unindexed across current library files. " + VisualAdvice;
+            }
             var prior = retained.Values.ToArray();
             var valid = reuse && await Task.Run(() => MatchesSelection(prior, query, semantic, token, page), token);
             token.ThrowIfCancellationRequested();
             var cleared = !valid && prior.Length > 0;
             if (!valid) retained.Clear();
+            if (explanation is not null && Mode.SelectedIndex == 1) VisualExplanation.Text = explanation;
             last = query;
             similarity = semantic;
             visualText = visual;
@@ -460,12 +492,20 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
             UpdateSelection();
             if (offset.HasValue && Cards.SelectedItem is Card selected) Cards.ScrollIntoView(selected);
             SelectAll.IsVisible = visible.Length > 0;
-            Previous.IsVisible = query.Offset > 0;
-            Next.IsVisible = page.More;
+            hasNext = page.More && query.Offset + query.Size <= 1_000_000;
+            PageSize.IsEnabled = true;
+            Previous.IsEnabled = query.Offset > 0;
+            Next.IsEnabled = hasNext;
+            if (direction != 0 || size.HasValue)
+            {
+                if (visible.Length > 0) Cards.ScrollIntoView(visible[0]);
+                if (direction != 0) (direction > 0 && hasNext || !Previous.IsEnabled ? Next : Previous).Focus(NavigationMethod.Tab);
+            }
             Empty.IsVisible = visible.Length == 0;
             AddFolder.IsVisible = !contextual && !Active.IsVisible && SourceChoice.ItemCount == 1;
             EmptyTitle.Text = AddFolder.IsVisible ? "Your photograph library" : contextual || Active.IsVisible ? "No matches" : "No photographs yet";
             EmptyMessage.Text = AddFolder.IsVisible ? "Choose a folder to browse photographs in their original location."
+                : semantic is not null ? "No indexed photographs match these filters. Review indexing or clear filters."
                 : Active.IsVisible ? "Try different words or clear your filters."
                 : location == LocationScope.Recorded ? "No plottable recorded GPS. Return to Places to check unknown references, conflicting records and photos awaiting processing."
                 : affectedWorkflow.HasValue ? "No matching revisions remain. Changed photographs may no longer match these results."
@@ -474,11 +514,14 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
             var end = query.Offset + visible.Length;
             var total = page.More && !Active.IsVisible && !contextual ? main.Model.Overview.Candidates : end;
             var result = visible.Length == 0 ? "0 photographs"
-                : $"Showing {query.Offset + 1:N0}–{end:N0}" +
+                : !page.More && end == 1 ? "1 photograph"
+                : $"Page {query.Offset / query.Size + 1:N0} · Showing {query.Offset + 1:N0}–{end:N0}" +
                   (page.More && total <= end ? " photographs" : $" of {Math.Max(end, total):N0} photographs");
+            if (page.More && !hasNext) result += " · Narrow filters to continue";
             if (semantic is not null) result += " · Up to 100 closest matches";
             var missing = visible.Count(c => c.Photo.Availability != FileAvailability.Present);
             if (missing > 0) result += $" · {missing} unavailable";
+            position = result;
             Summary.Text = result + (!cleared ? "" : reuse ? " · Selection changed or unavailable. Select again." : " · New results. Selection cleared.");
             if (detailPhoto is { } current) await ShowDetailAsync(current);
             var available = visible.Where(card => card.Photo.Availability == FileAvailability.Present).ToArray();
@@ -508,7 +551,10 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
                     UpdateSelection();
                 }
                 Cancel.IsVisible = false;
-                Previous.IsEnabled = Next.IsEnabled = true;
+                PageSize.IsEnabled = true;
+                if (last is not null && size.HasValue && last.Size != size) PageSize.SelectedItem = last.Size;
+                Previous.IsEnabled = last?.Offset > 0;
+                Next.IsEnabled = hasNext;
                 if (token.IsCancellationRequested)
                 {
                     Summary.Text = "Search cancelled.";
@@ -519,11 +565,11 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
         }
     }
 
-    private static bool IsReadError(Exception e) => e is IOException or UnauthorizedAccessException or InventoryPolicyException or SqliteException;
+    internal static bool IsReadError(Exception e) => e is IOException or UnauthorizedAccessException or InventoryPolicyException or SqliteException;
 
     private async Task<Bitmap> DecodeAsync(PhotoHit photo, int edge, CancellationToken token)
     {
-        var bytes = await thumbnails.Read(new(photo.Row, photo.Id, photo.SourceId, photo.Name, photo.Path, ""), token, edge);
+        var bytes = await thumbnails.Read(new(photo.Row, photo.Id, photo.SourceId, photo.Name, photo.Path, ""), token, edge, photo.Revision);
         token.ThrowIfCancellationRequested();
         using var stream = new MemoryStream(bytes);
         return new Bitmap(stream);
@@ -559,7 +605,7 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
     private bool MatchesSelection((PhotoHit Photo, int Offset)[] entries, PhotoQuery query, SemanticQuery? semantic,
         CancellationToken token, PhotoPage? current = null)
     {
-        foreach (var group in entries.GroupBy(e => e.Offset))
+        foreach (var group in entries.GroupBy(e => e.Offset / query.Size * query.Size))
         {
             var size = semantic is null ? query.Size : Math.Min(query.Size, 100 - group.Key);
             var page = current is not null && group.Key == query.Offset ? current :
@@ -575,15 +621,17 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
         if (searching || last is not { } query || disposed) return [];
         var version = ++selectionVersion;
         var entries = retained.Values.ToArray();
+        var token = request?.Token ?? CancellationToken.None;
         var semantic = similarity;
         try
         {
-            var valid = await Task.Run(() => MatchesSelection(entries, query, semantic, CancellationToken.None));
+            var valid = await Task.Run(() => MatchesSelection(entries, query, semantic, token), token);
             if (version != selectionVersion || disposed) return [];
             if (valid && (detailPhoto is null || entries is [var entry] && entry.Photo.Id == detailPhoto.Id))
                 return Selection();
             (Detail.IsVisible ? Warnings : Summary).Text = "Selection changed or unavailable. Return to the gallery and select again.";
         }
+        catch (OperationCanceledException) { }
         catch (Exception e) when (IsReadError(e))
         {
             if (version == selectionVersion && !disposed)
@@ -597,9 +645,10 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
         if (changingPage || disposed) return;
         selectionVersion++;
         var selected = Cards.SelectedItems!.OfType<Card>().ToHashSet();
-        foreach (var card in visible)
+        for (var index = 0; index < visible.Length; index++)
         {
-            if (selected.Contains(card)) retained[card.Photo.Id] = (card.Photo, last!.Offset);
+            var card = visible[index];
+            if (selected.Contains(card)) retained[card.Photo.Id] = (card.Photo, last!.Offset + index);
             else retained.Remove(card.Photo.Id);
         }
         var count = retained.Count;
@@ -612,10 +661,22 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
         ShowSelection.IsEnabled = ClearSelection.IsEnabled = Inspect.IsEnabled = !searching;
         Manage.IsEnabled = More.IsEnabled = !searching && available;
         Inspect.IsVisible = count == 1;
-        Manage.IsVisible = More.IsVisible = count > 0;
-        Manage.Content = count > 1 ? "Review shared attribution" : "Edit photograph details";
+        More.IsVisible = count > 0;
+        UpdateEditPlacement();
+        CompactEdit.Content = Manage.Content = count > 1 ? "Review shared attribution" : "Edit photograph details";
         PeopleReview.IsVisible = count == 1;
-        RemoveAlbum.IsVisible = initialAlbum.HasValue && count > 0;
+        RemoveAlbum.IsVisible = last?.Album.HasValue == true && count > 0;
+        RemoveEvent.IsVisible = last?.Event.HasValue == true && count > 0;
+        Similar.IsVisible = count == 1;
+        Compare.IsVisible = count == 2;
+        Similar.IsEnabled = Compare.IsEnabled = !searching;
+        SelectionCount.IsVisible = count > 0;
+    }
+
+    private void UpdateEditPlacement()
+    {
+        CompactEdit.IsVisible = Bounds.Width < 780;
+        Manage.IsVisible = !CompactEdit.IsVisible && retained.Count > 0;
     }
 
     private async Task InspectAsync()
@@ -694,9 +755,10 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
         if (Cards.SelectedItem is Card card)
         {
             Cards.ScrollIntoView(card);
-            if (Cards.ContainerFromItem(card)?.Focus() == true) return;
+            if (Inspect.Focus(NavigationMethod.Tab)) return;
         }
-        Cards.Focus();
+        if (ShowSelection.IsVisible) ShowSelection.Focus(NavigationMethod.Tab);
+        else Filters.Focus(NavigationMethod.Tab);
     }
 
     private void ClearCards(bool keepDetail = false)
@@ -709,6 +771,12 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
+        if (!searching && e.KeyModifiers == KeyModifiers.Control && Browse.IsVisible && !FilterPanel.IsVisible &&
+            (e.Key == Key.PageDown && Next.IsEnabled || e.Key == Key.PageUp && Previous.IsEnabled))
+        {
+            e.Handled = true;
+            _ = LoadAsync(e.Key == Key.PageDown ? 1 : -1);
+        }
         if (e.Key == Key.Escape && (Detail.IsVisible || FilterPanel.IsVisible))
         {
             e.Handled = true;

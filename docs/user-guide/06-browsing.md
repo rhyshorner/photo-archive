@@ -4,8 +4,8 @@ The gallery presents photographs with catalogue information. Inspection helps yo
 
 1. Open **All photographs** from the sidebar.
 2. To limit the gallery, choose **Filters**, select a source and choose **Apply filters**.
-3. Browse the page. Use **Next page** or **Previous page** for more results.
-4. Select a photograph and choose **Inspect photograph**. For a group, select the intended photographs carefully. **Select displayed photos** selects the current results page.
+3. Choose 30, 60 or 100 photographs per page. Use **Next page** or **Previous page**, or press Ctrl + Page Down or Ctrl + Page Up.
+4. Select a photograph and choose **Inspect photograph**. For a group, select the intended photographs carefully. **Select page** adds the current page. **Show selection** finds retained photos on other pages. **Clear selection** clears every page. A new search or filter clears the selection.
 5. Use **Next photograph** or **Previous photograph**. Open **Advanced details** for the source path and **Metadata and processing evidence** for recorded information.
 6. Choose **Back to gallery** or press Esc. Press Enter on a single selected tile to inspect it again.
 

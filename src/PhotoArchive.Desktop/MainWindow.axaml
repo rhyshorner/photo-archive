@@ -13,7 +13,7 @@
         <TextBlock Text="{Binding Member.Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
         <TextBlock Text="{Binding Member.Path}" TextWrapping="Wrap" />
         <TextBlock Text="{Binding Description}" TextWrapping="Wrap" />
-        <TextBlock Text="{Binding Evidence}" FontSize="11" TextWrapping="Wrap" />
+        <Expander Header="Fingerprint evidence"><TextBlock Text="{Binding Evidence}" FontSize="11" TextWrapping="Wrap" /></Expander>
       </StackPanel>
     </DataTemplate>
   </Window.Resources>
@@ -41,9 +41,17 @@
     <Border Background="{DynamicResource LibrarySurface}" BorderBrush="{DynamicResource LibraryLine}" BorderThickness="0,0,1,0">
       <DockPanel Margin="10,18,10,12">
         <TextBlock DockPanel.Dock="Top" FontSize="20" FontWeight="SemiBold" Margin="10,0,0,20" Text="PhotoArchive" />
-        <TextBlock DockPanel.Dock="Bottom" Classes="muted" Margin="10,16,0,0" Text="Local and private" />
+        <Button x:Name="PinnedJobs" DockPanel.Dock="Bottom" Classes="nav" Tag="3" Click="Navigate" AutomationProperties.Name="Jobs">
+          <TextBlock Text="{Binding ActiveWorkflows, StringFormat='Jobs  ·  {0} active'}" />
+        </Button>
         <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-          <StackPanel x:Name="Navigation" Spacing="2">
+          <StackPanel x:Name="Navigation" Spacing="1">
+          <StackPanel.Styles>
+            <Style Selector="StackPanel.compact Button.nav">
+              <Setter Property="Padding" Value="10,4"/>
+              <Setter Property="MinHeight" Value="28"/>
+            </Style>
+          </StackPanel.Styles>
           <TextBlock Classes="muted" Text="Library" Margin="12,0,0,5" />
           <Button Classes="nav" Content="All photographs" Tag="0" Click="Navigate"/>
           <Button Classes="nav" Content="Folders" Tag="1" Click="Navigate"/>
@@ -58,9 +66,6 @@
           <Button Classes="nav" Content="Settings" Click="OpenSettings"/>
           <Button Classes="nav" Content="Help" Tag="9" Click="Navigate"/>
           <Separator Margin="10,10" />
-          <Button Classes="nav" Tag="3" Click="Navigate" AutomationProperties.Name="Jobs">
-            <TextBlock Text="{Binding ActiveWorkflows, StringFormat='Jobs  ·  {0} active'}" />
-          </Button>
           <Button Classes="nav" Content="Review and recovery" Tag="13" Click="Navigate"/>
           <Button x:Name="RecoveryNotice" Classes="nav" Tag="13" Click="Navigate" IsVisible="False">
             <TextBlock Text="Recovery needs attention" TextWrapping="Wrap" Foreground="{DynamicResource LibraryAccent}" />
@@ -240,7 +245,13 @@
       <TabItem Header="Jobs"><ContentControl x:Name="JobHost" /></TabItem>
       <TabItem Header="Duplicates">
         <TabControl x:Name="RelationshipTabs" SelectionChanged="RelationshipChanged" Margin="0,8,0,0">
-          <TabItem Header="Exact binary duplicates">
+          <TabControl.Styles>
+            <Style Selector="TabItem">
+              <Setter Property="FontSize" Value="15" />
+              <Setter Property="Padding" Value="6,4" />
+            </Style>
+          </TabControl.Styles>
+          <TabItem Header="Exact duplicates">
         <Grid Margin="0,12,0,0" RowDefinitions="Auto,Auto,*,Auto" ColumnDefinitions="1*,1.6*" RowSpacing="8" ColumnSpacing="14">
           <WrapPanel Grid.ColumnSpan="2" ItemSpacing="8" LineSpacing="8">
             <ComboBox Width="150" ItemsSource="{Binding SourceChoices}" SelectedItem="{Binding Explorer.Source, Mode=TwoWay}"
@@ -256,7 +267,7 @@
             <Button Content="Refresh groups" Click="RefreshDuplicates" IsEnabled="{Binding Explorer.Ready}" />
           </WrapPanel>
           <TextBlock Grid.Row="1" Text="{Binding Explorer.GroupPage}" VerticalAlignment="Center" />
-          <TextBlock Grid.Row="1" Grid.Column="1" Text="Group members retain their own metadata and source context." TextWrapping="Wrap" />
+          <TextBlock Grid.Row="1" Grid.Column="1" Text="Choose a member to compare copies." TextWrapping="Wrap" />
           <ListBox Grid.Row="2" ItemsSource="{Binding Explorer.Groups}" SelectedItem="{Binding Explorer.SelectedGroup, Mode=TwoWay}"
                    SelectionChanged="DuplicateGroupChanged" IsEnabled="{Binding Explorer.Ready}"
                    AutomationProperties.Name="Exact duplicate groups">
@@ -270,8 +281,14 @@
             </ListBox.ItemTemplate>
           </ListBox>
           <Grid Grid.Row="2" Grid.Column="1" RowDefinitions="Auto,*,Auto" RowSpacing="6">
-            <SelectableTextBlock Text="{Binding Explorer.GroupDetails}" TextWrapping="Wrap"
-                                 AutomationProperties.Name="Fingerprint and group details" />
+            <Button Content="Group evidence" IsEnabled="{Binding Explorer.Ready}">
+              <Button.Flyout>
+                <Flyout>
+                  <SelectableTextBlock MaxWidth="360" Text="{Binding Explorer.GroupDetails}" TextWrapping="Wrap"
+                                       AutomationProperties.Name="Fingerprint and group details" />
+                </Flyout>
+              </Button.Flyout>
+            </Button>
             <ListBox Grid.Row="1" ItemsSource="{Binding Explorer.Members}" SelectedItem="{Binding Explorer.SelectedMember, Mode=TwoWay}"
                      AutomationProperties.Name="Duplicate group members">
               <ListBox.ItemTemplate>
@@ -292,19 +309,20 @@
             </ListBox>
             <WrapPanel Grid.Row="2" ItemSpacing="8" LineSpacing="6">
               <TextBlock Text="{Binding Explorer.MemberPage}" VerticalAlignment="Center" />
-              <Button Content="Previous members" Click="PreviousMembers" IsEnabled="{Binding Explorer.PreviousMembers}" />
-              <Button Content="Next members" Click="NextMembers" IsEnabled="{Binding Explorer.NextMembers}" />
-              <Button Content="Inspect member metadata" Click="InspectDuplicateMember" IsEnabled="{Binding Explorer.CanInspect}" />
+              <Button Content="Previous members" Click="PreviousMembers" IsVisible="{Binding Explorer.PreviousMembers}" />
+              <Button Content="Next members" Click="NextMembers" IsVisible="{Binding Explorer.NextMembers}" />
+              <Button Content="Compare copies" Click="CompareCopies" IsEnabled="{Binding Explorer.CanInspect}" AutomationProperties.HelpText="Select a group member to compare it with another copy." />
+              <Button Content="Inspect metadata" Click="InspectDuplicateMember" IsEnabled="{Binding Explorer.CanInspect}" />
             </WrapPanel>
           </Grid>
           <WrapPanel Grid.Row="3" Grid.ColumnSpan="2" ItemSpacing="8">
-            <Button Content="Previous groups" Click="PreviousGroups" IsEnabled="{Binding Explorer.PreviousGroups}" />
-            <Button Content="Next groups" Click="NextGroups" IsEnabled="{Binding Explorer.NextGroups}" />
+            <Button Content="Previous groups" Click="PreviousGroups" IsVisible="{Binding Explorer.PreviousGroups}" />
+            <Button Content="Next groups" Click="NextGroups" IsVisible="{Binding Explorer.NextGroups}" />
             <TextBlock Text="{Binding Explorer.Error}" VerticalAlignment="Center" />
           </WrapPanel>
         </Grid>
           </TabItem>
-          <TabItem Header="Canonical visual equivalents">
+          <TabItem Header="Matching pixels">
             <Grid Margin="0,12,0,0" RowDefinitions="Auto,Auto,*,Auto" ColumnDefinitions="1*,1.7*" RowSpacing="8" ColumnSpacing="12">
               <WrapPanel Grid.ColumnSpan="2" ItemSpacing="8">
                 <ComboBox Width="150" ItemsSource="{Binding SourceChoices}" SelectedItem="{Binding Visual.GroupSource, Mode=TwoWay}"
@@ -333,22 +351,23 @@
                        SelectedItem="{Binding Visual.SelectedMember, Mode=TwoWay}" ItemTemplate="{StaticResource VisualOccurrence}"
                        AutomationProperties.Name="Canonical group members" />
               <WrapPanel Grid.Row="3" ItemSpacing="8">
-                <Button Content="Previous groups" Click="PreviousVisualGroups" IsEnabled="{Binding Visual.PrevGroup}" />
-                <Button Content="Next groups" Click="NextVisualGroups" IsEnabled="{Binding Visual.NextGroup}" />
+                <Button Content="Previous groups" Click="PreviousVisualGroups" IsVisible="{Binding Visual.PrevGroup}" />
+                <Button Content="Next groups" Click="NextVisualGroups" IsVisible="{Binding Visual.NextGroup}" />
                 <TextBlock Text="{Binding Visual.GroupStatus}" VerticalAlignment="Center" />
               </WrapPanel>
               <WrapPanel Grid.Row="3" Grid.Column="1" ItemSpacing="8" LineSpacing="8">
-                <Button Content="Previous members" Click="PreviousVisualMembers" IsEnabled="{Binding Visual.PrevMember}" />
-                <Button Content="Next members" Click="NextVisualMembers" IsEnabled="{Binding Visual.NextMember}" />
+                <Button Content="Previous members" Click="PreviousVisualMembers" IsVisible="{Binding Visual.PrevMember}" />
+                <Button Content="Next members" Click="NextVisualMembers" IsVisible="{Binding Visual.NextMember}" />
                 <Button Content="Find similar to member" Click="SimilarFromVisualGroup" IsEnabled="{Binding Visual.SearchMember}" />
                 <Button Content="Inspect member metadata" Click="InspectVisualMember" IsEnabled="{Binding Visual.InspectMember}" />
                 <TextBlock Text="{Binding Visual.Error}" VerticalAlignment="Center" />
               </WrapPanel>
             </Grid>
           </TabItem>
-          <TabItem Header="Perceptually similar candidates">
+          <TabItem Header="Similar photographs">
             <Grid Margin="0,12,0,0" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="8">
               <StackPanel Spacing="4">
+                <Button Content="Choose reference photograph" Click="ChooseReference" />
                 <TextBlock Text="{Binding Visual.Anchor, StringFormat='Reference: {0}'}" FontWeight="SemiBold" TextWrapping="Wrap" />
                 <TextBlock Text="Approximate suggestions. Lower Hamming distance means closer perceptual fingerprints." TextWrapping="Wrap" />
               </StackPanel>
@@ -365,8 +384,9 @@
               <ListBox Grid.Row="2" ItemsSource="{Binding Visual.Candidates}" SelectedItem="{Binding Visual.SelectedCandidate, Mode=TwoWay}"
                        ItemTemplate="{StaticResource VisualOccurrence}" AutomationProperties.Name="Perceptual similarity candidates" />
               <WrapPanel Grid.Row="3" ItemSpacing="8">
-                <Button Content="Previous candidates" Click="PreviousCandidates" IsEnabled="{Binding Visual.PrevCandidate}" />
-                <Button Content="Next candidates" Click="NextCandidates" IsEnabled="{Binding Visual.NextCandidate}" />
+                <Button Content="Previous candidates" Click="PreviousCandidates" IsVisible="{Binding Visual.PrevCandidate}" />
+                <Button Content="Next candidates" Click="NextCandidates" IsVisible="{Binding Visual.NextCandidate}" />
+                <Button Content="Compare with reference" Click="CompareCandidate" IsEnabled="{Binding Visual.InspectCandidate}" />
                 <Button Content="Inspect candidate metadata" Click="InspectVisualCandidate" IsEnabled="{Binding Visual.InspectCandidate}" />
                 <TextBlock Text="{Binding Visual.CandidateStatus}" VerticalAlignment="Center" />
                 <TextBlock Text="{Binding Visual.Error}" VerticalAlignment="Center" />

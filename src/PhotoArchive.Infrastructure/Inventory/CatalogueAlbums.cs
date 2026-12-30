@@ -39,10 +39,10 @@ public sealed partial class SqliteCatalogue
         if (q.ExecuteNonQuery() != 1) throw new InventoryPolicyException("Album changed. Refresh before editing.");
         return item with { Name = name, Description = description, Version = item.Version + 1 };
     });
-    public void AddToAlbum(Guid album, IReadOnlyList<PhotoHit> photos) => Write(t =>
+    public void AddToAlbum(Guid album, IReadOnlyList<PhotoHit> photos, long? version = null) => Write(t =>
     {
         if (photos.Count is < 1 or > 100 || photos.Select(p => p.Id).Distinct().Count() != photos.Count) throw new InventoryPolicyException("Select up to 100 distinct photographs.");
-        using var verify = Command(t, "SELECT 1 FROM virtual_albums WHERE id=@id AND archived=0", ("id", Id(album)));
+        using var verify = Command(t, "SELECT 1 FROM virtual_albums WHERE id=@id AND archived=0 AND (@version IS NULL OR version=@version)", ("version", version), ("id", Id(album)));
         if (verify.ExecuteScalar() is null) throw new InventoryPolicyException("Choose an active album.");
         foreach (var photo in photos)
         {
@@ -55,6 +55,23 @@ public sealed partial class SqliteCatalogue
         }
         return true;
     });
+    public void RemoveCurrentAlbumPhotos(VirtualAlbum album, IReadOnlyList<PhotoHit> photos) => Write(t =>
+    {
+        if (photos.Count is < 1 or > 100) throw new InventoryPolicyException("Select 1 to 100 photographs.");
+        foreach (var photo in photos)
+        {
+            using var q = Command(t, """
+                DELETE FROM album_members WHERE album_id=@album AND occurrence=@photo AND revision=@revision
+                AND EXISTS(SELECT 1 FROM virtual_albums WHERE id=@album AND archived=0 AND version=@version)
+                AND EXISTS(SELECT 1 FROM occurrences i JOIN sources s ON s.id=i.source_id
+                    WHERE i.id=@photo AND i.revision=@revision AND i.binding=album_members.binding
+                    AND i.binding=s.binding AND i.last_job>=s.authoritative_job)
+                """, ("album", Id(album.Id)), ("version", album.Version), ("photo", Id(photo.Id)), ("revision", photo.Revision));
+            if (q.ExecuteNonQuery() != 1) throw new InventoryPolicyException("Album or selection changed. Refresh and try again.");
+        }
+        return true;
+    });
+
     public void RemoveFromAlbum(Guid album, IReadOnlyList<Guid> photos) => Write(t =>
     {
         if (photos.Count > 100) throw new InventoryPolicyException("Select up to 100 photographs.");

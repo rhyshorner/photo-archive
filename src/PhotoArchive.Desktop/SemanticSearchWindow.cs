@@ -78,9 +78,12 @@ internal sealed class SemanticSearchWindow : Window
                 var selectedFolder = folder.Text?.Trim() ?? "";
                 var matches = await Task.Run(() => store.SearchSemantic(provider.Space, vector, sourceId,
                     selectedFolder, exclude: anchor, cancellation: token), token);
+                var coverage = await Task.Run(() => store.SemanticCoverage(provider.Space), token);
+                token.ThrowIfCancellationRequested();
                 results.ItemsSource = matches.Select(match => new Hit(match)).ToArray();
                 status.Text = $"{matches.Count} matches · {System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds:F0} ms. " +
-                    "Cosine similarity scores are uncalibrated. Preview and inspect a selected result.";
+                    ($"Library · {coverage.Indexed} indexed, {coverage.Missing} unindexed. Even the closest match can be poor. " +
+                    "Cosine similarity is uncalibrated. Review failed or unsupported images in Jobs and use Process photographs for missing data.");
             }
             catch (OperationCanceledException) { status.Text = "Search cancelled or timed out."; }
             catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or Microsoft.ML.OnnxRuntime.OnnxRuntimeException)

@@ -45,6 +45,14 @@ public sealed class VisualCatalogueTests
         Assert.Equal(3, group.Count);
         var members = fixture.Store.VisualMembers(group.Digest).Items;
         var anchor = members.Single(member => member.Name == "a.png");
+        var reference = fixture.Store.Comparison(anchor.Id);
+        var copy = fixture.Store.Comparison(members.Single(m => m.Name == "c.png").Id);
+        var different = fixture.Store.Comparison(members.Single(m => m.Name == "b.bmp").Id);
+        Assert.NotNull(reference.Binary);
+        Assert.Equal(reference.Binary, copy.Binary);
+        Assert.NotEqual(reference.Binary, different.Binary);
+        Assert.NotNull(reference.Perceptual);
+        Assert.Equal(reference.Perceptual, different.Perceptual);
         Assert.Equal(2, fixture.Store.Similar(anchor.Id, 0).Items.Count);
         Assert.All(fixture.Store.Similar(anchor.Id, 0).Items, member => Assert.Equal(0, member.Distance));
         Assert.Equal(3, fixture.Store.GetInventory(new InventoryFilter(Visual:
@@ -65,6 +73,7 @@ public sealed class VisualCatalogueTests
         Assert.Empty(incompatible.VisualGroups(null, null).Items);
         Assert.Empty(incompatible.Similar(anchor.Id, 7).Items);
         Assert.Equal(5, incompatible.VisualCounts().Stale);
+        Assert.Null(incompatible.Comparison(anchor.Id).Perceptual);
 
         File.WriteAllBytes(Path.Combine(fixture.Archive, "a.png"), VisualFixtures.Encode(98, 72, VisualFixtures.Pattern));
         await BinaryIdentityTests.Scan(fixture.Store, worker, source.Id);

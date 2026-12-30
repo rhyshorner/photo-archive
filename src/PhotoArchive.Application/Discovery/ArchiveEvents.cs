@@ -13,7 +13,10 @@ public sealed record ArchiveEvent(Guid Id, string Name, string Type, Guid? Paren
     public override string ToString() => Name + (Confirmed ? "" : " (suggested)") + (Archived ? " (archived)" : "");
 }
 public enum EventDecision { Suggested, Confirmed, Rejected }
-public sealed record EventPhoto(PhotoHit Photo, EventDecision Decision, long Version, string Evidence, bool Current, long CompetingProposals = 0);
+public sealed record EventPhoto(PhotoHit Photo, EventDecision Decision, long Version, string Evidence, bool Current, long CompetingProposals = 0)
+{
+    public override string ToString() => $"{Photo.Name} · {Photo.Source} · {(Current ? Decision.ToString() : "Review again")}";
+}
 public sealed record EventChoice(Guid Photograph, long Revision, long ExpectedVersion);
 public sealed record EventObservation(PhotoHit Photo, string? Date, long MetadataRun, double? Latitude, double? Longitude,
     IReadOnlyList<Guid> People, string? DescriptiveType, string? Camera = null, string InputKey = "", ulong? Perceptual = null,

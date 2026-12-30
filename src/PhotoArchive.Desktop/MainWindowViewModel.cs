@@ -589,8 +589,14 @@ internal sealed class MainWindowViewModel(InventoryService? service, string work
     };
 }
 
-internal sealed record SourceChoice(Guid? Id, string Label);
-internal sealed record AvailabilityChoice(FileAvailability? Status, string Label);
+internal sealed record SourceChoice(Guid? Id, string Label)
+{
+    public override string ToString() => Label;
+}
+internal sealed record AvailabilityChoice(FileAvailability? Status, string Label)
+{
+    public override string ToString() => Label;
+}
 internal sealed record InventoryRow(Guid Id, string Name, string Path, string Source, string Format,
     string Size, string Modified, string Availability, MetadataStatus MetadataState, string MetadataLine,
     string BinaryLine = "", string VisualLine = "", bool Searchable = false, string AiLine = "", string OcrLine = "");

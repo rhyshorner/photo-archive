@@ -87,11 +87,27 @@ public sealed partial class SqliteCatalogue
         using var r = q.ExecuteReader(); var photos = new List<EventPhoto>(); while (r.Read()) photos.Add(new(ReadEventPhoto(r), (EventDecision)r.GetInt32(10), r.GetInt64(11), r.GetString(12), r.GetBoolean(13), r.GetInt64(14))); return photos;
     }
 
-    public void ReviewEvent(Guid eventId, IReadOnlyList<EventChoice> choices, EventDecision decision) => Write(t =>
+    public EventChoice[] ConfirmedChoices(Guid eventId, IReadOnlyList<PhotoHit> photos)
+    {
+        using var connection = Open();
+        using var t = connection.BeginTransaction(deferred: true);
+        return photos.Select(photo =>
+        {
+            using var q = Command(t, """
+                SELECT em.version FROM event_members em JOIN occurrences i ON i.id=em.occurrence
+                WHERE em.event_id=@event AND em.occurrence=@photo AND em.decision=1
+                    AND em.revision=@revision AND em.binding=i.binding
+                """, ("event", Id(eventId)), ("photo", Id(photo.Id)), ("revision", photo.Revision));
+            if (q.ExecuteScalar() is not long version) throw new InventoryPolicyException("Membership changed. Refresh before removing.");
+            return new EventChoice(photo.Id, photo.Revision, version);
+        }).ToArray();
+    }
+
+    public void ReviewEvent(Guid eventId, IReadOnlyList<EventChoice> choices, EventDecision decision, long? version = null) => Write(t =>
     {
         if (choices.Count is < 1 or > 200 || choices.Select(c => c.Photograph).Distinct().Count() != choices.Count || decision == EventDecision.Suggested || !Enum.IsDefined(decision))
             throw new InventoryPolicyException("Choose up to 200 distinct photographs and a human decision.");
-        using var active = Command(t, "SELECT 1 FROM archive_events WHERE id=@id AND archived=0", ("id", Id(eventId)));
+        using var active = Command(t, "SELECT 1 FROM archive_events WHERE id=@id AND archived=0 AND (@expected IS NULL OR version=@expected)", ("expected", version), ("id", Id(eventId)));
         if (active.ExecuteScalar() is null) throw new InventoryPolicyException("Choose an active event.");
         foreach (var choice in choices)
         {
@@ -105,11 +121,11 @@ public sealed partial class SqliteCatalogue
         return true;
     });
 
-    public void AssociatePhotosToEvent(Guid eventId, IReadOnlyList<(Guid Photograph, long Revision)> photographs) => Write(t =>
+    public void AssociatePhotosToEvent(Guid eventId, IReadOnlyList<(Guid Photograph, long Revision)> photographs, long? version = null) => Write(t =>
     {
         if (photographs.Count is < 1 or > 200 || photographs.Select(p => p.Photograph).Distinct().Count() != photographs.Count)
             throw new InventoryPolicyException("Choose up to 200 distinct photographs.");
-        using var active = Command(t, "SELECT 1 FROM archive_events WHERE id=@id AND archived=0", ("id", Id(eventId)));
+        using var active = Command(t, "SELECT 1 FROM archive_events WHERE id=@id AND archived=0 AND (@expected IS NULL OR version=@expected)", ("expected", version), ("id", Id(eventId)));
         if (active.ExecuteScalar() is null) throw new InventoryPolicyException("Choose an active event.");
         foreach (var photograph in photographs)
         {

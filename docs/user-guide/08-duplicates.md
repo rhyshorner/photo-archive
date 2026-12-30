@@ -6,7 +6,7 @@ Exact duplicate detection helps identify repeated files before deciding what to 
 2. Choose **Find identical photographs** and start processing. Include subfolders if that is your intended scope.
 3. After completion, open **All photographs**, choose **Filters** and expand **More filters**.
 4. Tick **Exact duplicate photographs** and select **Apply filters**.
-5. Open **Duplicates** for groups. Inspect each photograph's source and path before making any decisions.
+5. Open **Duplicates**, choose a group and select a member. Use **Compare copies** to check both photographs and their locations.
 
 Try a nested copy of a test photograph. Including subfolders brings that extra candidate into a discovery scan. Similar-looking photographs with different metadata can have different file contents.
 
@@ -14,6 +14,8 @@ Visual similarity, where available after image analysis, suggests related images
 
 ## Find visually similar photographs
 
-Run **Find similar photographs** for the relevant folder. Open **Library tools**, then **Inventory**. Select a photograph with a completed visual result and choose **Find similar images**. Inspect the suggested matches individually. Similar appearance alone cannot establish that two files are identical.
+Select one gallery photograph or open its inspector. Choose **Find similar photographs**. If fingerprints are missing, use **Review processing**, check the scope and run **Find similar photographs** for the relevant folders. Only processed candidates with current fingerprints can appear.
+
+Select two gallery photographs and choose **Compare photographs** to check any pair. Use **Change reference** or **Change second photo** to switch one side. **Recheck sources** checks the files again. A lower Hamming distance means closer visual fingerprints. Only the separate exact result uses matching recorded file size and SHA-256. Comparison is read-only.
 
 [Previous](07-search.md) · [Contents](README.md) · [Next](09-people.md)

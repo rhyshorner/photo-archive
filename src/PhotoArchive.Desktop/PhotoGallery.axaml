@@ -21,7 +21,7 @@
     </Style>
   </UserControl.Styles>
   <Grid>
-    <Grid x:Name="Browse" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="12">
+    <Grid x:Name="Browse" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="6">
       <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
         <TextBox x:Name="SearchText" PlaceholderText="Search names, filenames and descriptions"
                  AutomationProperties.Name="Search photographs" MaxLength="512" />
@@ -32,27 +32,36 @@
         <Button Grid.Column="2" x:Name="Search" Content="Search photos" Classes="accent" />
       </Grid>
       <StackPanel Grid.Row="1" Spacing="6">
-        <StackPanel x:Name="VisualHint" IsVisible="False" Spacing="4">
+        <DockPanel x:Name="VisualHint" IsVisible="False">
+          <Button DockPanel.Dock="Right" x:Name="Configure" Content="Configure components" />
           <TextBlock x:Name="VisualExplanation" Classes="muted" TextWrapping="Wrap" />
-          <Button x:Name="Configure" Content="Configure components" />
-        </StackPanel>
+        </DockPanel>
         <DockPanel>
-          <WrapPanel DockPanel.Dock="Right" ItemSpacing="8" LineSpacing="6" HorizontalAlignment="Right">
+          <Button x:Name="SelectAll" DockPanel.Dock="Left" Content="Select page" ToolTip.Tip="Select all photographs displayed on this page" Margin="0,0,6,0" IsVisible="False" />
+          <WrapPanel DockPanel.Dock="Right" ItemSpacing="6" LineSpacing="4">
             <Button x:Name="Filters" Content="Filters" />
             <ComboBox x:Name="Sort" SelectedIndex="2" VerticalAlignment="Center" AutomationProperties.Name="Sort photographs">
               <ComboBoxItem>Catalogue order</ComboBoxItem>
               <ComboBoxItem>Filename</ComboBoxItem>
               <ComboBoxItem>Newest first</ComboBoxItem>
             </ComboBox>
-            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <StackPanel x:Name="ZoomControls" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
               <Button x:Name="Smaller" Content="−" AutomationProperties.Name="Smaller thumbnails" />
               <Slider x:Name="Zoom" Minimum="120" Maximum="360" Value="210" TickFrequency="30"
                       IsSnapToTickEnabled="True" Width="90" AutomationProperties.Name="Thumbnail size" />
               <Button x:Name="Larger" Content="+" AutomationProperties.Name="Larger thumbnails" />
             </StackPanel>
           </WrapPanel>
-          <TextBlock x:Name="Heading" Text="All photographs" Classes="section" VerticalAlignment="Center" TextWrapping="Wrap" />
+          <TextBlock x:Name="Heading" Text="All photographs" FontWeight="SemiBold" VerticalAlignment="Center" MaxLines="1" TextTrimming="CharacterEllipsis" />
         </DockPanel>
+        <WrapPanel ItemSpacing="6" LineSpacing="4">
+          <Button x:Name="Previous" AutomationProperties.HelpText="Ctrl + Page Up. Available after the first page." Content="Previous page" ToolTip.Tip="Ctrl + Page Up" IsEnabled="False" />
+          <Button x:Name="Next" AutomationProperties.HelpText="Ctrl + Page Down. Available when there are more results." Content="Next page" ToolTip.Tip="Ctrl + Page Down" IsEnabled="False" />
+          <ComboBox x:Name="PageSize" AutomationProperties.Name="Photographs per page" />
+          <TextBlock Text="per page" Classes="muted" VerticalAlignment="Center"/>
+          <Button x:Name="Cancel" Content="Cancel" AutomationProperties.Name="Cancel search" IsVisible="False" />
+        </WrapPanel>
+        <TextBlock x:Name="Summary" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" FontWeight="SemiBold" />
         <DockPanel x:Name="Active" IsVisible="False">
           <Button DockPanel.Dock="Right" x:Name="Reset" Content="Clear filters" />
           <TextBlock x:Name="FilterSummary" TextWrapping="Wrap" VerticalAlignment="Center" MaxLines="2"
@@ -119,8 +128,6 @@
                     <ComboBox x:Name="Metadata" AutomationProperties.Name="Metadata status" />
                     <ComboBox x:Name="ReviewStatus" AutomationProperties.Name="Review status" />
                     <CheckBox x:Name="Duplicates" Content="Exact duplicate photographs" />
-                    <TextBlock Text="Photographs per page" />
-                    <ComboBox x:Name="PageSize" AutomationProperties.Name="Photographs per page" />
                   </StackPanel>
                 </Expander>
               </StackPanel>
@@ -129,33 +136,30 @@
         </Border>
       </Grid>
       <StackPanel Grid.Row="3" Spacing="5">
-        <WrapPanel ItemSpacing="16">
-          <TextBlock x:Name="Summary" Classes="muted" TextWrapping="Wrap" />
-          <TextBlock x:Name="SelectionCount" TextWrapping="Wrap" />
-        </WrapPanel>
-        <WrapPanel ItemSpacing="8" LineSpacing="6">
-          <Button x:Name="Previous" Content="Previous page" IsVisible="False" />
-          <Button x:Name="Next" Content="Next page" IsVisible="False" />
-          <Button x:Name="Cancel" Content="Cancel search" IsVisible="False" />
-          <Button x:Name="SelectAll" Content="Select displayed photos" IsVisible="False" />
+        <TextBlock x:Name="SelectionCount" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" />
+        <WrapPanel ItemSpacing="6" LineSpacing="4">
           <Button x:Name="ShowSelection" Content="Show selection" IsVisible="False" />
           <Button x:Name="ClearSelection" Content="Clear selection" IsVisible="False" />
           <Button x:Name="Inspect" Content="Inspect photograph" IsVisible="False" Classes="accent" />
+          <Button x:Name="Similar" Content="Find similar photographs" IsVisible="False" />
+          <Button x:Name="Compare" Content="Compare photographs" IsVisible="False" />
           <Button x:Name="Manage" Content="Edit photograph details" IsVisible="False" />
           <Button x:Name="More" Content="More actions" IsVisible="False">
             <Button.Flyout>
               <Flyout Placement="Top">
-                <StackPanel Spacing="4">
+                <ScrollViewer MaxHeight="350"><StackPanel Spacing="4">
                   <TextBlock x:Name="ActionScope" MaxWidth="270" TextWrapping="Wrap" />
+                  <Button x:Name="CompactEdit" Content="Edit photograph details" Classes="nav" />
                   <Button x:Name="Publish" Content="Publish metadata" Classes="nav" />
                   <Button x:Name="Organise" Content="Organise files" Classes="nav" />
                   <Separator />
                   <Button x:Name="AddAlbum" Content="Add to album" Classes="nav" />
                   <Button x:Name="RemoveAlbum" Content="Remove from album" Classes="nav" />
-                  <Button x:Name="AddEvent" Content="Add to event" AutomationProperties.Name="Add selected photos to event" Classes="nav" />
+                  <Button x:Name="AddEvent" Content="Add to event" Classes="nav" />
+                  <Button x:Name="RemoveEvent" Content="Remove from event" Classes="nav" />
                   <Button x:Name="PeopleReview" Content="Review people" Classes="nav" />
                   <Button x:Name="ProcessFolder" Content="Process containing folder" Classes="nav"/>
-                </StackPanel>
+                </StackPanel></ScrollViewer>
               </Flyout>
             </Button.Flyout>
           </Button>
@@ -167,6 +171,7 @@
         <Button x:Name="Back" Content="Back to gallery" />
         <Button x:Name="PriorPhoto" Content="Previous photograph" />
         <Button x:Name="NextPhoto" Content="Next photograph" />
+        <Button x:Name="DetailSimilar" Content="Find similar photographs" />
         <Button x:Name="Identity" Content="Review people" />
       </WrapPanel>
       <Grid Grid.Row="1" ColumnDefinitions="*,310" ColumnSpacing="16">

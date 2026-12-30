@@ -28,7 +28,8 @@ internal sealed class VisualExplorer(IVisualStore? store) : INotifyPropertyChang
     public IReadOnlyList<VisualRow> Members { get; private set; } = [];
     public IReadOnlyList<VisualRow> Candidates { get; private set; } = [];
     public VisualGroupRow? Group { get; set; }
-    public string Anchor { get; private set; } = "Select an image with a perceptual fingerprint in Inventory.";
+    public Guid? Reference => anchor;
+    public string Anchor { get; private set; } = "Choose a library photograph to compare by appearance.";
     public string GroupStatus { get; private set; } = "";
     public string CandidateStatus { get; private set; } = "";
     public string Error { get; private set; } = "";
@@ -95,6 +96,11 @@ internal sealed class VisualExplorer(IVisualStore? store) : INotifyPropertyChang
             return Task.CompletedTask;
         }
         anchor = id;
+        Candidates = [];
+        moreCandidates = false;
+        SelectedCandidate = null;
+        CandidateStatus = "";
+        Notify(nameof(Candidates), nameof(CandidateStatus));
         Anchor = name;
         Notify(nameof(Anchor), nameof(CanSearch));
         return CandidatesAsync(0);
@@ -156,11 +162,13 @@ internal sealed class VisualExplorer(IVisualStore? store) : INotifyPropertyChang
 internal sealed record VisualGroupRow(VisualGroup Group)
 {
     public string Label => $"{Group.Count:N0} occurrences · {Group.Width} × {Group.Height}";
+    public override string ToString() => Label;
     public string Fingerprint => Group.Digest;
 }
 
 internal sealed record VisualRow(VisualMember Member)
 {
+    public override string ToString() => $"{Member.Name} · {Description}";
     public string Description => $"{Member.Source} · {Member.Availability} · {Member.Width} × {Member.Height}" +
         (Member.Distance is int distance ? $" · Hamming distance {distance}" : "");
     public string Evidence => $"Canonical SHA-256 {Member.Digest}\nBinary SHA-256 {Member.Binary ?? "unavailable"}\n" +

@@ -36,7 +36,8 @@ internal sealed class MapThumbnails(SqliteCatalogue store)
         }, token);
     }
 
-    public async Task<byte[]> Read(MapListItem item, CancellationToken token, int maximumEdge = 160)
+    public async Task<byte[]> Read(MapListItem item, CancellationToken token, int maximumEdge = 160,
+        long? revision = null, string? physicalIdentity = null)
     {
         await slots.WaitAsync(token);
         try
@@ -45,7 +46,7 @@ internal sealed class MapThumbnails(SqliteCatalogue store)
             {
                 token.ThrowIfCancellationRequested();
                 var (source, target) = store.OperationTarget(item.Occurrence);
-                if (source.Id != item.Source || target.RelativePath != item.Path)
+                if (source.Id != item.Source || target.RelativePath != item.Path || revision.HasValue && target.Revision != revision)
                     throw new ArchiveReadException("PreviewChanged");
                 var key = (item.Occurrence, target.Revision, maximumEdge);
                 var files = new WindowsArchiveFileSystem();
@@ -54,10 +55,15 @@ internal sealed class MapThumbnails(SqliteCatalogue store)
                     throw new ArchiveReadException(probe.Availability == SourceAvailability.ReviewRequired ? "IdentityMismatch" : "SourceUnavailable");
                 using var handle = new WindowsBinaryFiles(files).OpenVisual(probe.Evidence, item.Path);
                 var stamp = handle.Observe();
-                if (stamp.Size != target.Size || stamp.ModifiedTicks != target.ModifiedAt.UtcTicks ||
+                if (physicalIdentity is not null && stamp.PhysicalIdentity != physicalIdentity ||
+                    stamp.Size != target.Size || stamp.ModifiedTicks != target.ModifiedAt.UtcTicks ||
                     stamp.CreatedTicks != target.CreatedAt?.UtcTicks || stamp.Attributes != target.Attributes)
                     throw new ArchiveReadException("PreviewChanged");
-                lock (cache) if (cache.TryGetValue(key, out var saved)) return saved;
+                lock (cache) if (cache.TryGetValue(key, out var saved))
+                {
+                    if (!handle.StillBound()) throw new ArchiveReadException("PreviewChanged");
+                    return saved;
+                }
                 var decoder = SkiaImageDecoder.ForBrowsing(store.VisualPolicy, maximumEdge);
                 var bytes = new ModelPreprocessor(decoder).Prepare(handle.Decode(decoder, token), maximumEdge, token).Png.ToArray();
                 if (handle.Observe() != stamp || !handle.StillBound()) throw new ArchiveReadException("PreviewChanged");

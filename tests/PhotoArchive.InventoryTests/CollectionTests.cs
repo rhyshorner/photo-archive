@@ -78,6 +78,33 @@ public sealed class CollectionTests
         Assert.Equal(2, reopened.Collections(CollectionKind.Albums, "", CollectionSort.MostPhotographs, 24).Items.Count);
     }
 
+    [Fact]
+    public async Task Gallery_membership_fences_changed_targets_and_preserves_human_decisions()
+    {
+        using var fixture = new Fixture();
+        await CompletionDiscoveryTests.Seed(fixture);
+        var store = fixture.Store;
+        var photos = store.SearchPhotos(new()).Items;
+        var album = store.SaveAlbum(new(Guid.NewGuid(), "Walk", Description: "Private note"));
+        Assert.Throws<InventoryPolicyException>(() => store.AddToAlbum(album.Id, []));
+        store.AddToAlbum(album.Id, photos, album.Version);
+        store.AddToAlbum(album.Id, photos, album.Version);
+        Assert.Throws<InventoryPolicyException>(() => store.RemoveCurrentAlbumPhotos(album,
+            [photos[0], photos[1] with { Revision = photos[1].Revision + 1 }]));
+        Assert.Equal(photos.Count, store.AlbumPhotos(album.Id).Count);
+        store.RemoveCurrentAlbumPhotos(album, [photos[1]]);
+        Assert.Equal("Private note", store.AlbumById(album.Id)!.Description);
+        var occasion = store.SaveArchiveEvent(new(Guid.NewGuid(), "Hill day", "Holiday", Confirmed: true));
+        var targets = photos.Select(p => (p.Id, p.Revision)).ToArray();
+        store.AssociatePhotosToEvent(occasion.Id, targets, occasion.Version);
+        var choices = store.ConfirmedChoices(occasion.Id, photos);
+        store.AssociatePhotosToEvent(occasion.Id, targets, occasion.Version);
+        store.ReviewEvent(occasion.Id, choices, EventDecision.Rejected, occasion.Version);
+        Assert.Throws<InventoryPolicyException>(() => store.ReviewEvent(occasion.Id, choices, EventDecision.Confirmed));
+        Assert.Throws<InventoryPolicyException>(() => store.AssociatePhotosToEvent(occasion.Id, targets));
+        Assert.All(store.EventPhotos(occasion.Id), row => Assert.Equal(EventDecision.Rejected, row.Decision));
+    }
+
     private static async Task SeedLocations(Fixture fixture, Guid source, WindowsArchiveFileSystem files)
     {
         var store = fixture.Store;

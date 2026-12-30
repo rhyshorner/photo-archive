@@ -134,5 +134,6 @@ internal sealed class DuplicateExplorer(IBinaryStore? store) : INotifyPropertyCh
 internal sealed record DuplicateGroupRow(DuplicateGroup Group)
 {
     public string Label => $"{Group.Members:N0} paths · {Group.Present:N0} available · {Group.Key.Size:N0} bytes each";
+    public override string ToString() => Label;
     public string Detail => $"{Group.Key.Hex[..12]}… · {Group.LogicalRedundantBytes:N0} logical redundant bytes";
 }

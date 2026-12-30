@@ -38,5 +38,8 @@ public sealed record DuplicateGroup(FingerprintKey Key, long Members, long Prese
 }
 public sealed record DuplicateMember(Guid Id, string Name, string RelativePath, string Source, DateTimeOffset ModifiedAt,
     DateTimeOffset? CreatedAt, DateTimeOffset VerifiedAt, FileAvailability Availability, uint HardLinkCount,
-    MetadataStatus MetadataState = MetadataStatus.Pending);
+    MetadataStatus MetadataState = MetadataStatus.Pending)
+{
+    public override string ToString() => $"{Name} · {Source} · {Availability}";
+}
 public sealed record Page<T>(IReadOnlyList<T> Items, bool HasNext);

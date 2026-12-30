@@ -3,7 +3,10 @@ namespace PhotoArchive.Application.Geography;
 public enum MapEvidence { Observed, ConfirmedPlace, Contextual, Conflicting, Stale, Insufficient }
 public sealed record MapBrowseFilter(DateOnly? From = null, DateOnly? Through = null, string Name = "", Guid? Place = null, string? Pack = null);
 public sealed record MapCluster(long Count, double Latitude, double Longitude, GeographicBox Box, Guid Representative);
-public sealed record MapListItem(long Row, Guid Occurrence, Guid Source, string Name, string Path, string Evidence);
+public sealed record MapListItem(long Row, Guid Occurrence, Guid Source, string Name, string Path, string Evidence)
+{
+    public override string ToString() => $"{Name} · {Evidence}";
+}
 public sealed record MapListPage(IReadOnlyList<MapListItem> Items, long? Next);
 public sealed record MapCoordinate(double Latitude, double Longitude);
 public sealed record MapBasemap(IReadOnlyList<IReadOnlyList<MapCoordinate>> Rings, string Attribution);

@@ -26,6 +26,7 @@ internal sealed partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        SizeChanged += (_, e) => Navigation.Classes.Set("compact", e.NewSize.Height < 730);
         Glossary.Children.AddRange([
             UserGuide.Link(),
             SetupHelp.Explain("discovery and workspace", SetupHelp.Library),
@@ -108,7 +109,7 @@ internal sealed partial class MainWindow : Window
 
     private void UpdateNavigation()
     {
-        foreach (var button in Navigation.Children.OfType<Button>())
+        foreach (var button in Navigation.Children.OfType<Button>().Append(PinnedJobs))
             button.Classes.Set("current", button.Tag?.ToString() == Sections.SelectedIndex.ToString());
     }
 
@@ -416,6 +417,64 @@ internal sealed partial class MainWindow : Window
         Model.Tab = 4;
         await Model.Visual.AnchorAsync(id, name);
     }
+    internal void ReviewVisual(PhotoHit photo)
+    {
+        var folder = photo.Path.Contains('/') ? photo.Path[..photo.Path.LastIndexOf('/')] : "";
+        Process(photo.SourceId, folder, JobKind.Visual);
+    }
+
+    private async void ChooseReference(object? sender, RoutedEventArgs args)
+    {
+        if (Model.Descriptions is SqliteCatalogue store &&
+            await new PhotoPicker(store, null).ShowDialog<PhotoHit?>(this) is { } photo)
+        {
+            await Model.Visual.AnchorAsync(photo.Id, $"{photo.Name} · {photo.Source}");
+            await OpenComparison(photo.Id, null, photo);
+        }
+        (sender as Button)?.Focus();
+    }
+
+    private async void CompareCopies(object? sender, RoutedEventArgs args)
+    {
+        var explorer = Model.Explorer;
+        if (explorer.SelectedMember is not { } item || explorer.SelectedGroup is not { } group ||
+            Model.Descriptions is not SqliteCatalogue store) return;
+        var other = explorer.Members.FirstOrDefault(m => m.Id != item.Id);
+        if (other is null)
+        {
+            try { other = (await Task.Run(() => store.DuplicateMembers(group.Group.Key, 0))).Items.FirstOrDefault(m => m.Id != item.Id); }
+            catch (Exception e) when (PhotoGallery.IsReadError(e)) { Model.SetStatus("Refresh duplicate groups."); return; }
+        }
+        if (other is not null) await OpenComparison(item.Id, other.Id, exact: group.Group.Key.Hex);
+        else Model.SetStatus("This group changed. Refresh duplicate groups.");
+        (sender as Button)?.Focus();
+    }
+
+    private async void CompareCandidate(object? sender, RoutedEventArgs args)
+    {
+        if (Model.Visual.Reference is Guid id && Model.Visual.SelectedCandidate is { } row)
+            await OpenComparison(id, row.Member.Id);
+        (sender as Button)?.Focus();
+    }
+
+    private async Task OpenComparison(Guid first, Guid? second, PhotoHit? reference = null, string? exact = null)
+    {
+        if (Model.Descriptions is not SqliteCatalogue store) return;
+        try
+        {
+            var (a, b) = await Task.Run(() => (store.Comparison(first), second is Guid id ? store.Comparison(id) : null));
+            if (exact is not null && (a.Binary != exact && a.Photo.Availability == FileAvailability.Present ||
+                b?.Binary != exact && b?.Photo.Availability == FileAvailability.Present))
+            {
+                Model.SetStatus("The duplicate group changed. Refresh groups and select again.");
+                return;
+            }
+            var window = new ComparisonWindow(store, reference ?? a.Photo, b?.Photo);
+            if (await window.ShowDialog<PhotoHit?>(this) is { } process) ReviewVisual(process);
+        }
+        catch (Exception e) when (PhotoGallery.IsReadError(e)) { Model.SetStatus("Photograph unavailable. Refresh and try again."); }
+    }
+
     private async void RefreshCandidates(object? sender, RoutedEventArgs args) => await Model.Visual.CandidatesAsync(0);
     private async void PreviousCandidates(object? sender, RoutedEventArgs args) => await Model.Visual.CandidatesAsync(-1);
     private async void NextCandidates(object? sender, RoutedEventArgs args) => await Model.Visual.CandidatesAsync(1);

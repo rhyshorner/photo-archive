@@ -39,16 +39,30 @@ internal sealed class SetupActivity : StackPanel
         Children.Add(bar);
         AutomationProperties.SetName(bar, "Activity progress");
         AutomationProperties.SetLiveSetting(message, AutomationLiveSetting.Polite);
+        announce.Tick += (_, _) =>
+        {
+            if (message.Text == pending) announce.Stop();
+            else message.Text = pending;
+        };
         IsVisible = false;
     }
 
+    private readonly Avalonia.Threading.DispatcherTimer announce = new() { Interval = TimeSpan.FromMilliseconds(600) };
+
+    private string pending = "";
+
     public string Text
     {
-        get => message.Text ?? "";
+        get => pending;
         set
         {
             IsVisible = !string.IsNullOrEmpty(value);
-            message.Text = value;
+            pending = value;
+            if (!announce.IsEnabled || value.Length == 0)
+            {
+                message.Text = value;
+                if (value.Length > 0) announce.Start();
+            }
         }
     }
 
