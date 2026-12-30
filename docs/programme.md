@@ -1,5 +1,11 @@
 # PhotoArchive programme checkpoint
 
+## Phase 14E · Integrated qualification and Engineering RC5 · 30 December 2026
+
+**Qualified for private Windows x64 engineering use within the tested profiles.** The [consolidated qualification report](phase-14e-qualification.md) records the 83 executable passes, three architecture passes, all 31 usability retests, nine installed journeys and remaining gates. The 87-row local matrix is in `.artifacts/maintenance/rc5/matrix.csv`. The installed Albums visual-search check passed on isolated retry. Local description inference was unavailable. Physical storage checks, independent usability and assistive technology, other display scales and the established original-operation deferrals remain open.
+
+The unsigned package was built from clean, pushed commit `0fceef7a9986b8ae6f28d1feee0ef58e3eeff802`. All 188 files matched the installation. RC2, RC3 and RC4 remain verified rollback references. See the [private launch instructions](release.md). No public distribution or production acceptance.
+
 ## Phase 14D · Browsing and everyday quality of life · 30 December 2026
 
 Implemented the remaining seven findings on `702567d`. Engineering RC4 remains the qualified installation. No RC5 package or Phase 14E work. Windows UI Automation used the development Release desktop and two fresh synthetic runs under `.artifacts/rc3-acceptance/`. **A** is `2f0978ead89947d2b07d7135a7798938/` (light) and **B** is `eba99b28ffbe4a089ccfbe424e20261a/` (dark). Both contain `trial.ps1`, `runtime.txt` and `fixture.trx`. Captures span development iterations. A used illustrative metadata, including placeholder format and dimensions. B used decoded dimensions and an explicitly changed PNG.

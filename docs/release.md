@@ -1,6 +1,6 @@
 # PhotoArchive Engineering RC5 owner acceptance
 
-This is a private Windows x64 evaluation. Use the [user guide](user-guide/README.md). Keep your catalogue and photographs outside the installation. Use only disposable test copies for this exercise.
+This is a private Windows x64 evaluation. Use the [user guide](user-guide/README.md) and [Phase 14E results](phase-14e-qualification.md). Keep your catalogue and photographs outside the installation. Use only disposable test copies for this exercise.
 
 ## 1. Launch an isolated trial
 
@@ -10,7 +10,7 @@ The candidate installation path is `C:\Users\Rhysh\repos\photo-archive\.artifact
 $package = (Resolve-Path '.artifacts/release/PhotoArchive-win-x64-engineering-rc-5').Path
 $parent = (Resolve-Path '.artifacts/irc5').Path
 $installer = Join-Path $package 'Install-Windows.ps1'
-$expected = Read-Host 'Enter the RC5 manifest SHA-256 from the separate Phase 14E report'
+$expected = '185986BA471138837AD4842FFE76568D5FBC5D371526714E924DA1843FEBDD94'
 if ((Get-FileHash (Join-Path $package 'manifest.json')).Hash -ne $expected) {
     throw 'Unexpected RC5 manifest'
 }
@@ -39,7 +39,9 @@ Report the step, expected and actual result, exact message, theme, display scale
 
 ## 3. Optional technical verification
 
-The 29 December 2026 RC4 qualification passed all 83 executable scenarios. See the Phase 14E report for the separate RC5 decision. The four open gates cover constrained storage and cross-volume refusal, physical interruption and reconnection, independent usability and accessibility with owner acceptance, and the deferred file operation scope. The repository programme checkpoint records the evidence split.
+The 29 December 2026 RC4 qualification passed all 83 executable scenarios. RC5 independently passed all 83 on 30 December, including one installed retry. The four open gates cover constrained storage and cross-volume refusal, physical interruption and reconnection, independent usability and accessibility with owner acceptance, and the deferred file operation scope. The [programme checkpoint](programme.md) records the evidence split.
+
+The installer checked 188 files from implementation commit `0fceef7a9986b8ae6f28d1feee0ef58e3eeff802`. The launch instructions inside the package prompt for the manifest hash above. Use the hash from this repository or the separate report. This candidate is unsigned. Retain RC2, RC3 and RC4 and keep each workspace with its matching version.
 
 The automated programme covers synthetic registration, gallery navigation, private review, publication, recovery and service-level file operations. See the repository's programme checkpoint for results. To repeat the matrix, run `tools/rc2/Run.ps1` from the repository root with the pinned SDK, local components and an interactive Windows session. The script uses a fresh run and reports physical blockers separately. Compare the package and installed manifest with **-VerifyOnly**. For independent checks use `Get-FileHash -Algorithm SHA256` on trial files before and after operations.
 
