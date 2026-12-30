@@ -36,13 +36,16 @@ internal static class JpegEmbeddedXmp
     }
 
     public static string Preview(byte[] source, ReviewedDescription reviewed, IReadOnlyList<string> people, IReadOnlyList<string> events,
-        IReadOnlyList<string> keywords, CancellationToken token, PortableFields replacements = PortableFields.None, bool allowResize = false)
+        IReadOnlyList<string> keywords, CancellationToken token, PortableFields replacements = PortableFields.None, bool allowResize = false,
+        Action<Stream>? inspectExisting = null)
     {
         var packet = Inspect(source, token);
         var proposed = Description(Parse(PortableSidecar.Create(reviewed, people, events, keywords)));
         var fields = proposed.Elements().Select(e => e.Name).ToHashSet();
         if (fields.Overlaps(packet.ExtendedFields)) throw Refuse("A reviewed field is stored in Extended XMP. Use a sidecar until editing that packet is qualified.");
         using var existing = new MemoryStream(Utf8.GetBytes(packet.Document.ToString(SaveOptions.DisableFormatting)));
+        inspectExisting?.Invoke(existing);
+        existing.Position = 0;
         var merged = PortableSidecar.Merge(existing, reviewed, people, events, keywords, replacements);
         var result = Parse(merged);
         var before = new XDocument(packet.Document); var after = new XDocument(result);

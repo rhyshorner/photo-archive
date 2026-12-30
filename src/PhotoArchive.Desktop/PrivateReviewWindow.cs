@@ -47,6 +47,9 @@ internal sealed class PrivateReviewWindow : Window
     private readonly Button useDerived = new() { Content = "Use context-enriched description" };
     private readonly Button useTitle = new() { Content = "Use AI title" };
     private readonly Button useKeywords = new() { Content = "Use AI keywords" };
+    private readonly Button reject = new() { Content = "Reject displayed suggestion", IsEnabled = false };
+    private readonly TextBlock suggestionState = new() { Text = "Loading AI suggestion…", TextWrapping = TextWrapping.Wrap };
+    private DescriptionSuggestion? displayed;
     private readonly TextBox suggestions = Field("Description suggestions", 70);
     private int page;
     private bool dirty;
@@ -98,12 +101,11 @@ internal sealed class PrivateReviewWindow : Window
         Grid.SetRow(conflicts, 3);
         var useAlternative = new Button { Content = "Use selected observed value" };
         var useObserved = new Button { Content = "Load unambiguous observed values" };
-        var reject = new Button { Content = "Reject displayed suggestion" };
         var bulkRights = new Button { Content = $"Review shared attribution for {selection?.Count ?? 0} photos", IsVisible = selection is { Count: > 1 } };
         var attribution = Expand("Attribution and rights", Labelled("Rights statement", rights),
             Labelled("Creators in order, one per line", creators), Labelled("Credit", credit), bulkRights);
-        var suggestionsPanel = Expand("AI and context suggestions", suggestions,
-            new TextBlock { Text = "Each action replaces only the named field in this draft. Review it before saving.", TextWrapping = TextWrapping.Wrap },
+        var suggestionsPanel = Expand("AI and context suggestions", suggestionState, suggestions,
+            new TextBlock { Text = "Use copies the named field into your draft. Review it before saving.", TextWrapping = TextWrapping.Wrap },
             useAi, useDerived, useTitle, useKeywords, reject);
         var advanced = Expand("Observed metadata, conflicts and history", evidence, alternatives, useAlternative,
             useObserved, Labelled("Private review history", history), new WrapPanel { Children = { newer, older } });
@@ -203,12 +205,21 @@ internal sealed class PrivateReviewWindow : Window
             if (data.Review is { } value) LoadReview(value);
             else reviewStatus.Text = "No saved private review";
             Observe(data.Record);
-            var ai = data.Ai is { Current: true, Suspicious: false, ValidatedOutput: { } output }
-                ? DescriptionContract.Validate(output).Description : null;
+            var ai = data.Ai?.Reviewable(hit.Revision);
+            displayed = ai is null ? null : data.Ai;
+            suggestionState.Text = data.Ai switch
+            {
+                null => "Unprocessed · No AI suggestion to reject.",
+                { Current: false } => "Stale AI suggestion · Process this photograph again.",
+                var result when result.Revision != hit.Revision => "Stale photograph · Reopen the photograph.",
+                _ => "AI suggestion unavailable · No valid text to reject."
+            };
+            UpdateRejection();
             var derived = data.Derived is { Current: true } current ? current.Description.Text : null;
             var text = ai?.DetailedDescription ?? ai?.ShortDescription;
             var terms = string.Join(", ", ai?.Keywords ?? []);
-            suggestions.Text = $"AI suggestion\n{ai?.Title}\n{text}\n{terms}\n\nContext-enriched suggestion\n{derived ?? "No current suggestion"}";
+            suggestions.Text = (ai is null ? "" : $"AI title · {ai.Title}\nDescription · {text}\nKeywords · {terms}\n\n") +
+                $"Context-enriched suggestion\n{derived ?? "No current suggestion"}";
             useAi.IsEnabled = !string.IsNullOrWhiteSpace(text);
             useTitle.IsEnabled = !string.IsNullOrWhiteSpace(ai?.Title);
             useKeywords.IsEnabled = terms.Length != 0;
@@ -224,7 +235,16 @@ internal sealed class PrivateReviewWindow : Window
             title.Focus();
         }
         catch (OperationCanceledException) { }
-        catch (Exception e) when (ReadError(e)) { if (!token.IsCancellationRequested) status.Text = "Could not read the saved review. Close and try again."; }
+        catch (Exception e) when (ReadError(e)) { if (!token.IsCancellationRequested) suggestionState.Text = status.Text = "Review unavailable. Close and try again."; }
+    }
+
+    private void UpdateRejection()
+    {
+        if (displayed is null) return;
+        var rejected = reviewed is { Rejected: true } && reviewed.Provenance == displayed.RejectionProvenance;
+        reject.IsEnabled = !rejected;
+        suggestionState.Text = rejected ? $"AI suggestion #{displayed.Id} rejected privately." :
+            $"AI suggestion #{displayed.Id} available. Reject saves a private decision about this AI text only. It replaces any previous review. Context suggestions are separate.";
     }
 
     private void ApplySuggestion(TextBox target, string? text, string name)
@@ -244,11 +264,13 @@ internal sealed class PrivateReviewWindow : Window
         creators.Text = string.Join("\n", value.Creators ?? []);
         credit.Text = value.Credit;
         reviewed = value;
-        provenance = value.Provenance;
+        provenance = value.Rejected ? "manual correction of rejected review" : value.Provenance;
         overwrite.IsChecked = false;
         overwrite.IsVisible = true;
         reviewStatus.Text = $"{(value.Revision != hit.Revision ? "Historical review" : value.Rejected ? "Rejected" : "Confirmed private review")} · {value.ReviewedAt:g}\n{value.Provenance}";
         dirty = false;
+        if (value.Rejected) reviewStatus.Text += "\nTo correct this, edit the fields, explicitly replace the previous review and save. Earlier decisions remain in history.";
+        UpdateRejection();
     }
 
     private async Task ReadHistoryAsync(int offset)
@@ -315,6 +337,12 @@ internal sealed class PrivateReviewWindow : Window
 
     private async Task SaveAsync(bool rejected)
     {
+        var suggestion = displayed;
+        if (rejected && (suggestion is null || !reject.IsEnabled || dirty))
+        {
+            status.Text = dirty ? "Save or discard your edits before rejecting an AI suggestion." : "No current AI suggestion to reject.";
+            return;
+        }
         if (reviewed is not null && overwrite.IsChecked != true)
         {
             status.Text = "Check explicit replacement before changing a saved human decision.";
@@ -325,7 +353,19 @@ internal sealed class PrivateReviewWindow : Window
             var data = new ReviewedDescription(hit.Id, hit.Revision, reviewed?.Version ?? 0, title.Text, description.Text,
                 (keywords.Text ?? "").Split(','), provenance, DateTimeOffset.UtcNow, rejected, rights.Text, headline.Text,
                 (creators.Text ?? "").Split('\n'), credit.Text);
-            var result = await Task.Run(() => store.SaveReviewedDescription(data), token);
+            ReviewedDescription result;
+            try
+            {
+                result = await Task.Run(() => rejected
+                    ? store.RejectDescription(hit.Id, hit.Revision, data.Version, suggestion!)
+                    : store.SaveReviewedDescription(data), token);
+            }
+            catch (InventoryPolicyException) when (rejected)
+            {
+                reject.IsEnabled = useAi.IsEnabled = useTitle.IsEnabled = useKeywords.IsEnabled = false;
+                suggestionState.Text = "Stale or unavailable suggestion · Reopen the photograph to check again.";
+                throw;
+            }
             LoadReview(result);
             status.Text = rejected ? "Rejection saved privately." : "Private changes saved. Your photograph and metadata file are unchanged.";
             await ReadHistoryAsync(0);

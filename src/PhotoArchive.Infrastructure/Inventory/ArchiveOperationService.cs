@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Microsoft.Win32.SafeHandles;
 using PhotoArchive.Application.Inventory;
 using PhotoArchive.Application.Management;
@@ -110,6 +111,30 @@ public sealed partial class ArchiveOperationService(SqliteCatalogue store, TimeP
 
     public ArchiveOperationPlan Preview(Guid photograph, ArchiveOperationKind kind, string backupPath, string? destinationPath = null,
         OrganisationRule? rule = null, bool publishPeople = false, bool publishEvents = false, CancellationToken token = default, HashSet<string>? reservedTargets = null, PortableFields fields = PortableFields.All, PortableFields replaceFields = PortableFields.None)
+        => BuildPlan(photograph, kind, backupPath, destinationPath, rule, publishPeople, publishEvents, token, reservedTargets, fields, replaceFields);
+
+    // Rebuild without saving another draft. Read the actual target packet under the same pins and hash checks.
+    public ProviderRead Revalidate(ArchiveOperationRecord record, CancellationToken token = default)
+    {
+        var plan = record.Plan;
+        var saved = store.ReadOperation(plan.Id);
+        if (record.State is not (ArchiveOperationState.Draft or ArchiveOperationState.Approved) ||
+            saved.State != record.State || JsonSerializer.Serialize(saved.Plan) != JsonSerializer.Serialize(plan))
+            throw new InventoryPolicyException("The saved plan changed. Inspect it again.");
+        var path = plan.Files[0].Destination;
+        var rule = path is null ? null : new OrganisationRule(Parent(path), Name(path));
+        ProviderRead before = new([]);
+        BuildPlan(plan.Photograph, plan.Kind, plan.Backup.Path, plan.Destination.Path, rule,
+            plan.PublishedPeople.Count > 0, plan.PublishedEvents.Count > 0, token, null, plan.Fields, plan.ReplaceFields,
+            plan, stream => before = XmpReader.Read(stream));
+        if (before.Failed || before.Issue is not null) throw new InventoryPolicyException("Existing XMP could not be compared safely.");
+        store.ValidatePendingOperation(record);
+        return before;
+    }
+
+    private ArchiveOperationPlan BuildPlan(Guid photograph, ArchiveOperationKind kind, string backupPath, string? destinationPath,
+        OrganisationRule? rule, bool publishPeople, bool publishEvents, CancellationToken token, HashSet<string>? reservedTargets,
+        PortableFields fields, PortableFields replaceFields, ArchiveOperationPlan? expectedPlan = null, Action<Stream>? inspectExisting = null)
     {
         if (!Enum.IsDefined(kind)) throw new ArgumentException("Unsupported archive operation.");
         const PortableFields scalarReplacements = PortableFields.Headline | PortableFields.Creators | PortableFields.Credit;
@@ -163,7 +188,7 @@ public sealed partial class ArchiveOperationService(SqliteCatalogue store, TimeP
             files.Add(new(stamp, HashFile(ArchivePaths.Resolve(original.Path, stamp.Path), token), path));
         }
         if (Observe(original, target).Key != inputs.Key) throw new InventoryPolicyException("Original or companions changed during preview.");
-        var id = Guid.NewGuid();
+        var id = expectedPlan?.Id ?? Guid.NewGuid();
         string? xml = null, sidecarPath = null, retainedSidecarPath = null; long? reviewVersion = null; IReadOnlyList<string> people = [], events = [];
         EmbeddedJpegPayload? embedded = null;
         if (kind is ArchiveOperationKind.Sidecar or ArchiveOperationKind.EmbeddedJpegCopy or ArchiveOperationKind.EmbeddedJpegReplace)
@@ -199,7 +224,7 @@ public sealed partial class ArchiveOperationService(SqliteCatalogue store, TimeP
                 if (Convert.ToHexString(SHA256.HashData(sourceBytes)) != files[0].Digest)
                     throw new InventoryPolicyException("JPEG content changed during preview.");
                 var allowResize = kind == ArchiveOperationKind.EmbeddedJpegCopy;
-                var packet = JpegEmbeddedXmp.Preview(sourceBytes, review, people, events, keywords, token, replaceFields, allowResize);
+                var packet = JpegEmbeddedXmp.Preview(sourceBytes, review, people, events, keywords, token, replaceFields, allowResize, inspectExisting);
                 var verified = JpegEmbeddedXmp.Apply(sourceBytes, packet, token, allowResize);
                 embedded = new(packet, Convert.ToHexString(SHA256.HashData(verified)), verified.LongLength, verified.Length != sourceBytes.Length);
             }
@@ -214,6 +239,8 @@ public sealed partial class ArchiveOperationService(SqliteCatalogue store, TimeP
                 using var pin = new WindowsMetadataFiles(archives).Pin(original.Evidence, companion.Stamp!);
                 using var read = OpenVerifiedRead(ArchivePaths.Resolve(original.Path, companion.Path));
                 if (Hash(read, token) != files[1].Digest) throw new InventoryPolicyException("Existing companion changed during preview.");
+                read.Position = 0;
+                inspectExisting?.Invoke(read);
                 read.Position = 0; xml = PortableSidecar.Merge(read, review, people, events, keywords, replaceFields);
                 retainedSidecarPath = ArchivePaths.Append(Parent(sidecarPath), ".photoarchive-" + id.ToString("N") + ".previous-xmp");
             }
@@ -238,7 +265,11 @@ public sealed partial class ArchiveOperationService(SqliteCatalogue store, TimeP
             if (outputs.Distinct(StringComparer.OrdinalIgnoreCase).Count() != outputs.Length || outputs.Any(reservedTargets.Contains)) throw new InventoryPolicyException("Copy destination collides with another photograph in the same preview batch.");
             foreach(var outputPath in outputs)reservedTargets.Add(outputPath);
         }
-        store.SaveOperation(plan, steps); return plan;
+        if (expectedPlan is null) store.SaveOperation(plan, steps);
+        else if (JsonSerializer.Serialize(plan with { CreatedAt = expectedPlan.CreatedAt }) != JsonSerializer.Serialize(expectedPlan)
+            || !steps.SequenceEqual(store.OperationSteps(id)))
+            throw new InventoryPolicyException("The source, destination or proposed values changed. Prepare a fresh preview.");
+        return plan;
     }
 
     public bool HasVerifiedBackups(Guid operation, CancellationToken token = default)

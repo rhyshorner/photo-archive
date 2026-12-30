@@ -27,19 +27,25 @@ internal sealed partial class PhotoGallery
 
     private async Task ShowDetailAsync(int index)
     {
-        if (index < 0 || index >= visible.Length) return;
+        if (index < 0 || index >= visible.Length || searching) return;
+        await ShowDetailAsync(visible[index].Photo);
+    }
+
+    private async Task ShowDetailAsync(PhotoHit hit)
+    {
         ClearPreview();
         previewRequest = new();
         var token = previewRequest.Token;
-        detailIndex = index;
-        var card = visible[index];
-        var hit = card.Photo;
-        Cards.SelectedItem = card;
+        detailPhoto = hit;
+        detailIndex = Array.FindIndex(visible, card => card.Photo.Id == hit.Id);
+        if (detailIndex >= 0) Cards.SelectedItem = visible[detailIndex];
+        Review.IsEnabled = PublishDetail.IsEnabled = OrganiseDetail.IsEnabled = Identity.IsEnabled =
+            hit.Availability == FileAvailability.Present;
         Browse.IsVisible = false;
         Detail.IsVisible = true;
         Back.Focus();
-        PriorPhoto.IsEnabled = index > 0;
-        NextPhoto.IsEnabled = index + 1 < visible.Length;
+        PriorPhoto.IsEnabled = detailIndex > 0;
+        NextPhoto.IsEnabled = detailIndex >= 0 && detailIndex + 1 < visible.Length;
         DetailsScroll.Offset = default;
         FileName.Text = hit.Name;
         Information.Text = DateLabel(hit.CaptureDate);

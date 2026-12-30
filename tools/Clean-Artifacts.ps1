@@ -88,7 +88,8 @@ $before = Measure-Repository
 if ($Execute) {
     foreach ($process in Get-Process -Name PhotoArchive.Desktop,dotnet,testhost,MSBuild -ErrorAction SilentlyContinue) {
         if (($DevelopmentBuilds -or $GalleryFixtures) -and $process.Name -eq 'PhotoArchive.Desktop' -and $process.Path -and
-            ((Within (Join-Path $artifacts 'irc2') $process.Path) -or (Within (Join-Path $artifacts 'irc3') $process.Path))) { continue }
+            ((Within (Join-Path $artifacts 'irc2') $process.Path) -or (Within (Join-Path $artifacts 'irc3') $process.Path) -or
+            ($DevelopmentBuilds -and (Within (Join-Path $artifacts 'irc4') $process.Path)))) { continue }
         throw 'Close PhotoArchive and stop builds/tests before cleanup. Ollama may remain running.'
     }
 }

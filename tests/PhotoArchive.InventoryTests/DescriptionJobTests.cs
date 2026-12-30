@@ -11,6 +11,53 @@ namespace PhotoArchive.InventoryTests;
 public sealed class DescriptionJobTests
 {
     [Fact]
+    public async Task Rejection_requires_the_displayed_current_suggestion_and_explicit_correction()
+    {
+        using var f = new Fixture();
+        foreach (var name in new[] { "first", "second" })
+            File.WriteAllBytes(Path.Combine(f.Archive, name + ".png"), VisualFixtures.Encode(40, 30, (_, _) => SKColors.Blue));
+        File.WriteAllText(Path.Combine(f.Archive, "first.png.xmp"), MetadataFixtures.Xmp);
+        var before = DiscoveryTests.Snapshot(f.Archive);
+        var files = new WindowsArchiveFileSystem();
+        var source = f.Service(files).Register(f.Archive, "Review");
+        f.Store.Enqueue(source.Id);
+        await f.Worker(files).RunNextAsync();
+        var photos = f.Store.SearchPhotos(new()).Items;
+        Assert.Equal(2, photos.Count);
+        foreach (var hit in photos)
+        {
+            Assert.Throws<InventoryPolicyException>(() => f.Store.SaveReviewedDescription(
+                new(hit.Id, hit.Revision, 0, null, null, [], "manual", f.Clock.GetUtcNow(), Rejected: true)));
+            Assert.Throws<InventoryPolicyException>(() => f.Store.RejectDescription(hit.Id, hit.Revision, 0,
+                new(1, true, "Success", "", null, false)));
+            Assert.Empty(f.Store.ReviewHistory(hit.Id));
+        }
+        var worker = new ScanWorker(f.Store, files, f.Clock,
+            description: new DescriptionWorker(f.Store, files, new WindowsBinaryFiles(files), new LocalDouble()));
+        async Task<DescriptionSuggestion> Generate()
+        {
+            f.Store.EnqueueDescription(source.Id, Scope() with { Folder = "", Force = true });
+            await worker.RunNextAsync();
+            return Assert.IsType<DescriptionSuggestion>(f.Store.ReadDescription(photos[0].Id));
+        }
+        var first = photos[0].Id;
+        var old = await Generate();
+        var current = await Generate();
+        Assert.Throws<InventoryPolicyException>(() => f.Store.RejectDescription(first, 1, 0, old));
+        Assert.Throws<InventoryPolicyException>(() => f.Store.RejectDescription(photos[1].Id, 1, 0, current));
+        Assert.Empty(f.Store.ReviewHistory(photos[1].Id));
+        var rejection = f.Store.RejectDescription(first, 1, 0, current);
+        Assert.True(rejection.Rejected);
+        Assert.Equal("Cup", rejection.Title);
+        Assert.Throws<InventoryPolicyException>(() => f.Store.RejectDescription(first, 1, rejection.Version, current));
+        var edit = rejection with { Rejected = false, Title = "Corrected", Provenance = "manual correction" };
+        Assert.Throws<InventoryPolicyException>(() => f.Store.SaveReviewedDescription(edit with { Version = 0 }));
+        f.Store.SaveReviewedDescription(edit);
+        Assert.Equal([false, true], f.Store.ReviewHistory(first).Select(r => r.Rejected));
+        Assert.Equal(before, DiscoveryTests.Snapshot(f.Archive));
+    }
+
+    [Fact]
     public async Task Current_description_reuse_respects_preprocessing_settings_and_force()
     {
         using var fixture = new Fixture();

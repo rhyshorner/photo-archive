@@ -26,6 +26,30 @@ public sealed class ArchiveOperationTests
         return (photo.Id, original, backup, destination);
     }
 
+    [Fact]
+    public async Task Draft_comparison_checks_physical_values_and_dismissal_preserves_evidence()
+    {
+        using var f = new Fixture();
+        var (photo, original, backup, _) = await Seed(f, jpeg: MetadataFixtures.PaddedJpeg());
+        var service = new ArchiveOperationService(f.Store, f.Clock);
+        var review = f.Store.SaveReviewedDescription(new(photo, 1, 0, "Evening", null, [], "human", f.Clock.GetUtcNow()));
+        var plan = service.Preview(photo, ArchiveOperationKind.EmbeddedJpegReplace, backup);
+        var draft = f.Store.ReadOperation(plan.Id);
+        var existing = service.Revalidate(draft);
+        Assert.Contains(existing.Tags, tag => tag.Tag == "title" && tag.Raw.GetString() == "Fixture title");
+        Assert.Contains("Evening", plan.EmbeddedJpeg!.Packet);
+        Assert.Single(f.Store.ArchiveOperations());
+        Assert.Throws<InventoryPolicyException>(() => service.Revalidate(draft with { Plan = plan with { Fields = PortableFields.None } }));
+        f.Store.SaveReviewedDescription(review with { Title = "Night" });
+        Assert.Throws<InventoryPolicyException>(() => service.Revalidate(draft));
+        var steps = f.Store.OperationSteps(plan.Id);
+        f.Store.DismissDraft(plan.Id);
+        Assert.Equal(ArchiveOperationState.Dismissed, f.Store.ReadOperation(plan.Id).State);
+        Assert.Equal(steps, f.Store.OperationSteps(plan.Id));
+        Assert.Throws<InventoryPolicyException>(() => f.Store.ApproveOperation(plan.Id));
+        Assert.Equal(plan.Files[0].Digest, Digest(original));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -43,6 +67,7 @@ public sealed class ArchiveOperationTests
             if (boundary == ArchiveOperationBoundary.OriginalWritten) throw new IOException("interrupted after original write");
         }));
         Assert.Equal(ArchiveOperationState.Attention, f.Store.ReadOperation(plan.Id).State);
+        Assert.Throws<InventoryPolicyException>(() => f.Store.DismissDraft(plan.Id));
         Assert.Equal(plan.EmbeddedJpeg!.OutputDigest, Digest(original));
         Assert.Equal(originalBytes, File.ReadAllBytes(Path.Combine(backup, plan.Id.ToString("N"), "fixture.jpg")));
         f.Store.Enqueue(plan.Source);
@@ -622,6 +647,7 @@ public sealed class ArchiveOperationTests
         Assert.Throws<InventoryPolicyException>(() => service.Preview(photo, ArchiveOperationKind.Sidecar, backup, fields: fields));
         var plan = service.Preview(photo, ArchiveOperationKind.Sidecar, backup, fields: fields, replaceFields: fields);
         Assert.Equal(fields, plan.Fields); Assert.Equal(fields, plan.ReplaceFields);
+        Assert.Contains(service.Revalidate(f.Store.ReadOperation(plan.Id)).Tags, t => t.Tag == "Credit" && t.Raw.GetString() == "Prior credit");
         f.Store.ApproveOperation(plan.Id); service.Execute(plan.Id);
         var merged = XDocument.Load(original + ".xmp"); var final = merged.Descendants(rdf + "Description").Single();
         Assert.Equal(review.Headline, final.Attribute(ps + "Headline")!.Value);
@@ -793,6 +819,28 @@ public sealed class ArchiveOperationTests
         var rule=new OrganisationRule("","same.jpg");service.Preview(photo,ArchiveOperationKind.Copy,backup,destination,rule,reservedTargets:reserved);
         Assert.Throws<InventoryPolicyException>(()=>service.Preview(second.Id,ArchiveOperationKind.Copy,backup,destination,rule,reservedTargets:reserved));
         Assert.Single(f.Store.ArchiveOperations());Assert.Empty(Directory.GetFileSystemEntries(destination));
+    }
+
+    [Fact]
+    public async Task Opt_in_prepare_selection_and_decision_workspace()
+    {
+        if (!Guid.TryParseExact(Environment.GetEnvironmentVariable("PHOTOARCHIVE_14A_RUN"), "N", out var run)) return;
+        using var f = new Fixture(preserve: true, acceptanceRun: run, scenario: "gallery");
+        var (photo, _, backup, _) = await Seed(f, jpeg: MetadataFixtures.PaddedJpeg(ordinaryOnly: true));
+        var service = new ArchiveOperationService(f.Store, f.Clock);
+        foreach (var name in new[] { "morning-walk.jpg", "evening-walk.jpg" })
+            service.Preview(photo, ArchiveOperationKind.Relocate, backup, rule: new("", name));
+        for (var i = 1; i <= 34; i++)
+            File.WriteAllBytes(Path.Combine(f.Archive, $"photo-{i:00}.png"), VisualFixtures.Encode(96, 72,
+                (x, y) => new SkiaSharp.SKColor((byte)(x + 4 * i), (byte)(y * 3), 145)));
+        File.WriteAllText(Path.Combine(f.Archive, "photo-34.png.xmp"), MetadataFixtures.Xmp);
+        f.Store.Enqueue(f.Store.Sources().Single().Id);
+        while (await f.Worker(new WindowsArchiveFileSystem()).RunNextAsync()) { }
+        Assert.Equal(35, f.Store.SearchPhotos(new()).Items.Count);
+        File.WriteAllText(Path.Combine(f.Catalogue, "workspace-settings.json"), System.Text.Json.JsonSerializer.Serialize(new
+        { WelcomeCompleted = true, Theme = "Light", DefaultBackup = backup }));
+        File.WriteAllText(Path.Combine(f.Base, "baseline.json"), System.Text.Json.JsonSerializer.Serialize(
+            Directory.GetFiles(f.Archive).ToDictionary(path => Path.GetFileName(path), Digest)));
     }
 
     [Fact]

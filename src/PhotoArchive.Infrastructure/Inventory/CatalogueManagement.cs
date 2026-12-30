@@ -1,4 +1,5 @@
 using System.Text.Json;
+using PhotoArchive.Application.AiExperiments;
 using Microsoft.Data.Sqlite;
 using PhotoArchive.Application.Inventory;
 using PhotoArchive.Application.Management;
@@ -39,7 +40,23 @@ public sealed partial class SqliteCatalogue
         return history;
     }
 
-    public ReviewedDescription SaveReviewedDescription(ReviewedDescription review) => Write(t => SaveReviewedDescription(t, review));
+    public ReviewedDescription SaveReviewedDescription(ReviewedDescription review)
+    {
+        if (review.Rejected) throw new InventoryPolicyException("Select a current AI suggestion to reject.");
+        return Write(t => SaveReviewedDescription(t, review));
+    }
+
+    public ReviewedDescription RejectDescription(Guid photograph, long revision, long version, DescriptionSuggestion displayed) => Write(t =>
+    {
+        var current = ReadDescription(t, photograph);
+        if (current is null || current != displayed || current.Reviewable(revision) is not { } value)
+            throw new InventoryPolicyException("The AI suggestion is unavailable or changed. Reopen the photograph to review it.");
+        using var prior = Command(t, "SELECT 1 FROM description_reviews WHERE occurrence=@photo AND id=@version AND rejected=1 AND provenance=@reason",
+            ("photo", Id(photograph)), ("version", version), ("reason", current.RejectionProvenance));
+        if (prior.ExecuteScalar() is not null) throw new InventoryPolicyException("This suggestion is already rejected.");
+        return SaveReviewedDescription(t, new(photograph, revision, version, value.Title,
+            value.DetailedDescription ?? value.ShortDescription, value.Keywords ?? [], current.RejectionProvenance, Time(Now()), Rejected: true));
+    });
 
     public IReadOnlyList<ReviewedDescription> ConfirmNewRightsReviews(IReadOnlyList<(Guid Photograph, long Revision)> photographs, string rights)
     {
@@ -175,12 +192,19 @@ public sealed partial class SqliteCatalogue
             """, ("photo", Id(photograph)));
         return q.ExecuteScalar() is string json ? Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(json))) : null;
     }
-    private static void ValidateOperationFence(SqliteTransaction t, ArchiveOperationPlan plan)
+    internal void ValidatePendingOperation(ArchiveOperationRecord record)
+    {
+        using var c = Open();
+        using var t = c.BeginTransaction(deferred: true);
+        ValidateOperationFence(t, record.Plan, record.State);
+    }
+
+    private static void ValidateOperationFence(SqliteTransaction t, ArchiveOperationPlan plan, ArchiveOperationState state = ArchiveOperationState.Running)
     {
         using var check = Command(t, """
             SELECT 1 FROM occurrences i JOIN sources s ON s.id=i.source_id JOIN archive_operations op ON op.id=@operation
-            WHERE i.id=@photo AND i.revision=@revision AND i.binding=@binding AND i.binding=s.binding AND i.source_id=@source AND s.bound_path=@path AND i.last_job>=s.authoritative_job AND op.state=2
-            """, ("operation", Id(plan.Id)), ("photo", Id(plan.Photograph)), ("revision", plan.Revision), ("binding", plan.Binding), ("source", Id(plan.Source)), ("path", plan.Original.Path));
+            WHERE i.id=@photo AND i.revision=@revision AND i.binding=@binding AND i.binding=s.binding AND i.source_id=@source AND s.bound_path=@path AND i.last_job>=s.authoritative_job AND op.state=@state
+            """, ("state", (int)state), ("operation", Id(plan.Id)), ("photo", Id(plan.Photograph)), ("revision", plan.Revision), ("binding", plan.Binding), ("source", Id(plan.Source)), ("path", plan.Original.Path));
         if (check.ExecuteScalar() is null) throw new InventoryPolicyException("The approved operation or photograph changed.");
         CheckOtherMutation(t, plan.Source, plan.Id);
         if (plan.Kind is ArchiveOperationKind.EmbeddedJpegReplace or ArchiveOperationKind.Relocate) CheckMutationJobs(t, plan.Source);
@@ -236,7 +260,7 @@ public sealed partial class SqliteCatalogue
         using var c = Open();
         using var q = Command(c, """
             SELECT plan,state,issue FROM archive_operations
-            ORDER BY CASE WHEN state IN(2,3,6) THEN 0 WHEN state=1 THEN 1 WHEN state=0 THEN 2 ELSE 3 END,
+            ORDER BY CASE WHEN state IN(2,3,6) THEN 0 WHEN state=1 THEN 1 WHEN state=0 THEN 2 WHEN state=7 THEN 4 ELSE 3 END,
             created_at DESC, rowid DESC LIMIT 100 OFFSET @offset
             """, ("offset", offset));
         using var r = q.ExecuteReader(); var result = new List<ArchiveOperationRecord>();
@@ -248,10 +272,21 @@ public sealed partial class SqliteCatalogue
         while (r.Read()) result.Add(new(r.GetInt32(0), r.GetString(1), r.GetString(2), r.GetString(3), Text(r, 4), r.GetBoolean(5), Text(r, 6))); return result;
     }
     public void ApproveOperation(Guid id) => ChangeOperation(id, ArchiveOperationState.Approved, null, ArchiveOperationState.Draft);
+    public void DismissDraft(Guid id) => ChangeOperation(id, ArchiveOperationState.Dismissed, null, ArchiveOperationState.Draft);
     internal void ChangeOperation(Guid id, ArchiveOperationState state, string? issue, params ArchiveOperationState[] allowed) => Write(t =>
     {
         using var read = Command(t, "SELECT state FROM archive_operations WHERE id=@id", ("id", Id(id)));
         if (read.ExecuteScalar() is not long current || !allowed.Contains((ArchiveOperationState)current)) throw new InventoryPolicyException("Operation state changed. Review the saved plan again.");
+        if (state == ArchiveOperationState.Dismissed)
+        {
+            using var evidence = Command(t, """
+                SELECT 1 FROM archive_operation_history WHERE operation=@id AND state<>0
+                UNION ALL SELECT 1 FROM archive_operation_steps WHERE operation=@id
+                    AND (stage IS NOT NULL OR stage_identity IS NOT NULL OR complete<>0)
+                """, ("id", Id(id)));
+            if (evidence.ExecuteScalar() is not null)
+                throw new InventoryPolicyException("This plan has execution evidence. Check recovery before continuing.");
+        }
         using var q = Command(t, "UPDATE archive_operations SET state=@state,issue=@issue,updated_at=@now WHERE id=@id;INSERT INTO archive_operation_history(operation,state,issue,created_at) VALUES(@id,@state,@issue,@now)", ("id", Id(id)), ("state", (int)state), ("issue", issue), ("now", Now())); q.ExecuteNonQuery(); return true;
     });
     internal void JournalStage(Guid id, int step, string stage) => Write(t =>

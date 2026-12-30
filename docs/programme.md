@@ -1,5 +1,20 @@
 # PhotoArchive programme checkpoint
 
+## Phase 14A · Decision integrity and selection safety · 30 December 2026
+
+Phase 14 is authorised for all 31 RC4 findings, including early theme selection. This checkpoint covers 14A only. RC4 remains the qualified package. No RC5 package was built.
+
+| RC4 finding | Behaviour and focused checks | Local runtime evidence |
+| --- | --- | --- |
+| UX-013 | The catalogue checks the displayed AI record, occurrence, revision and previous review in the write transaction. Rejection records only the displayed AI text. Two untouched photographs had Reject disabled and no review rows. A deterministic provider exercised valid rejection, wrong photo, superseded output and explicit correction with history retained. | `empty-one.png`, `empty-two.png`, `dark-review.png` |
+| UX-014 | Selections retain occurrence IDs across pages. Inspect opened the page-one selection from page two and Back kept page two. Show selection, Clear selection, two-page counts and rapid successive searches were exercised. New searches clear scope. If a selected occurrence changes or moves off its expected page on refresh, reselect the group. | `offpage.png`, `inspect.png`, `multiple.png`, `dark-gallery.png` |
+| UX-026 | The preview compares the physical target XMP with the proposed packet. The desktop showed “Fixture title” changing to “Evening” and unchanged language alternatives. Execution required approval. Changing fields or event inclusion cleared it. Pending plans are rebuilt and compared on inspection and before execution. Existing mutation and recovery checks still apply. | `preview.png`, `dark-preview.png` |
+| UX-028 | Two same-photo rename drafts displayed distinct destinations. Older alternatives on the same page are labelled. Dismissal records a terminal status for unstarted drafts and keeps the plan, steps and history. The dismissed row persisted across restart. Injected interruption tests refused dismissal and verified recovery and restoration. | `drafts.png`, `dismissed.png`, `dark-drafts.png` |
+
+Local evidence is under `.artifacts/rc3-acceptance/c6c960dfb43c4f4c889944f9d52f210d/`. Release built with zero warnings or errors. Three architecture tests, 37 focused inventory tests and the isolated fixture setup passed. Windows directory pinning required normal Windows access after the sandbox denied the first setup. The UI run preserved SHA-256 for 35 synthetic photographs and one companion. Read-only catalogue verification found only the intended private title review and no staged or completed file steps. Desktop automation covered light and dark themes, including 1000 × 720 and 1040 × 720 windows at 125%. Valid AI output used a test double. No independent accessibility acceptance, live model run or full 83-scenario qualification is claimed.
+
+The repository measured 14.62 GiB before and 14.60 GiB after scoped cleanup, above the 14 GiB warning. The development cleanup scope now recognises the isolated RC4 installation. Preview and execution removed only four regenerated test and tool Release directories (1.85 GiB). RC4 package and installation manifest hashes matched the qualified baseline. The desktop remains at `src/PhotoArchive.Desktop/bin/Release/net10.0/PhotoArchive.Desktop.exe`.
+
 ## Engineering RC4 qualification on 29 December 2026
 
 The private Windows x64 package in `.artifacts/release/PhotoArchive-win-x64-engineering-rc-4` uses clean source commit `661652949916f7a794df0dde88dd752433052881`. The installation in `.artifacts/irc4/PhotoArchive-engineering-rc-4` sits alongside RC2 and RC3. Staged installation and **VerifyOnly** checked all 208 files (220,764,806 bytes) against manifest SHA-256 `E0E168A9672F6F239D0E6FE053D1E3D18D97C72F1E75C26AB84198AF64E38E44`. RC2 and RC3 package, installation and baseline matrix hashes matched their prior values. The package retains the guides from the source checkpoint. The repository guides include the subsequent results.

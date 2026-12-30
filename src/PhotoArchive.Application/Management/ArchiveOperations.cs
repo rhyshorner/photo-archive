@@ -14,7 +14,7 @@ public enum PortableFields
 }
 
 public enum ArchiveOperationKind { Sidecar, Copy, EmbeddedJpegCopy, EmbeddedJpegReplace, Relocate }
-public enum ArchiveOperationState { Draft, Approved, Running, Attention, Complete, RolledBack, Restoring }
+public enum ArchiveOperationState { Draft, Approved, Running, Attention, Complete, RolledBack, Restoring, Dismissed }
 public enum ArchiveOperationBoundary { StageWritten, StageReady, FileRenamed, OriginalWritten, OriginalWriteIntent }
 public sealed record OperationRoot(string Path, RootEvidence Evidence);
 public sealed record OperationFile(FileStamp Source, string Digest, string? Destination);

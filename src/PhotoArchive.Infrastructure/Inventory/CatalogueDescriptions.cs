@@ -120,14 +120,20 @@ public sealed partial class SqliteCatalogue : IDescriptionCatalogue
     public DescriptionSuggestion? ReadDescription(Guid occurrence)
     {
         using var connection = Open();
-        using var command = Command(connection, """
+        using var transaction = connection.BeginTransaction(deferred: true);
+        return ReadDescription(transaction, occurrence);
+    }
+
+    private static DescriptionSuggestion? ReadDescription(Microsoft.Data.Sqlite.SqliteTransaction transaction, Guid occurrence)
+    {
+        using var command = Command(transaction, """
             SELECT a.revision,a.revision=i.revision AND i.binding=s.binding AND i.last_job>=s.authoritative_job,
-                a.status,a.provenance,a.output,a.suspicious FROM description_suggestions a
+                a.status,a.provenance,a.output,a.suspicious,a.id FROM description_suggestions a
             JOIN occurrences i ON i.id=a.occurrence_id JOIN sources s ON s.id=i.source_id
             WHERE a.occurrence_id=@id ORDER BY a.id DESC LIMIT 1
             """, ("id", Id(occurrence)));
         using var reader = command.ExecuteReader();
         return reader.Read() ? new(reader.GetInt64(0), reader.GetBoolean(1), reader.GetString(2),
-            reader.GetString(3), Text(reader, 4), reader.GetBoolean(5)) : null;
+            reader.GetString(3), Text(reader, 4), reader.GetBoolean(5), reader.GetInt64(6)) : null;
     }
 }
