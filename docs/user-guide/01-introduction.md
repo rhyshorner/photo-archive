@@ -1,6 +1,6 @@
 # 1. Introduction and privacy
 
-PhotoArchive helps you find photographs, describe them and bring related pictures together. Start with a small collection of expendable copies while you learn. Engineering RC4 is a private evaluation version with some experimental features.
+PhotoArchive helps you find photographs, describe them and bring related pictures together. Start with a small collection of expendable copies while you learn. Engineering RC5 is a private evaluation version with some experimental features.
 
 A **catalogue** is a searchable record of your collection. A **workspace** is the folder containing that catalogue and your settings. A **source** is a photograph folder that you ask PhotoArchive to catalogue. Adding a source leaves the photographs in their existing folders.
 

@@ -45,7 +45,8 @@ function Test-Registration {
         Invoke-Control 'Continue'
         Find-Control 'What would you like to do?' | Out-Null
         Invoke-Control 'Continue'
-        Find-Control 'Optional features' | Out-Null
+        Find-Control 'Set up optional tools' | Out-Null
+        Wait-Ready 'Continue'
         Invoke-Control 'Continue'
         Find-Control 'Review your setup' | Out-Null
         Invoke-Control 'Open photograph gallery'
@@ -68,7 +69,7 @@ function Test-RegistrationApproval {
         Invoke-Control 'Add a photo folder'
         Choose-Source $other.FullName 'Choose photograph folder'
         Invoke-Control 'Add folder to list'
-        Find-Control 'Folders to add' 5 List | Out-Null
+        Find-Control 'Remove new-source' 5 Button | Out-Null
         Close-Dialog 'Get started with PhotoArchive'
         Invoke-Control 'Process photographs'
         Choose-Option 'Processing source' 'Synthetic collection'

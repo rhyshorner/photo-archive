@@ -38,7 +38,7 @@ Start-Desktop $workspace '' $exe
 try {
     Invoke-Control 'Process photographs'
     Set-Size 1150 850
-    Choose-Option 'Processing source' 'Holiday photographs'
+    Choose-Option 'Processing source' ('Holiday photographs ' + [char]0xb7 + ' ' + (Join-Path $evidence 'gallery\archive'))
     Wait-Ready
     Capture 'scope-and-presets'
     if ((Find-Control 'Include subfolders' 4 CheckBox).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -ne 'Off') {
@@ -57,13 +57,13 @@ try {
     Find-Control 'Use available operations' 15 Button | Out-Null
     Capture 'comprehensive'
     Invoke-Control 'Use available operations'
-    if ($Development) { Wait-Ready 'Accept and start reduced plan' } else { Wait-Ready }
+    Wait-Ready 'Accept and start reduced plan'
     Capture 'reduced'
     Invoke-Control 'Cancel'
     Invoke-Control 'Jobs'
     Find-Control 'No jobs yet' 5 Text | Out-Null
     Invoke-Control 'New processing plan'
-    Choose-Option 'Processing source' 'Holiday photographs'
+    Choose-Option 'Processing source' ('Holiday photographs ' + [char]0xb7 + ' ' + (Join-Path $evidence 'gallery\archive'))
     Select-Preset 'Quick scan'
     Wait-Ready
     Set-Size 920 680
@@ -94,7 +94,7 @@ try {
     Invoke-Control 'New processing plan'
     # Let the reopened plan settle before expanding the source picker after a theme change.
     Start-Sleep -Milliseconds 800
-    Choose-Option 'Processing source' 'Mixed photographs'
+    Choose-Option 'Processing source' ('Mixed photographs ' + [char]0xb7 + ' ' + (Join-Path $evidence 'gallery\rendering'))
     Wait-Ready
     Capture 'recommended'
     Invoke-Control 'Start processing'

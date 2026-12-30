@@ -35,7 +35,7 @@ function Test-NameSearch {
         Find-Control 'gamma.png' 10 ListItem | Out-Null
         Invoke-Control 'People'
         Invoke-Control 'Browse Synthetic Rowan'
-        Find-Control ('Showing 1' + [char]0x2013 + '1 of 1 photographs') | Out-Null
+        Find-Control '1 photograph' | Out-Null
         Save-Screenshot 'people-filter'
         Record 'Confirmed person filter and clear filters' 'UI' 'passed' 'Cleared filters restored gallery. Named person returned one photo.' 'people-filter.png'
         $confirmed = @(List-Items 'Photograph gallery' | ForEach-Object { $_.Current.Name })
@@ -135,17 +135,17 @@ function Test-CompletedWorkflow {
         Start-Sleep -Milliseconds 1800
         $statement = ''
         for ($i = 0; $i -lt 10; $i++) {
-            $statement = @(Controls | Where-Object { $_.Current.Name -like 'Completed*across stages*' } | ForEach-Object { $_.Current.Name })
+            $statement = @(Controls | Where-Object { $_.Current.Name -like '2 of 2 operations complete' } | ForEach-Object { $_.Current.Name })
             if ($statement) { break }
             Start-Sleep -Milliseconds 500
         }
         Save-Screenshot 'workflow-complete'
         $text = @(Controls | ForEach-Object { $_.Current.Name }) -join ' '
         if (!$statement -or $text -match 'remaining' -or $text -notmatch 'Discover photographs' -or $text -notmatch 'Read photograph information' -or
-            $statement -notmatch '3 processed .* 1 reused/skipped .* 1 failed .* 0 unsupported') {
+            $statement -notmatch '2 of 2 operations complete' -or $text -notmatch '2 photographs found' -or $text -notmatch '1 photograph examined for information .* 1 reused or unchanged .* 1 failed') {
             throw 'Completed workflow summary missing stages or retained an ETA'
         }
-        Record 'Completed workflow counters and ETA' 'UI' 'passed' ($statement -split '\n')[0] 'workflow-complete.png'
+        Record 'Completed workflow counters and ETA' 'UI' 'passed' '2 operations complete, 2 found, 1 examined, 1 reused, 1 failed, no ETA.' 'workflow-complete.png'
     } finally { Stop-Desktop }
 }
 function Test-Feedback {
@@ -167,7 +167,7 @@ function Test-Feedback {
         Select-Control 'Backups and performance' TabItem
         Edit 'Default independent backup folder' $backup
         Invoke-Control 'Save workspace settings'
-        Find-Control 'Settings saved. Reopen the workspace to apply component and performance changes.' | Out-Null
+        Find-Control 'Settings saved. Activate tools in Components. Restart to apply speed changes.' | Out-Null
         Save-Screenshot 'settings'
     } finally { Stop-Desktop }
     Start-Desktop $workspace
@@ -249,7 +249,7 @@ function Test-EventReview {
         $other = @(List-Items 'Event photographs')[0]
         $other.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
         Invoke-Control 'Reject selected memberships'
-        Find-Control '1 membership rejected.' | Out-Null
+        Find-Control '1 membership rejected in Third outing. Original files unchanged.' | Out-Null
         $rejected = @(List-Items 'Event photographs')[0]
         if ($rejected.Current.Name -notlike '*Rejected*') { throw 'Missing rejection' }
         Save-Screenshot 'event-rejected'

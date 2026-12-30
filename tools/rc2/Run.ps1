@@ -3,7 +3,7 @@ param([switch]$Development, [ValidatePattern('^[a-f0-9]{32}$')][string]$RunId)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot\..\..").Path
 $artifacts = Join-Path $root '.artifacts'
-$installation = Join-Path $artifacts 'irc4\PhotoArchive-engineering-rc-4'
+$installation = Join-Path $artifacts 'irc5\PhotoArchive-engineering-rc-5'
 $exe = Join-Path $installation 'app\PhotoArchive.Desktop.exe'
 if ($Development) { $exe = Join-Path $root 'src\PhotoArchive.Desktop\bin\Release\net10.0\PhotoArchive.Desktop.exe' }
 $exif = Join-Path $artifacts 'exiftool\exiftool-13.66_64\exiftool.exe'
@@ -52,14 +52,14 @@ function Check-Installation {
     }
     $manifest = Join-Path $installation 'manifest.json'
     $digest = (Get-FileHash -LiteralPath $manifest).Hash
-    $package = Join-Path $artifacts 'release\PhotoArchive-win-x64-engineering-rc-4\manifest.json'
+    $package = Join-Path $artifacts 'release\PhotoArchive-win-x64-engineering-rc-5\manifest.json'
     $data = Get-Content -Raw -Encoding UTF8 $manifest | ConvertFrom-Json
-    if ($digest -ne (Get-FileHash -LiteralPath $package).Hash -or $data.Version -ne 'engineering-rc-4' -or $data.SourceDirty) { throw 'Wrong RC4 manifest' }
+    if ($digest -ne (Get-FileHash -LiteralPath $package).Hash -or $data.Version -ne 'engineering-rc-5' -or $data.SourceDirty) { throw 'Wrong RC5 manifest' }
     foreach ($file in $data.Files) {
         $path = Join-Path $installation $file.Path
         if ((Get-FileHash -LiteralPath $path).Hash -ne $file.SHA256) { throw 'Installed payload mismatch' }
     }
-    Record 'RC3 installed payload matches manifest' 'SHA256' 'passed' "RC4, $($data.Files.Count) files matched" 'manifest.json'
+    Record 'RC3 installed payload matches manifest' 'SHA256' 'passed' "RC5, $($data.Files.Count) files matched" 'manifest.json'
     Copy-Item -LiteralPath $manifest -Destination $evidence
 }
 function Measure-Repository {

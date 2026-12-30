@@ -7,6 +7,7 @@ using PhotoArchive.Application.Faces;
 using PhotoArchive.Application.Inventory;
 using PhotoArchive.Application.Management;
 using PhotoArchive.Application.Metadata;
+using PhotoArchive.Application.Places;
 using PhotoArchive.Application.VisualIdentity;
 using PhotoArchive.Infrastructure.Inventory;
 using PhotoArchive.Infrastructure.Metadata;
@@ -570,8 +571,31 @@ public sealed class Rc2AcceptanceTests
     {
         var run = Guid.ParseExact(Environment.GetEnvironmentVariable("PHOTOARCHIVE_RC3_RUN")!, "N");
         using var fixture = new Fixture(preserve: true, acceptanceRun: run, scenario: "gallery");
-        await CompletionDiscoveryTests.Seed(fixture);
-        var photos = fixture.Store.SearchPhotos(new()).Items;
+        var (source, files) = await CompletionDiscoveryTests.Seed(fixture);
+        var store = fixture.Store;
+        using var exif = new ExifToolProvider(Environment.GetEnvironmentVariable("PHOTOARCHIVE_EXIFTOOL"));
+        store.EnqueueMetadata(source, false);
+        var worker = new ScanWorker(store, files, fixture.Clock, metadata:
+            new MetadataWorker(store, store, files, new WindowsMetadataFiles(files), exif, fixture.Clock));
+        while (await worker.RunNextAsync()) { }
+        var photos = store.SearchPhotos(new()).Items;
+        var face = store.IdentityFaces()[0];
+        var person = store.SaveNamedPerson(new(Guid.NewGuid(), "Synthetic reviewer", []));
+        store.ReviewFaces([new(face.Face, face.DecisionVersion)], person.Id);
+        var photo = photos.Single(p => p.Id == face.Photograph);
+        var place = store.SavePlace(new(Guid.NewGuid(), "Test park", null, null, [], new(0, 0), null, false, 0, 0, default, default));
+        store.DecidePlaces(place.Id, [photo.Id], PlaceDecision.Confirmed);
+        var occasion = store.SaveArchiveEvent(new(Guid.NewGuid(), "Test outing", "Activity", null, true));
+        store.AssociatePhotosToEvent(occasion.Id, [(photo.Id, photo.Revision)]);
+        var review = store.SaveReviewedDescription(new(photo.Id, photo.Revision, 0, "Morning", null, [], "human", fixture.Clock.GetUtcNow()));
+        store.SaveReviewedDescription(review with { Title = "Afternoon" });
+        var backupRoot = Directory.CreateDirectory(Path.Combine(fixture.Base, "backup")).FullName;
+        var service = new ArchiveOperationService(store, fixture.Clock);
+        var first = service.Preview(photo.Id, ArchiveOperationKind.Sidecar, backupRoot);
+        store.DismissDraft(first.Id);
+        service.Preview(photo.Id, ArchiveOperationKind.Sidecar, backupRoot);
+        var pending = store.EnqueueProcessing(source, DescriptionJobTests.Scope() with { Folder = "" }, false, true, false, false);
+        Assert.True(store.Control(pending, JobAction.Pause));
         var album = fixture.Store.SaveAlbum(new(Guid.NewGuid(), "Before upgrade"));
         fixture.Store.AddToAlbum(album.Id, photos);
         var before = DiscoveryTests.Snapshot(fixture.Archive);
@@ -627,6 +651,22 @@ public sealed class Rc2AcceptanceTests
             Assert.Equal(expected, command.ExecuteScalar());
             command.CommandText = "SELECT count(*) FROM album_members";
             Assert.Equal((long)photos.Count, command.ExecuteScalar());
+            command.CommandText = "PRAGMA foreign_key_check";
+            Assert.Null(command.ExecuteScalar());
+            command.CommandText = "ATTACH DATABASE $seed AS seed";
+            command.Parameters.AddWithValue("$seed", Path.Combine(fixture.Catalogue, "catalogue.sqlite"));
+            command.ExecuteNonQuery();
+            foreach (var table in new[] { "sources", "occurrences", "identity_reviews", "identity_current", "saved_places",
+                "saved_place_associations", "archive_events", "event_members", "album_members", "description_reviews",
+                "archive_operations", "archive_operation_steps", "archive_operation_history", "jobs" })
+            {
+                command.CommandText = $"SELECT count(*) FROM main.{table}";
+                Assert.True((long)command.ExecuteScalar()! > 0, table);
+                command.CommandText = $"SELECT * FROM main.{table} EXCEPT SELECT * FROM seed.{table}";
+                Assert.Null(command.ExecuteScalar());
+                command.CommandText = $"SELECT * FROM seed.{table} EXCEPT SELECT * FROM main.{table}";
+                Assert.Null(command.ExecuteScalar());
+            }
         }
         Assert.Equal(before, DiscoveryTests.Snapshot(fixture.Archive));
     }

@@ -46,7 +46,7 @@ if ($forbidden) { throw 'Unexpected private data or model file in publish output
 # runtime targets and all managed assemblies, using a fresh directory rather than deleting files.
 New-Item -ItemType Directory -Path $app | Out-Null
 Get-ChildItem -LiteralPath $publish -File | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $app }
-Get-ChildItem -LiteralPath $publish -Directory | Where-Object Name -ne 'runtimes' | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $app -Recurse }
+Get-ChildItem -LiteralPath $publish -Directory | Where-Object Name -notin 'runtimes','user-guide' | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $app -Recurse }
 $runtimeTargets = Join-Path $publish 'runtimes'
 if (Test-Path -LiteralPath $runtimeTargets) {
     $targetRoot = Join-Path $app 'runtimes'
@@ -56,8 +56,10 @@ if (Test-Path -LiteralPath $runtimeTargets) {
 Copy-Item -LiteralPath (Join-Path $repo 'LICENSE') -Destination $package
 Copy-Item -LiteralPath (Join-Path $repo 'docs/release.md') -Destination $package
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Install-Windows.ps1') -Destination $package
-if ($Version -eq 'engineering-rc-4') {
-    Copy-Item -LiteralPath (Join-Path $repo 'docs/rc4-notes.md') -Destination $package
+if ($Version -in 'engineering-rc-4','engineering-rc-5') {
+    if ($Version -eq 'engineering-rc-4') {
+        Copy-Item -LiteralPath (Join-Path $repo 'docs/rc4-notes.md') -Destination $package
+    }
     $guide = New-Item -ItemType Directory -Path (Join-Path $package 'user-guide')
     Get-ChildItem -LiteralPath (Join-Path $repo 'docs/user-guide') -Filter '*.md' -File |
         Where-Object Name -ne 'usability-observations.md' | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $guide }

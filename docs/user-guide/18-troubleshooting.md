@@ -20,7 +20,7 @@ Use **Resume setup** in the gallery for a saved setup. Recheck tools and approve
 2. Note whether it happened before processing, during review or after approving a file operation.
 3. Send the owner a concise description. Share only the minimum necessary information, excluding private photographs, names and coordinates unless you deliberately authorise it.
 
-**What to expect** — RC4 offers controlled private evaluation. Experimental AI accuracy varies. Original whole-file replacement, original JPEG packet expansion and original moves across volumes or unequal bindings are deferred. Existing safety checks remain active.
+**What to expect** — RC5 offers controlled private evaluation. Experimental AI accuracy varies. Original whole-file replacement, original JPEG packet expansion and original moves across volumes or unequal bindings are deferred. Existing safety checks remain active.
 
 Physical-device interruption, capacity-limited storage, independent usability/accessibility, manual folder-picker verification, licensing, trusted signing and final programme/commercial/public approval remain outstanding. This tutorial provides user instructions and does not certify those acceptance requirements.
 

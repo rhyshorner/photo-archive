@@ -1,4 +1,4 @@
-# PhotoArchive Engineering RC4 user guide
+# PhotoArchive Engineering RC5 user guide
 
 PhotoArchive catalogues photographs in place. Start with expendable copies and an independent backup. Use a new workspace for the trial.
 
@@ -31,4 +31,4 @@ PhotoArchive catalogues photographs in place. Start with expendable copies and a
 17. [Settings and experience modes](17-settings.md)
 18. [Troubleshooting and known limitations](18-troubleshooting.md)
 
-See the [owner acceptance guide](../release.md) and [release notes](../rc4-notes.md) for the private engineering build and outstanding checks.
+See the [owner acceptance guide](../release.md) for the private engineering build and outstanding checks.

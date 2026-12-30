@@ -13,6 +13,7 @@ function Test-ReviewAndPublication {
     $workspace = Join-Path $fixture 'catalogue'
     $original = Join-Path $fixture 'archive\synthetic.jpg'
     $before = (Get-Content -Raw (Join-Path $fixture 'baseline.json') | ConvertFrom-Json).Original
+    $initial = Get-Item -LiteralPath $original
     $fields = [ordered]@{
         'Reviewed title' = 'Synthetic harbour'
         'Reviewed description' = 'A synthetic scene & a test'
@@ -66,10 +67,9 @@ function Test-ReviewAndPublication {
             !$preview.Contains((Join-Path $fixture 'backup')) -or !$preview.Contains('Exact proposed XMP:') -or
             !$preview.Contains($before)) { throw 'Unsafe preview' }
         $preview | Set-Content -Encoding UTF8 (Join-Path $evidence 'preview.txt')
-        Invoke-Control 'Execute approved plan'
-        Find-Control 'Review the exact plan and explicitly approve it first.' | Out-Null
+        if ((Find-Control 'Execute approved plan' 5 Button).Current.IsEnabled) { throw 'Execution enabled without approval' }
         if (Test-Path "$original.xmp") { throw 'Unexpected XMP before approval' }
-        Record 'XMP preview and approval gate' 'UI + files' 'passed' 'Exact paths, hashes and packet displayed. Unchecked execution refused.' 'preview.png, preview.txt'
+        Record 'XMP preview and approval gate' 'UI + files' 'passed' 'Exact paths, hashes and packet displayed. Unchecked execution disabled.' 'preview.png, preview.txt'
         Check-Control 'I approve this exact plan, backup and destinations'
         Invoke-Control 'Execute approved plan'
         Find-Control 'Operation completed and verified. Original photograph retained.' 20 | Out-Null
@@ -78,6 +78,10 @@ function Test-ReviewAndPublication {
         Record 'Create approved XMP companion' 'UI' 'passed' 'Verified completion.' 'publication.png'
     } finally { Stop-Desktop }
     Verify-Publication
+    $final = Get-Item -LiteralPath $original
+    if ($initial.LastWriteTimeUtc -ne $final.LastWriteTimeUtc -or $initial.Attributes -ne $final.Attributes) { throw 'Original file properties changed' }
+    [pscustomobject]@{ Before=$initial.LastWriteTimeUtc.Ticks; After=$final.LastWriteTimeUtc.Ticks; BeforeAttributes=[string]$initial.Attributes; AfterAttributes=[string]$final.Attributes } |
+        ConvertTo-Json | Set-Content (Join-Path $evidence 'original-properties.json')
 }
 function Test-Recovery {
     $folder = Join-Path $evidence 'recovery'
@@ -88,15 +92,16 @@ function Test-Recovery {
     try {
         Invoke-Control 'Review and recovery'
         Find-Control 'Resume approved operation' | Out-Null
+        Check-Control 'Show exact checksums and XMP packet'
         Start-Sleep -Milliseconds 600
         $preview = Read-Value 'Exact proposed operation'
-        if (!$preview.Contains('needs attention') -or !$preview.Contains($image) -or !$preview.Contains($backup) -or
+        if (!$preview.Contains('Failed or interrupted') -or !$preview.Contains('Backup verified') -or
+            !$preview.Contains($image) -or !$preview.Contains($backup) -or
             (Get-FileHash $image).Hash -ne $baseline.Output -or (Get-FileHash $backup).Hash -ne $baseline.Original) {
             throw 'Unexpected recovery state'
         }
         Save-Screenshot 'interrupted'
-        Invoke-Control 'Resume approved operation'
-        Find-Control 'Review the exact plan and explicitly approve it first.' | Out-Null
+        if ((Find-Control 'Resume approved operation' 5 Button).Current.IsEnabled) { throw 'Resume enabled without approval' }
         Check-Control 'I approve this exact plan, backup and destinations'
         Invoke-Control 'Resume approved operation'
         Find-Control 'Original-file operation verified. Catalogue reconciled and reindex queued.' 20 | Out-Null
@@ -107,8 +112,7 @@ function Test-Recovery {
     Start-Desktop (Join-Path $folder 'catalogue') '' $exe
     try {
         Invoke-Control 'Review and recovery'
-        Invoke-Control 'Restore from verified backup'
-        Find-Control 'Review and explicitly approve restoration first.' | Out-Null
+        if ((Find-Control 'Restore from verified backup' 10 Button).Current.IsEnabled) { throw 'Restore enabled without approval' }
         Check-Control 'I approve restoration of this exact plan'
         Invoke-Control 'Restore from verified backup'
         Find-Control 'Original verified and restored.' 20 | Out-Null

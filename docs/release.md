@@ -1,21 +1,22 @@
-# PhotoArchive Engineering RC4 owner acceptance
+# PhotoArchive Engineering RC5 owner acceptance
 
-This is a private Windows x64 evaluation. Use the [user guide](user-guide/README.md) and [release notes](rc4-notes.md). Keep your catalogue and photographs outside the installation. Use only disposable test copies for this exercise.
+This is a private Windows x64 evaluation. Use the [user guide](user-guide/README.md). Keep your catalogue and photographs outside the installation. Use only disposable test copies for this exercise.
 
 ## 1. Launch an isolated trial
 
-The qualification installation is at `C:\Users\Rhysh\repos\photo-archive\.artifacts\irc4\PhotoArchive-engineering-rc-4\app\PhotoArchive.Desktop.exe`. Use a Windows desktop with the trusted .NET 10 x64 runtime. From the repository root in PowerShell, verify the existing install and launch a fresh trial.
+The candidate installation path is `C:\Users\Rhysh\repos\photo-archive\.artifacts\irc5\PhotoArchive-engineering-rc-5\app\PhotoArchive.Desktop.exe`. Use a Windows desktop with the trusted .NET 10 x64 runtime. From the repository root in PowerShell, verify the existing install and launch a fresh trial.
 
 ```powershell
-$package = (Resolve-Path '.artifacts/release/PhotoArchive-win-x64-engineering-rc-4').Path
-$parent = (Resolve-Path '.artifacts/irc4').Path
+$package = (Resolve-Path '.artifacts/release/PhotoArchive-win-x64-engineering-rc-5').Path
+$parent = (Resolve-Path '.artifacts/irc5').Path
 $installer = Join-Path $package 'Install-Windows.ps1'
-if ((Get-FileHash (Join-Path $package 'manifest.json')).Hash -ne 'E0E168A9672F6F239D0E6FE053D1E3D18D97C72F1E75C26AB84198AF64E38E44') {
-    throw 'Unexpected RC4 manifest'
+$expected = Read-Host 'Enter the RC5 manifest SHA-256 from the separate Phase 14E report'
+if ((Get-FileHash (Join-Path $package 'manifest.json')).Hash -ne $expected) {
+    throw 'Unexpected RC5 manifest'
 }
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File $installer -Destination $parent -VerifyOnly
-if ($LASTEXITCODE -ne 0) { throw 'RC4 verification failed' }
-$exe = Join-Path $parent 'PhotoArchive-engineering-rc-4/app/PhotoArchive.Desktop.exe'
+if ($LASTEXITCODE -ne 0) { throw 'RC5 verification failed' }
+$exe = Join-Path $parent 'PhotoArchive-engineering-rc-5/app/PhotoArchive.Desktop.exe'
 $trial = Join-Path $PWD ('.artifacts/owner-acceptance/' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $trial | Out-Null
 New-Item -ItemType Directory -Path "$trial/photos","$trial/output","$trial/backup" | Out-Null
@@ -27,7 +28,7 @@ For a new installation, choose an empty installation parent and run the installe
 ## 2. Owner judgement
 
 1. Read the welcome screen. Check that the purpose, privacy and folder choices are clear. Leave subfolders off and check the selection in the Windows picker. Review optional features, finish setup and find the first photograph. Try **Finish later** in another fresh workspace.
-2. Open **Components**, then **Process photographs**. Try **Quick scan** and **Recommended**. Check whether you can tell what is unavailable, what will run and which folder it covers. Review any reduced plan before starting. Browse during processing and find the result in **Jobs**.
+2. Open **Components** and choose **Activate saved tools** when Jobs is idle. Open **Process photographs**. Try **Quick scan** and **Recommended**. Check whether you can tell what is unavailable, what will run and which folder it covers. Review any reduced plan before starting. Browse during processing and find the result in **Jobs**.
 3. Find a photograph by filename and try **Filters**, **Duplicates** and **Inspect photograph**. Check that returning from detail keeps the correct selection. Restart and check the workspace and settings.
 4. Try **People**, **Places**, **Events** and **Albums**. Check that suggestions and confirmed facts are easy to distinguish. Use an approved test image for any identity review. Create an album, add and remove a photograph, and verify that the original stays in place.
 5. Use **Edit photograph details** to save a private title. Try closing an unsaved draft. Open **Publish metadata**, select only the intended fields and review the names warning, paths and exact packet. Check that the image remains unchanged after publishing an eligible separate XMP file. Use the trial backup folder.
@@ -38,7 +39,7 @@ Report the step, expected and actual result, exact message, theme, display scale
 
 ## 3. Optional technical verification
 
-The 29 December 2026 qualification passed all 83 executable scenarios across service tests and the installed RC4 application. The four open gates cover constrained storage and cross-volume refusal, physical interruption and reconnection, independent usability and accessibility with owner acceptance, and the deferred file operation scope. See the [programme checkpoint](programme.md) for the evidence split.
+The 29 December 2026 RC4 qualification passed all 83 executable scenarios. See the Phase 14E report for the separate RC5 decision. The four open gates cover constrained storage and cross-volume refusal, physical interruption and reconnection, independent usability and accessibility with owner acceptance, and the deferred file operation scope. The repository programme checkpoint records the evidence split.
 
 The automated programme covers synthetic registration, gallery navigation, private review, publication, recovery and service-level file operations. See the repository's programme checkpoint for results. To repeat the matrix, run `tools/rc2/Run.ps1` from the repository root with the pinned SDK, local components and an interactive Windows session. The script uses a fresh run and reports physical blockers separately. Compare the package and installed manifest with **-VerifyOnly**. For independent checks use `Get-FileHash -Algorithm SHA256` on trial files before and after operations.
 
