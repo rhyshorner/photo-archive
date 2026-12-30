@@ -8,7 +8,8 @@ internal sealed record SetupFolder(string Path, string Name, bool Recursive)
 {
     public override string ToString() => $"{Name} · {Path}" + (Recursive ? " · Include subfolders" : "");
 }
-internal sealed record SetupDraft(SetupFolder[] Folders, string[] Capabilities, bool Discover);
+internal sealed record SetupDraft(SetupFolder[] Folders, string[] Capabilities, bool Discover, int Step = 1,
+    Dictionary<string, string>? Staged = null, bool ReadCamera = false);
 internal sealed record WorkspacePreferences(ExperienceMode Mode = ExperienceMode.Simple, string Theme = "System", bool WelcomeCompleted = false,
     Dictionary<string, string>? Components = null, int HashReaders = 1, int VisualReaders = 1, string? DefaultBackup = null, SetupDraft? Draft = null)
 {
@@ -49,6 +50,15 @@ internal sealed record WorkspacePreferences(ExperienceMode Mode = ExperienceMode
         if (Environment.GetEnvironmentVariable("PHOTOARCHIVE_HASH_CONCURRENCY") is null) { Environment.SetEnvironmentVariable("PHOTOARCHIVE_HASH_CONCURRENCY", value.HashReaders.ToString()); AppliedVariables.Add("PHOTOARCHIVE_HASH_CONCURRENCY"); }
         if (Environment.GetEnvironmentVariable("PHOTOARCHIVE_VISUAL_CONCURRENCY") is null) { Environment.SetEnvironmentVariable("PHOTOARCHIVE_VISUAL_CONCURRENCY", value.VisualReaders.ToString()); AppliedVariables.Add("PHOTOARCHIVE_VISUAL_CONCURRENCY"); }
     }
+    public static void ApplyComponents(Dictionary<string, string> paths)
+    {
+        foreach (var (key, path) in paths)
+        {
+            Environment.SetEnvironmentVariable(key, path.Length == 0 ? null : path);
+            AppliedVariables.Add(key);
+        }
+    }
+
     public static void Save(string workspace, WorkspacePreferences value)
     {
         var path = FilePath(workspace); CheckPath(path);
@@ -59,6 +69,7 @@ internal sealed record WorkspacePreferences(ExperienceMode Mode = ExperienceMode
             using (var stream = new FileStream(stage, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
                 JsonSerializer.Serialize(stream, value, new JsonSerializerOptions { WriteIndented = true });
+                if (stream.Length > 64 * 1024) throw new InventoryPolicyException("Settings are too large. Add fewer folders at a time.");
                 stream.Flush(true);
             }
             File.Move(stage, path, overwrite: true);

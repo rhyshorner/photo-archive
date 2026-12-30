@@ -12,7 +12,9 @@ namespace PhotoArchive.Desktop;
 
 internal sealed class WorkspaceSettingsWindow : Window
 {
-    public event Action? GuidedSetup;
+    public bool ShowTools { get; private set; }
+    public string? SwitchTo { get; private set; }
+    public bool GuidedSetup { get; private set; }
     public WorkspaceSettingsWindow(MainWindowViewModel model, bool showComponents = false)
     {
         Title = "Workspace settings"; Width = 760; Height = 790; MinWidth = 540; MinHeight = 470;
@@ -24,9 +26,9 @@ internal sealed class WorkspaceSettingsWindow : Window
         Avalonia.Automation.AutomationProperties.SetName(theme, "Colour theme");
         Avalonia.Automation.AutomationProperties.SetName(hash, "Concurrent hash reads");
         Avalonia.Automation.AutomationProperties.SetName(visual, "Concurrent visual reads");
-        var setup = new Button { Content = "Guided setup" };
-        setup.Click += (_, _) => { Close(); GuidedSetup?.Invoke(); };
-        var status = new TextBlock { TextWrapping = TextWrapping.Wrap, Text = "Optional installed components can be configured here. Component and performance changes apply on reopening the workspace." };
+        var setup = new Button { Content = prefs.Draft is null ? "Guided setup" : "Resume setup" };
+        setup.Click += (_, _) => { GuidedSetup = true; Close(); };
+        var status = new TextBlock { TextWrapping = TextWrapping.Wrap, Text = "Optional installed components can be configured here. Activate saved tools in Components. Restart to apply speed changes." };
         var capability = new TextBlock { TextWrapping = TextWrapping.Wrap, Text = "Checking local capabilities…" };
         var components = new StackPanel { Spacing = 6 }; var fields = new Dictionary<string, TextBox>();
         foreach (var (key, label) in WorkspacePreferences.ComponentNames)
@@ -69,7 +71,7 @@ internal sealed class WorkspaceSettingsWindow : Window
                 };
                 var setting = effective.Length == 0 ? "Not configured. Choose an installed file or folder to enable this optional feature." :
                     !exists ? "Configured but unavailable. Check the selected file or folder." :
-                    !string.Equals(effective, activePath, StringComparison.OrdinalIgnoreCase) ? "Path available. Save settings and reopen the workspace to activate it." :
+                    !string.Equals(effective, activePath, StringComparison.OrdinalIgnoreCase) ? "Path available. Save settings and activate in Components." :
                     ready ? "Available and ready. Use Process photographs to analyse your photographs." :
                     "Path available. Check readiness in Components.";
                 if (overridden) setting += prefs.Mode == ExperienceMode.Simple
@@ -93,7 +95,7 @@ internal sealed class WorkspaceSettingsWindow : Window
         var backup = new TextBox { Text = prefs.DefaultBackup ?? "", PlaceholderText = "Optional default independent backup folder" }; var chooseBackup = new Button { Content = "Choose backup folder" };
         Avalonia.Automation.AutomationProperties.SetName(backup, "Default independent backup folder");
         chooseBackup.Click += async (_, _) => { var path = (await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Default backup folder" })).FirstOrDefault()?.TryGetLocalPath(); if (path is not null) backup.Text = path; };
-        var save = new Button { Content = "Save workspace settings" }; var reopen = new Button { Content = "Reopen workspace to apply components" }; var other = new Button { Content = "Create / open another workspace" };
+        var save = new Button { Content = "Save workspace settings" }; var reopen = new Button { Content = "Go to Components" }; var other = new Button { Content = "Create / open another workspace" };
         var validation = new CancellationTokenSource();
         Closed += (_, _) => validation.Cancel();
         save.Click += async (_, _) =>
@@ -119,32 +121,31 @@ internal sealed class WorkspaceSettingsWindow : Window
                 }
                 if (!string.IsNullOrWhiteSpace(backup.Text) && (!Path.IsPathFullyQualified(backup.Text) || !Directory.Exists(backup.Text))) throw new InventoryPolicyException("Select an existing backup folder.");
                 var selected = new WorkspacePreferences((ExperienceMode)mode.SelectedIndex, theme.SelectedItem as string ?? "System", current.WelcomeCompleted, paths, (int)(hash.Value ?? 1), (int)(visual.Value ?? 1), backup.Text, current.Draft);
-                WorkspacePreferences.Save(model.Workspace, selected); model.RefreshExperience(); ApplyTheme(); status.Text = "Settings saved. Reopen the workspace to apply component and performance changes.";
+                WorkspacePreferences.Save(model.Workspace, selected); model.RefreshExperience(); ApplyTheme(); status.Text = "Settings saved. Activate tools in Components. Restart to apply speed changes.";
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InventoryPolicyException or ArgumentException) { status.Text = e is InventoryPolicyException ? e.Message : "Settings could not be saved. Check the workspace and component paths."; }
             catch (OperationCanceledException) { }
             finally { save.IsEnabled = true; }
         };
-        void Launch(string workspace)
+        reopen.Click += (_, _) => { ShowTools = true; Close(); };
+        other.Click += async (_, _) =>
         {
-            try { status.Text = WorkspacePreferences.OpenWorkspace(workspace) ? "Workspace opened in a new window. Close this window and its PhotoArchive instance when ready." : "Launch the desktop executable with the chosen workspace."; }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InventoryPolicyException or Microsoft.Data.Sqlite.SqliteException or ArgumentException or System.ComponentModel.Win32Exception) { status.Text = "Workspace could not open. Choose a fixed local folder with write access."; }
-        }
-        reopen.Click += (_, _) => Launch(model.Workspace);
-        other.Click += async (_, _) => { var path = (await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Create or open a local catalogue workspace" })).FirstOrDefault()?.TryGetLocalPath(); if (path is not null) Launch(path); };
+            var path = (await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Create or open a local catalogue workspace" })).FirstOrDefault()?.TryGetLocalPath();
+            if (path is not null) { SwitchTo = path; Close(); }
+        };
         ScrollViewer Section(params Control[] children)
         {
             var panel = new StackPanel { Margin = new Thickness(4, 10, 12, 8), Spacing = 10 }; panel.Children.AddRange(children);
             return new ScrollViewer { Content = panel, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
         }
         var general = new TabItem { Header = "Workspace", Content = Section(
-            new TextBlock { Text = "Local workspace", FontWeight = FontWeight.SemiBold }, new SelectableTextBlock { Text = model.Workspace, TextWrapping = TextWrapping.Wrap }, other, setup,
+            new TextBlock { Text = "Local workspace", FontWeight = FontWeight.SemiBold }, new SelectableTextBlock { Text = model.Workspace, TextWrapping = TextWrapping.Wrap }, new TextBlock { Text = "Switching closes this workspace. Save your changes first.", TextWrapping = TextWrapping.Wrap }, other, setup,
             new TextBlock { Text = "Experience mode", FontWeight = FontWeight.SemiBold }, mode,
             new TextBlock { Text = "Simple shows the main library workflows. Advanced exposes specialist tools; Developer includes technical evidence.", TextWrapping = TextWrapping.Wrap },
             new TextBlock { Text = "Colour theme", FontWeight = FontWeight.SemiBold }, theme,
             new Expander { Header = "Local hardware and installed capabilities", Content = capability }) };
         var local = new TabItem { Header = "Local components", Content = Section(
-            new TextBlock { Text = "Choose components already installed by your supplier. These optional tools run locally. Save settings and reopen to activate changes, then use Process photographs to analyse your library.", TextWrapping = TextWrapping.Wrap }, components,
+            new TextBlock { Text = "Choose components already installed by your supplier. These optional tools run locally. Only save a trusted ExifTool executable. Saving runs its version check. Activate saved changes in Components, then use Process photographs to analyse your library.", TextWrapping = TextWrapping.Wrap }, components,
             new TextBlock { Text = "Check processing in Jobs. Not started means photographs still need analysis. Completed means the selected stage finished; missing dates or locations may simply be absent from the photograph. Completed with warnings or errors needs review. Failed means that stage could not finish; read its message before retrying.", TextWrapping = TextWrapping.Wrap }) };
         var storage = new TabItem { Header = "Backups & speed", Content = Section(
             new TextBlock { Text = "Privacy and backups", FontWeight = FontWeight.SemiBold },

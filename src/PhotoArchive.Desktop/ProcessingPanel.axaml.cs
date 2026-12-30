@@ -254,7 +254,7 @@ internal sealed partial class ProcessingPanel : UserControl
             var location = ComponentPanel.ConfiguredPath(key);
             if (ComponentPanel.NeedsRestart(key, location))
             {
-                problems[kind] = "Settings saved. Reopen this workspace to activate them.";
+                problems[kind] = "Settings saved. Activate these tools in Components.";
                 continue;
             }
             var host = Path.Combine(AppContext.BaseDirectory, "PhotoArchive.Desktop.exe");
@@ -265,7 +265,7 @@ internal sealed partial class ProcessingPanel : UserControl
                     ComponentState.Missing => "Missing component. Choose an installation in Components.",
                     ComponentState.Unsupported => "Unsupported on this computer. " + check.Message,
                     ComponentState.Invalid => "Invalid configuration. " + check.Message,
-                    _ => "Check the component and reopen this workspace."
+                    _ => "Check and activate this tool in Components."
                 };
             if (kind == JobKind.GeographicEnrichment && !problems.ContainsKey(kind))
                 pack = main.Model.Geocoder?.Availability.Identity;

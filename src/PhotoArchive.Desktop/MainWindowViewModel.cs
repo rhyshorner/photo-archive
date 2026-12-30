@@ -8,24 +8,25 @@ using PhotoArchive.Application.VisualIdentity;
 namespace PhotoArchive.Desktop;
 
 internal sealed class MainWindowViewModel(InventoryService? service, string workspace,
-    IMetadataStore? metadata = null, bool providerConfigured = false, IBinaryStore? binary = null,
-    int hashConcurrency = 1, IVisualStore? visual = null,
+    IMetadataStore? metadata = null, IBinaryStore? binary = null, IVisualStore? visual = null,
     PhotoArchive.Application.AiExperiments.IDescriptionCatalogue? descriptions = null,
-    PhotoArchive.Application.Semantics.ISemanticProvider? semantic = null,
-    PhotoArchive.Application.Ocr.IOcrProvider? ocr = null,
-    string ocrAvailability = "OCR unavailable: configure PHOTOARCHIVE_OCR_DATA and restart.",
-    PhotoArchive.Application.Geography.IOfflineReverseGeocoder? geocoder = null,
-    PhotoArchive.Application.Faces.IFaceProvider? faces = null,string faceAvailability = "Face detection unavailable: configure PHOTOARCHIVE_FACE_MODEL after approval.",PhotoArchive.Application.Faces.IFacialProvider? facial=null,string facialAvailability="Facial embeddings unavailable: configure PHOTOARCHIVE_FACIAL_MODEL after approval.") : INotifyPropertyChanged
+    DesktopWorkers? tools = null) : INotifyPropertyChanged
 {
-    public PhotoArchive.Application.Geography.IOfflineReverseGeocoder? Geocoder => geocoder;
+    public Func<Dictionary<string, string>, Task>? Activate { get; set; }
+    public void ReplaceTools(DesktopWorkers replacement)
+    {
+        tools = replacement;
+        Changed(nameof(ProviderStatus), nameof(CanExtract), nameof(OcrAvailability), nameof(FaceAvailability), nameof(FacialAvailability));
+    }
+    public PhotoArchive.Application.Geography.IOfflineReverseGeocoder? Geocoder => tools?.Geocoder;
     public PhotoArchive.Application.AiExperiments.IDescriptionCatalogue? Descriptions => descriptions;
-    public PhotoArchive.Application.Semantics.ISemanticProvider? Semantic => semantic;
-    public PhotoArchive.Application.Ocr.IOcrProvider? Ocr => ocr;
-    public string OcrAvailability => ocrAvailability;
-    public PhotoArchive.Application.Faces.IFaceProvider? Faces => faces;
-    public string FaceAvailability => faceAvailability;
-    public PhotoArchive.Application.Faces.IFacialProvider? Facial=>facial;
-    public string FacialAvailability=>facialAvailability;
+    public PhotoArchive.Application.Semantics.ISemanticProvider? Semantic => tools?.Semantic;
+    public PhotoArchive.Application.Ocr.IOcrProvider? Ocr => tools?.Ocr;
+    public string OcrAvailability => tools?.OcrAvailability ?? "Unavailable";
+    public PhotoArchive.Application.Faces.IFaceProvider? Faces => tools?.Faces;
+    public string FaceAvailability => tools?.FaceAvailability ?? "Unavailable";
+    public PhotoArchive.Application.Faces.IFacialProvider? Facial => tools?.Facial;
+    public string FacialAvailability => tools?.FacialAvailability ?? "Unavailable";
     public int FacialStatusIndex {get;set;}
     public IReadOnlyList<string> FacialStatuses {get;}=["Any facial embedding status","Available","No detected faces","Unsuitable faces","Missing compatible detections","Failed","Unsupported","Stale/incompatible","Not processed"];
     public int FaceStatusIndex {get;set;}
@@ -51,7 +52,7 @@ internal sealed class MainWindowViewModel(InventoryService? service, string work
     private long nextCoverageRefresh;
     public DuplicateExplorer Explorer { get; } = new(binary);
     public VisualExplorer Visual { get; } = new(visual);
-    public string HashSettings => $"{hashConcurrency} concurrent file read(s) on fixed storage. Removable and network sources use one.";
+    public string HashSettings => $"{tools?.Width ?? 1} concurrent file read(s) on fixed storage. Removable and network sources use one.";
     public string BinarySummary { get; private set; } = "";
     public string BinaryCoverage { get; private set; } = "";
     public int BinaryStatusIndex { get; set; }
@@ -79,9 +80,9 @@ internal sealed class MainWindowViewModel(InventoryService? service, string work
     public Overview Overview { get; private set; } = new(0, 0, 0, 0);
     public MetadataSummary MetadataCounts { get; private set; } = new(0, 0, 0, 0, 0, 0);
     public string MetadataCoverage { get; private set; } = "";
-    public string ProviderStatus => providerConfigured
+    public string ProviderStatus => tools?.Camera == true
         ? "ExifTool is configured. The Jobs view reports provider errors."
-        : "Set PHOTOARCHIVE_EXIFTOOL to the absolute path of a trusted ExifTool executable and restart PhotoArchive.";
+        : "Choose a trusted ExifTool installation in Components to read camera information.";
     public IReadOnlyList<StorageSource> Sources { get; private set; } = [];
     public IReadOnlyList<PhotoArchive.Infrastructure.Inventory.ProcessingActivity> Activities { get; private set; } = [];
     public int ActiveWorkflows => Activities.Count(a => a.Stages.Any(stage => stage.State < JobState.Completed));
@@ -127,7 +128,7 @@ internal sealed class MainWindowViewModel(InventoryService? service, string work
         set { selectedImage = value; Changed(nameof(SelectedImage), nameof(CanInspectMetadata), nameof(CanFindSimilar)); }
     }
     public bool CanInspectMetadata => Ready && SelectedImage is not null && metadata is not null;
-    public bool CanExtract => HasSource && metadata is not null && providerConfigured;
+    public bool CanExtract => HasSource && metadata is not null && tools?.Camera == true;
     public SourceChoice? FilterSource { get; set; }
     public AvailabilityChoice? FilterAvailability { get; set; }
     public string Folder => folder ?? "No folder selected";
@@ -241,7 +242,7 @@ internal sealed class MainWindowViewModel(InventoryService? service, string work
 
     public Task ExtractAsync(bool force) => Run(async inventory =>
     {
-        if (source is { } selected && metadata is not null && providerConfigured)
+        if (source is { } selected && metadata is not null && tools?.Camera == true)
         {
             var id = await Task.Run(() => metadata.EnqueueMetadata(selected.Id, force));
             await LoadActivity(inventory, selected.Id, id);
@@ -324,14 +325,14 @@ internal sealed class MainWindowViewModel(InventoryService? service, string work
         await LoadPage(inventory);
     });
 
-    public Task PollAsync() => Run(async inventory =>
+    public Task PollAsync(bool wait = false) => Run(async inventory =>
     {
         await LoadActivity(inventory);
         if (Tab == 2)
         {
             await LoadPage(inventory);
         }
-    }, poll: true);
+    }, poll: !wait);
 
     private async Task LoadActivity(InventoryService inventory, Guid? selectSource = null, long? selectJob = null)
     {

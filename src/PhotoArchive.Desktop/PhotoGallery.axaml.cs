@@ -271,13 +271,13 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
         box.SelectedIndex = items.FindIndex(c => c.Id == selected) + 1;
     }
 
-    private void UpdateMode()
+    internal void UpdateMode()
     {
         var visual = Mode.SelectedIndex == 1;
         VisualHint.IsVisible = visual;
         Configure.IsVisible = main.Model.Semantic is null;
         VisualExplanation.Text = Configure.IsVisible
-            ? "Visual search needs a local model. Configure it, reopen the workspace and process your photographs."
+            ? "Visual search needs a local model. Activate it in Components, then process your photographs."
             : "Describe what you see. Results rank processed photographs by visual similarity.";
         SearchText.PlaceholderText = visual ? "Describe a scene or subject" : "Search names, filenames and descriptions";
         Search.IsEnabled = !visual || !Configure.IsVisible;

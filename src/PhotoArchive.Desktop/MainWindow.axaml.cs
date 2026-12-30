@@ -26,6 +26,14 @@ internal sealed partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        Glossary.Children.AddRange([
+            SetupHelp.Explain("discovery and workspace", SetupHelp.Library),
+            SetupHelp.Explain("components", SetupHelp.Choices),
+            SetupHelp.Explain("local AI and faces", SetupHelp.Intelligence),
+            SetupHelp.Explain("reviews and albums", SetupHelp.Review),
+            SetupHelp.Explain("publishing metadata", SetupHelp.Publication),
+            SetupHelp.Explain("backups", SetupHelp.Recovery)]);
+        Closing += (_, e) => e.Cancel = components?.Activating == true;
         refresh.Tick += async (_, _) => await RefreshWorkspaceAsync();
         Opened += async (_, _) =>
         {
@@ -41,6 +49,7 @@ internal sealed partial class MainWindow : Window
             if (closing) return;
             refresh.Start();
             await gallery.StartAsync();
+            UpdateGuidance();
             if (!closing && WorkspacePreferences.FirstLaunch && !WorkspacePreferences.Active.WelcomeCompleted && Model.Overview.Sources == 0)
                 await StartSetupAsync();
         };
@@ -54,9 +63,10 @@ internal sealed partial class MainWindow : Window
         };
     }
 
-    private async Task RefreshWorkspaceAsync()
+    private async Task RefreshWorkspaceAsync(bool wait = false)
     {
-        await Model.PollAsync();
+        await Model.PollAsync(wait);
+        if (Guidance.IsVisible) UpdateGuidance();
         if (closing || Model.Descriptions is not SqliteCatalogue store) return;
         if (Model.Tab == 3 && jobs is not null) await jobs.RefreshAsync();
         var previous = lastOverview;
@@ -161,8 +171,10 @@ internal sealed partial class MainWindow : Window
     internal async Task ShowSettingsAsync(bool manual)
     {
         var settings = new WorkspaceSettingsWindow(Model, manual);
-        settings.GuidedSetup += async () => await StartSetupAsync();
         await settings.ShowDialog(this);
+        if (settings.SwitchTo is { } path) ChangeWorkspace(path);
+        else if (settings.GuidedSetup) await StartSetupAsync();
+        else if (settings.ShowTools && Model.Tab != 10) { Model.Tab = 10; return; }
         if (!closing && Model.Tab == 10 && components is not null) await components.RefreshAsync();
     }
     private async void OpenSetup(object? sender, RoutedEventArgs args) => await StartSetupAsync();
@@ -174,10 +186,89 @@ internal sealed partial class MainWindow : Window
         var setup = new WelcomeWindow(Model, addFolder);
         await setup.ShowDialog(this);
         if (closing) return;
+        if (setup.SwitchTo is { } path) { UpdateGuidance(); ChangeWorkspace(path); return; }
         Model.Tab = 0;
-        await RefreshWorkspaceAsync();
-        if (setup.ProcessSource is { } id) Process(id, recursive: setup.ProcessRecursive);
+        if (setup.ToolsActivated) gallery?.UpdateMode();
+        completion = setup.Completed ? new(setup.ProcessSource, setup.ProcessRecursive, setup.Discoveries, setup.ToolsActivated, setup.Deferred) : null;
+        await RefreshWorkspaceAsync(wait: true);
+        UpdateGuidance();
+        if (setup.ReviewProcessing) Process(setup.ProcessSource, recursive: setup.ProcessRecursive);
     }
+
+    private sealed record Completion(Guid? Source, bool Recursive, List<long> Jobs, bool Activated, bool Deferred);
+    private Completion? completion;
+
+    private void ChangeWorkspace(string path)
+    {
+        try
+        {
+            if (ArchivePaths.NormalizeRoot(path).Equals(Model.Workspace, StringComparison.OrdinalIgnoreCase))
+            {
+                Model.SetStatus("This workspace is already open.");
+                return;
+            }
+            if (Model.Descriptions is SqliteCatalogue store && store.GetOverview().ActiveJobs > 0)
+            {
+                Model.SetStatus("Finish or cancel jobs before switching workspaces.");
+                return;
+            }
+            if (Model.Sources.Any(source => ArchivePaths.Overlaps(path, source.BoundPath)))
+            {
+                Model.SetStatus("Choose a workspace separate from registered photograph folders.");
+                return;
+            }
+            if (WorkspacePreferences.OpenWorkspace(path)) Close();
+            else Model.SetStatus("Could not start PhotoArchive. Open the chosen workspace from the desktop application.");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InventoryPolicyException or Microsoft.Data.Sqlite.SqliteException or ArgumentException or System.ComponentModel.Win32Exception)
+        { Model.SetStatus("Choose a writable local workspace outside your photograph folders."); }
+    }
+
+    private void DismissSetup(object? sender, RoutedEventArgs args)
+    {
+        completion = null;
+        Guidance.IsVisible = false;
+    }
+
+    private void ReviewSetup(object? sender, RoutedEventArgs args)
+    {
+        if (completion is { } setup) Process(setup.Source, recursive: setup.Recursive);
+    }
+
+    private void UpdateGuidance()
+    {
+        var draft = WorkspacePreferences.Active.Draft;
+        Guidance.IsVisible = completion is not null || draft is not null;
+        ResumeSetup.IsVisible = draft is not null;
+        NextTools.IsVisible = completion is not null;
+        NextPlan.IsVisible = ViewJobs.IsVisible = false;
+        if (draft is not null)
+        {
+            int folders = draft.Folders?.Length ?? 0, features = draft.Capabilities?.Length ?? 0;
+            Outcome.Text = $"Setup draft saved · {folders} {(folders == 1 ? "folder" : "folders")} · {features} optional {(features == 1 ? "feature" : "features")}. Staged tools will be checked again.";
+            return;
+        }
+        if (completion is not { } done) return;
+        var workflows = Model.Activities.Where(a => done.Jobs.Contains(a.Summary.Id)).ToArray();
+        var scans = workflows.SelectMany(a => a.Stages).Where(s => s.Kind == JobKind.Inventory).ToArray();
+        var count = scans.Sum(s => s.Candidates);
+        var working = workflows.Any(a => a.Summary.State < JobState.Completed);
+        var state = done.Jobs.Count == 0 ? "Setup complete. No discovery requested." :
+            scans.Length != done.Jobs.Count ? "See Jobs for discovery results." :
+            scans.Any(s => s.State == JobState.Failed) ? "Discovery failed for a folder." :
+            scans.Any(s => s.State == JobState.Cancelled) ? "Discovery cancelled for a folder." :
+            scans.Any(s => s.State is JobState.Paused or JobState.Waiting) ? "Discovery paused or waiting. Check Jobs." :
+            scans.Any(s => s.State < JobState.Completed) ? "Discovery in progress." :
+            scans.Any(s => s.Partial || s.Errors > 0) ? "Discovery finished with issues. Check Jobs." :
+            scans.Any(s => s.Skipped > 0) ? $"Discovery complete. {scans.Sum(s => s.Skipped):N0} skipped." :
+            "Discovery complete.";
+        if (scans.Length > 0 && scans.Length == done.Jobs.Count)
+            state += $" {count:N0} {(count == 1 ? "photograph" : "photographs")} found.";
+        Outcome.Text = (done.Activated ? "Tools activated. " : done.Deferred ? "Activation deferred. Open Components to retry. " : "") + state + " Originals stay in their folders.";
+        ViewJobs.IsVisible = done.Jobs.Count > 0;
+        NextPlan.IsVisible = !working && done.Source is not null;
+    }
+
     private async void OpenSemanticSearch(object? sender, RoutedEventArgs args)
     {
         if (Model.Descriptions is PhotoArchive.Infrastructure.Inventory.SqliteCatalogue store)
@@ -243,6 +334,8 @@ internal sealed partial class MainWindow : Window
             if (components is null)
             {
                 components = new ComponentPanel(Model);
+                components.Activated += () => gallery?.UpdateMode();
+                components.StateChanged += () => IsEnabled = !components.Activating || !components.Busy;
                 components.OpenSetup += async () => await StartSetupAsync();
                 components.OpenManual += async () => await ShowSettingsAsync(true);
                 ComponentHost.Content = components;

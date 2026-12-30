@@ -77,7 +77,23 @@
             <Setter Property="IsVisible" Value="False" />
           </Style>
         </TabControl.Styles>
-        <TabItem Header="All photographs"><ContentControl x:Name="Home" /></TabItem>
+        <TabItem Header="All photographs">
+          <DockPanel>
+            <Border x:Name="Guidance" DockPanel.Dock="Top" IsVisible="False" Background="{DynamicResource LibrarySelected}" Padding="14,10" Margin="0,0,0,8" CornerRadius="6">
+              <StackPanel Spacing="7">
+                <TextBlock x:Name="Outcome" TextWrapping="Wrap" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite"/>
+                <WrapPanel ItemSpacing="8" LineSpacing="4">
+                  <Button x:Name="ResumeSetup" Content="Resume setup" Click="OpenSetup" Classes="accent"/>
+                  <Button x:Name="NextPlan" Content="Review processing options" Click="ReviewSetup" />
+                  <Button x:Name="ViewJobs" Content="View jobs" Tag="3" Click="Navigate" />
+                  <Button x:Name="NextTools" Content="Manage optional tools" Tag="10" Click="Navigate" />
+                  <Button x:Name="Dismiss" Content="Browse photographs" Click="DismissSetup" />
+                </WrapPanel>
+              </StackPanel>
+            </Border>
+            <ContentControl x:Name="Home" />
+          </DockPanel>
+        </TabItem>
       <TabItem Header="Storage sources">
         <Grid Margin="0,18,0,0" ColumnDefinitions="*,1.4*" ColumnSpacing="16">
           <Grid RowDefinitions="Auto,Auto,*" RowSpacing="8">
@@ -424,6 +440,7 @@
           <ScrollViewer>
             <StackPanel Spacing="16" MaxWidth="640" HorizontalAlignment="Left">
               <TextBlock Text="Help" Classes="section" />
+              <WrapPanel x:Name="Glossary" ItemSpacing="6" LineSpacing="6" />
               <TextBlock Text="Add a folder to index photographs in place. Use Process photographs to extract dates and other details.&#10;&#10;Search by name, filename or description. Choose Visual meaning to search by what a photograph shows. This requires a local model and processed photographs.&#10;&#10;Select a photograph to see its details. Use Ctrl or Shift to select several. Press Enter for details and Esc to return.&#10;&#10;Edit photograph details saves a private review. Use More actions or the photograph inspector to publish metadata or organise files. Each operation requires a separate preview, backup and approval. Open Review and recovery to inspect saved plans." TextWrapping="Wrap" />
               <WrapPanel ItemSpacing="8" LineSpacing="8">
                 <Button Content="Add a photo folder" Click="OpenWelcome" />

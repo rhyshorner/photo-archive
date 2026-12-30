@@ -1,5 +1,30 @@
 # PhotoArchive programme checkpoint
 
+## Phase 14B · Onboarding and component management · 30 December 2026
+
+Implemented on Phase 14A main `802d361`. RC4 remains the qualified installation. No RC5 package was created. The development executable is `src/PhotoArchive.Desktop/bin/Release/net10.0/PhotoArchive.Desktop.exe`. Evidence below is relative to `.artifacts/rc3-acceptance/9468ce0c5a4748e0a76935bfe7611988/`.
+
+| RC4 finding | Development result and limitations | Runtime evidence |
+| --- | --- | --- |
+| RC4-UX-001 | Shared definitions in setup, Components, Help and publication. Tab, Shift+Tab and Enter opened publishing help with visible focus and readable automation text. Screen-reader speech remains untested. | `help.png` · `definition.png` |
+| RC4-UX-002 | The first window inherited System. Switched dark and light at entry, including at 870 × 710 pixels. Dark persisted across restart. Settings retains System. One Windows display at 125% was exercised. | `welcome.png` · `help.png` · `resumed.png` |
+| RC4-UX-003 | The picker filled the display name. Edited it, changed recursion, rejected a nested folder, cleared a pending choice and removed a second folder. Long paths wrapped. The catalogue still checks storage identity at registration. | `folders.png` |
+| RC4-UX-004 | Recommended chose camera information here. Individual, all and clear choices and back navigation worked. The starter check uses Windows support, resources and local file presence. Verification and processing remain separate. | `recommended.png` · `review.png` |
+| RC4-UX-005 | Shared tool list separates discovery, verification, selection, activation and processing. Bulk selection picked four verified tools and left camera and maps for approval. Synthetic missing and invalid files were distinguished. Ollama was unavailable. | `readiness.png` · `invalid.png` · `repeated.png` |
+| RC4-UX-006 | The fixed activity area showed the current check and 1 of 8 complete. Cancel left remaining checks unverified and retry worked. Provider startup has no measured total. Cancellation waits for non-interruptible checks. | `checking.png` · `resumed.png` |
+| RC4-UX-007 | File and folder buttons identify the expected component. Expanded text recognition details and chose an existing English folder. The camera version check still required trust approval. Advanced paths remain technical. | `checking.png` · `readiness.png` |
+| RC4-UX-008 | Review groups scope, choices and readiness. Checked gallery and processing routes, edit links and the camera opt-in. A pending camera request blocked discovery until reapproval. Longer reviews scroll. | `review.png` · `route.png` · `camera.png` |
+| RC4-UX-009 | Five tools activated on finish. In a second workspace two successive activations raised the active count from one to three. One main window remained throughout. Locking fixture data stopped activation. Rechecking after release succeeded. Outstanding jobs defer activation. Separate workspace switching was inspected in code only. | `activation.png` · `repeated.png` · `failure.png` |
+| RC4-UX-010 | Gallery queued only requested stages. Direct processing review opened Beach with this folder only, zero known photos, a missing prerequisite and zero jobs. The recursive gallery shortcut showed two. Multi-folder review starts with the first folder only. | `processing.png` · `plan.png` · `camera.png` |
+| RC4-UX-011 | The gallery reported two found, one in a nonrecursive run and zero for an empty addition. Restart retained the two photographs without repeating the banner. Cancelled and failed discovery messages were checked in code. Unavailable job history directs users to Jobs. | `activation.png` · `completion.png` |
+| RC4-UX-015 | Closing and Finish later saved drafts. Same-session and restarted resumes retained folder, scope, features and staged choices. Setup completed without duplicates. Skip discarded setup and retained saved tools. Review resumes at tool checks for renewed verification. | `resumed.png` · `camera.png` · `completion.png` |
+
+The desktop prepares replacement providers before retiring the idle worker. It retains the open catalogue, gallery and view model. Draft paths stay separate from active settings. Resuming a staged executable requires renewed approval. No schema change, model acquisition or automatic AI analysis was introduced.
+
+Release built with zero warnings and errors. Three architecture and 24 distinct focused functional cases passed. `targeted.trx` records 21 passes, two sandbox directory-handle denials and one absent ExifTool setting. Those three passed with normal Windows access and the approved tool in `windows.trx`. Checks included scope, recovery, component safeguards and Phase 14A rejection, private reviews, draft dismissal and publication conflicts. Existing Phase 14A gallery evidence remains applicable. Windows UI Automation used four isolated workspaces. Read-only counts in `catalogues.txt` show only the requested discovery and camera jobs. SHA-256 matched for both synthetic PNGs and the companion XMP in `before.txt` and `after.txt`. No live AI inference, independent human acceptance or 83-scenario qualification was performed.
+
+Footprint rose from 14.60 to 14.61 GiB, above the 14 GiB warning. After preview, scoped cleanup removed 1.85 GiB of regenerated Release test and tool binaries. Logs are under `.artifacts/maintenance/14b-cleanup*.txt`. The desktop, fixture evidence including the isolated English-data failure case, approved resources and rollback baselines remain. RC2, RC3 and RC4 installed manifest hashes matched their respective packages before and after cleanup.
+
 ## Phase 14A · Decision integrity and selection safety · 30 December 2026
 
 Phase 14 is authorised for all 31 RC4 findings, including early theme selection. This checkpoint covers 14A only. RC4 remains the qualified package. No RC5 package was built.

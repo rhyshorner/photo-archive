@@ -238,6 +238,7 @@ internal sealed class OperationPanel : UserControl, IDisposable
         operation.SelectedIndex = 0;
         configuration.Children.Add(Labelled(Publishing ? "Publication action" : "Organisation action", operation));
         configuration.Children.Add(effect);
+        if (Publishing) configuration.Children.Add(SetupHelp.Explain("publishing metadata", SetupHelp.Publication + " " + SetupHelp.Recovery));
         var copyFolder = new Button { Content = "Choose copy destination" };
         var copyPanel = new StackPanel { Spacing = 5, Children = { Labelled("Copy destination", destination), copyFolder } };
         var other = Labelled("Relocation destination archive", destinationArchive);
