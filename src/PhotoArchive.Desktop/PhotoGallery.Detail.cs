@@ -162,6 +162,9 @@ internal sealed partial class PhotoGallery
                 return (metadata, review, people, faces, events, collections, gps, place, suggested);
             }, token);
             token.ThrowIfCancellationRequested();
+            Evidence.Text = ProcessingFeedback.MetadataInformation(hit.Metadata);
+            Warnings.Text = hit.Availability == FileAvailability.Present ? "" : AvailabilityLabel(hit.Availability);
+            LocationReview.IsVisible = false;
             var record = details.metadata;
             if (record?.Revision != hit.Revision || hit.Metadata is not (MetadataStatus.Complete or MetadataStatus.Partial))
                 record = null;
@@ -176,8 +179,8 @@ internal sealed partial class PhotoGallery
             if (hit.Metadata != MetadataStatus.Complete)
                 Warnings.Text = Lines(Warnings.Text, ProcessingFeedback.MetadataInformation(hit.Metadata));
             var review = details.review;
-            Reviewed.Text = review is null ? "No review yet" : review.Rejected ? "Review rejected"
-                : review.Revision != hit.Revision || hit.Availability == FileAvailability.PreviousBinding ? "Historical review"
+            Reviewed.Text = review is null ? "No private review yet" : review.Rejected ? "Private review rejected"
+                : review.Revision != hit.Revision || hit.Availability == FileAvailability.PreviousBinding ? "Historical private review"
                 : Lines(review.Title, review.Description, string.Join(", ", review.Keywords));
             if (Reviewed.Text.Length == 0) Reviewed.Text = "No reviewed description";
             var locationText = details.gps?.Projection switch
@@ -204,7 +207,7 @@ internal sealed partial class PhotoGallery
                 details.faces ? "Unreviewed faces · Review people to identify them" : null, Names("Confirmed places", details.collections.Places),
                 Names("Events", details.events), Names("Albums", details.collections.Albums));
             if (record?.Issue is { } issue) Evidence.Text += "\n" + ProcessingFeedback.Explain(issue);
-            if (review is not null) Evidence.Text += $"\nReview · {review.Provenance}";
+            if (review is not null) Evidence.Text += $"\nPrivate review evidence · {review.Provenance}";
         }
         catch (OperationCanceledException) { }
         catch (Exception e) when (IsReadError(e))

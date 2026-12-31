@@ -70,10 +70,8 @@ internal sealed class ComparisonWindow : Window
                 var data = record?.Projection;
                 var dimensions = (item.Width ?? data?.Width, item.Height ?? data?.Height) is (int w, int h)
                     ? $"{w:N0} × {h:N0} pixels" : "Unknown";
-                var date = data?.CaptureDate ?? "Unknown";
-                if (record?.Conflicts.Contains("date/capture") == true) date += " (conflicting dates)";
-                else if (date.Length > 10 && !date.EndsWith('Z') && date.AsSpan(10).IndexOfAny('+', '-') < 0)
-                    date += " (time zone unknown)";
+                var date = item.Photo.Metadata == MetadataStatus.Pending ? "Date not yet checked"
+                    : PhotoGallery.CaptureLabel(data?.CaptureDate, record);
                 var exposure = PhotoGallery.Exposure(record);
                 Fields = [$"{item.Size:N0} bytes", dimensions, date, data?.Format ?? Path.GetExtension(hit.Name).TrimStart('.').ToUpperInvariant(),
                     data?.Camera ?? "Unknown", exposure.Length == 0 ? "Unknown" : exposure];
@@ -138,7 +136,7 @@ internal sealed class ComparisonWindow : Window
         var change = new Button { Content = "Change reference" };
         var choose = new Button { Content = "Change second photo" };
         var refresh = new Button { Content = "Recheck sources" };
-        var close = new Button { Content = "Close comparison", IsCancel = true };
+        var close = new Button { Content = "Back to photographs", IsCancel = true };
         actions.Children.AddRange([change, choose, refresh, process]);
         var candidates = new WrapPanel { ItemSpacing = 6, LineSpacing = 4, Children = { matches, previous, next } };
         var pair = new Grid { ColumnSpacing = 18, RowSpacing = 16, Children = { left, right } };
@@ -156,7 +154,7 @@ internal sealed class ComparisonWindow : Window
         result.FontWeight = FontWeight.SemiBold;
         var body = new StackPanel { Spacing = 10, Margin = new Thickness(0, 0, 12, 0),
             Children = { actions, hint, candidates, result, pair } };
-        DockPanel.SetDock(close, Dock.Bottom);
+        DockPanel.SetDock(close, Dock.Top);
         var scroll = new ScrollViewer { Content = body };
         Content = new DockPanel { Margin = new Thickness(16), Children = { close, scroll } };
         KeyDown += (_, e) =>

@@ -26,6 +26,7 @@ internal sealed class SemanticSearchWindow : Window
         Title = "Semantic search";
         Width = 950;
         Height = 720;
+        var diagnostics = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var query = new TextBox { PlaceholderText = "Describe an image to find", MaxLength = 4096 };
         var sources = store.Sources();
         var source = new ComboBox { ItemsSource = new[] { "All sources" }.Concat(sources.Select(s => s.Name)).ToArray(), SelectedIndex = 0 };
@@ -81,9 +82,10 @@ internal sealed class SemanticSearchWindow : Window
                 var coverage = await Task.Run(() => store.SemanticCoverage(provider.Space), token);
                 token.ThrowIfCancellationRequested();
                 results.ItemsSource = matches.Select(match => new Hit(match)).ToArray();
-                status.Text = $"{matches.Count} matches · {System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds:F0} ms. " +
+                diagnostics.Text = $"Search time · {System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds:F0} ms";
+                status.Text = $"{matches.Count} matches. " +
                     ($"Library · {coverage.Indexed} indexed, {coverage.Missing} unindexed. Even the closest match can be poor. " +
-                    "Cosine similarity is uncalibrated. Review failed or unsupported images in Jobs and use Process photographs for missing data.");
+                    "Similarity scores are approximate. Check Jobs for missing results.");
             }
             catch (OperationCanceledException) { status.Text = "Search cancelled or timed out."; }
             catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or Microsoft.ML.OnnxRuntime.OnnxRuntimeException)
@@ -138,7 +140,7 @@ internal sealed class SemanticSearchWindow : Window
                 Spacing = 12,
                 Children = { SetupHelp.Back(this), query, source, folder,
                 new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { search, cancel, inspect } },
-                status, results, preview }
+                status, results, preview, new Expander { Header = "Advanced search details", Content = diagnostics } }
             }
         };
         Closed += (_, _) => { previewSequence++; pending?.Cancel(); bitmap?.Dispose(); };

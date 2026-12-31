@@ -57,14 +57,16 @@ internal sealed class GeographicEnrichmentWindow : Window
             try
             {
                 var p = await Task.Run(() => geocoder?.Availability);
-                pack.Text = p?.Available == true ? $"Installed: {p.Version}\n{p.Bytes:N0} bytes · pack {p.Identity}\n{p.Attribution}" : "Pack unavailable. Configure PHOTOARCHIVE_GEO_PACK to an installed pack directory. Other operations remain available.";
+                pack.Text = p?.Available == true ? $"Installed: {p.Version}\n{p.Bytes:N0} bytes · pack {p.Identity}\n{p.Attribution}" : "Choose an offline map pack in Components.";
                 if (p?.Components is { } components) pack.Text = string.Join("\n", components.Select((item, index) => $"{(index == 0 ? "Worldwide" : "Australian")}: {(item.Available ? item.Version : "unavailable / fallback")} ? {item.Bytes:N0} bytes\n{item.Attribution}"));
                 start.IsEnabled = p?.Available == true && source.SelectedIndex > 0;
                 var c = await Task.Run(() => store.EnrichmentCounts(p?.Identity)); coverage.Text = $"Catalogue: {c.Current} current · {c.Ineligible} ineligible · {c.Stale} stale · {c.Pending} pending";
                 if (job.HasValue)
                 {
                     var j = store.Job(job.Value);
-                    status.Text = $"Workflow {job}: {j.State} · {j.Candidates} computed · {j.Skipped} reused · {j.Unsupported} ineligible · {j.Errors} errors · {j.LastError}";
+                    status.Text = ProcessingFeedback.Outcome(j) + " · " + ProcessingFeedback.Results(j) +
+                        (j.LastError is { } issue ? "\n" + ProcessingFeedback.Explain(issue) : "");
+                    if (j.State >= JobState.Completed) job = null;
                 }
             }
             finally { refreshing = false; }
@@ -138,7 +140,7 @@ internal sealed class GeographicEnrichmentWindow : Window
             {
                 Margin = new Thickness(20),
                 Spacing = 10,
-                Children = { pack, coverage, source, folder, recursive, force, controls, kinds, text, stateFilter,
+                Children = { SetupHelp.Back(this), new Expander { Header = "Advanced map pack details", Content = pack }, coverage, source, folder, recursive, force, controls, kinds, text, stateFilter,
                 new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { search, next } }, status, results, inspect, preview }
             }
         };

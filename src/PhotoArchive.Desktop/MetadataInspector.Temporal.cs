@@ -26,13 +26,12 @@ internal sealed partial class MetadataInspector
             "Observed GPS remains separate. No target coordinates were assigned.\n" + string.Join("; ", inference.Result.Reasons);
         if (inference.Result.SavedPlaces is { Count: > 0 } places)
             TemporalSummary.Text += "\nSaved-place resolution: " + inference.Result.PlaceResolution + "\n" + string.Join("\n", places.Select(p =>
-                $"{p.Place.Name}: target date {p.TargetValidity}; confirmed on {p.ConfirmedReferences.Count} supporting photograph(s){(p.SharedByAll ? "; shared by all" : "")} · definition {p.Place.DefinitionRevision}"));
+                $"{p.Place.Name}: target date {p.TargetValidity}; confirmed on {p.ConfirmedReferences.Count} supporting photograph(s){(p.SharedByAll ? "; shared by all" : "")}"));
         var evidence = JsonSerializer.Serialize(inference, new JsonSerializerOptions { WriteIndented = true });
-        if (DataContext is InspectorView view) DataContext = view with { Sections = [.. view.Sections, new("Location inference provenance", evidence)] };
+        if (DataContext is InspectorView view) DataContext = view with { Sections = [.. view.Sections, new("Advanced location suggestion evidence", evidence)] };
         TemporalReferences.ItemsSource = inference.Result.References;
         TemporalReferences.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<TemporalLocationReference>((reference, _) => new TextBlock
-        { Text = reference is null ? "" : $"{reference.Name} · {reference.Path} · {(reference.SecondsFromTarget is double seconds ? $"{seconds:+0;-0;0} seconds" : "Capture clocks not comparable")} · revision {reference.Revision} · GPS accuracy {reference.AccuracyMetres:F0} m" +
-            (reference.Correspondence is { } match ? $"\nExact pixels: {match.ExactPixels}; perceptual distance: {match.PerceptualDistance?.ToString() ?? "unavailable"}; compatible semantic cosine: {match.SemanticCosine?.ToString("F3") ?? "unavailable"}; untrusted place-name mentions: {string.Join(", ", match.TextAnchors)}" : ""), TextWrapping = Avalonia.Media.TextWrapping.Wrap });
+        { Text = reference is null ? "" : $"{reference.Name} · {reference.Path} · {(reference.SecondsFromTarget is double seconds ? $"{seconds:+0;-0;0} seconds" : "Capture clocks not comparable")} · GPS accuracy {reference.AccuracyMetres:F0} m", TextWrapping = Avalonia.Media.TextWrapping.Wrap });
         Avalonia.Media.Imaging.Bitmap? bitmap = null; var sequence = 0;
         TemporalReferences.SelectionChanged += async (_, _) =>
         {
@@ -54,26 +53,26 @@ internal sealed partial class MetadataInspector
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { TemporalSummary.Text += "\nReference preview unavailable; cached evidence remains inspectable."; }
         };
-        Closed += (_, _) => { sequence++; bitmap?.Dispose(); };
+        Unloaded += (_, _) => { sequence++; bitmap?.Dispose(); };
         InspectTemporalReference.IsEnabled = store is not null && inference.Result.References.Count > 0;
         InspectTemporalReference.Click += async (_, _) =>
         {
             if (store is null || TemporalReferences.SelectedItem is not TemporalLocationReference reference) return;
             var metadata = store.ReadMetadata(reference.Occurrence);
             var row = new InventoryRow(reference.Occurrence, reference.Name, reference.Path, "Supporting photograph", "", "", "", "", metadata?.Status ?? MetadataStatus.Pending, "Observed reference evidence");
-            await new MetadataInspector(row, metadata, store.ReadDescription(reference.Occurrence), store.ReadOcr(reference.Occurrence), store.ReadGeography(reference.Occurrence)).ShowDialog(this);
+            await new MetadataInspector(row, metadata, store.ReadDescription(reference.Occurrence), store.ReadOcr(reference.Occurrence), store.ReadGeography(reference.Occurrence)).ShowDialog(Owner);
         };
         ConfirmTemporalLocation.IsEnabled = RejectTemporalLocation.IsEnabled = store is not null && inference.Current && inference.Result.Outcome == TemporalLocationOutcome.Suggested;
         async Task Decide(PlaceDecision decision)
         {
             if (store is null) return;
             var prompt = new Window { Title = "Review location suggestion", Width = 500, Height = 210 };
-            var apply = new Button { Content = "Apply to this photograph" }; var cancel = new Button { Content = "Cancel" };
+            var apply = new Button { Content = "Save private decision" }; var cancel = new Button { Content = "Cancel", IsCancel = true, IsDefault = true };
             prompt.Content = new StackPanel { Margin = new Thickness(20), Spacing = 12, Children = { new TextBlock { Text = $"{decision}: record a private decision for this one photograph and this evidence? Original GPS and files remain unchanged.", TextWrapping = Avalonia.Media.TextWrapping.Wrap },
                 new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { apply, cancel } } } };
             apply.Click += (_, _) => prompt.Close(true); cancel.Click += (_, _) => prompt.Close(false);
-            if (!await prompt.ShowDialog<bool>(this)) return;
-            try { var pack = await Task.Run(() => activePack?.Invoke()); store.DecideTemporalLocation(inference.Occurrence, inference.EvidenceKey, decision, pack); TemporalSummary.Text += $"\nRecorded private human decision: {decision}."; }
+            if (!await prompt.ShowDialog<bool>(Owner)) return;
+            try { var pack = await Task.Run(() => activePack?.Invoke()); store.DecideTemporalLocation(inference.Occurrence, inference.EvidenceKey, decision, pack); TemporalSummary.Text += $"\n✓ Private review saved · {decision}."; }
             catch (InventoryPolicyException) { TemporalSummary.Text += "\nEvidence changed. Recalculate and inspect the new suggestion before deciding."; }
             ConfirmTemporalLocation.IsEnabled = RejectTemporalLocation.IsEnabled = false;
         }

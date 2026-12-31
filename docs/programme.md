@@ -2,11 +2,13 @@
 
 ## Phase 15D · Search, processing and navigation · 31 December 2026
 
-The [master checklist](phase-15-master-checklist.md#15d-evidence) records 74 verified entries, 62 implemented with verification pending and eight partial. Overall verification stands at 247 of 412. The baseline was `fc0020d` with schema 30. The earlier 25 open entries retain their evidence.
+The [master checklist](phase-15-master-checklist.md#15d-evidence) records 144 implemented entries, 80 verified and 64 awaiting verification. Overall verification stands at 255 of 412. The baseline was `fc0020d` with schema 30. The completion pass began at `5388c40` and verified both People card activation checks, leaving 23 earlier entries open.
 
 Search now distinguishes confirmed people from textual mentions. The gallery shows match evidence and totals, remembers page size and restores navigation context. Processing uses the last discovery scope, discloses exclusions and asks for explicit approval. Jobs show elapsed time and separate operation progress. Main-window exit requires confirmation.
 
 Release and three architecture tests passed. Focused tests passed 41 with six skipped. Desktop automation exercised both themes, search, paging, inspection, processing preparation, navigation and exit. Restart recovered an interrupted job. Synthetic photographs and XMP files retained their hashes. Open checks include live components, reduced motion, inspector conflicts and broader specialist navigation. RC6 qualification remains pending.
+
+The completion pass added top Back actions, in-place evidence and contextual processing, shared completion messages and expanded diagnostics. The Release build, three architecture tests and 13 focused tests passed. The optional ExifTool test was skipped. Both synthetic archives retained their original and XMP hashes.
 
 ## Phase 15C · People and identity management · 31 December 2026
 

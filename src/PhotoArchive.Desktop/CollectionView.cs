@@ -486,6 +486,7 @@ internal sealed class CollectionView : UserControl, IDisposable
         detail = layout;
         Content = layout;
         await gallery.StartAsync();
+        if (!disposed && detail == layout) back.Focus(NavigationMethod.Tab);
     }
 
     private async Task EditGalleryAsync(Window window)
@@ -502,6 +503,16 @@ internal sealed class CollectionView : UserControl, IDisposable
         Content = root;
         await LoadAsync(restore: true);
         Avalonia.Threading.Dispatcher.UIThread.Post(() => scroll.Offset = savedPosition, Avalonia.Threading.DispatcherPriority.Loaded);
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        if (!e.Handled && e.Key == Key.Escape && detail is not null && gallery is not null)
+        {
+            e.Handled = true;
+            _ = BackAsync();
+        }
+        base.OnKeyDown(e);
     }
 
     public void Dispose()

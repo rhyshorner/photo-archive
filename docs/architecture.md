@@ -173,6 +173,8 @@ The application query selects a search field. SQLite evaluates the current evide
 
 The desktop cancels superseded requests and retains the last completed gallery state. Page size lives in workspace settings. Processing inherits the last completed discovery for the current binding unless the caller supplies a scope. Preparation rechecks saved tools and explicit Start revalidates the plan. Jobs use committed cursor counts for measurable progress and operation counts for the workflow. The main window confirmation precedes the existing worker shutdown and lease recovery. Schema 30 remains current.
 
+The metadata inspector is a shared control. The gallery hosts its evidence tabs directly and keeps the preview and current selection alive. Specialist searches open the same control with the full photograph tab. Returning from a contextual processing plan restores its originating gallery. Specialist completion messages use a shared accessible status action.
+
 ## Phase 15C private identity review and covers
 
 Schema 30 adds `person_covers` with a confirmed face reference, occurrence and bounded crop settings. The catalogue updates the representative and preference in one transaction. Automatic fallback uses current confirmed membership and source availability. Crops use transient read-only previews. The existing pre-migration backup and version checks apply.

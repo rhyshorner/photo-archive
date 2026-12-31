@@ -101,7 +101,7 @@ internal sealed class SavedPlacesWindow : Window
             var saved = await editor.ShowDialog<SavedPlace?>(this);
             if (saved is null) return;
             await Refresh(); places.SelectedItem = (places.ItemsSource as IEnumerable<SavedPlace>)?.FirstOrDefault(x => x.Id == saved.Id);
-            status.Text = "Place saved. No archive processing was started. Choose a scope and calculate suggestions when required.";
+            SetupHelp.Completed(status, "Place saved. Choose a scope to calculate suggestions.");
         }
         create.Click += async (_, _) => await Edit(null);
         edit.Click += async (_, _) => { if (places.SelectedItem is SavedPlace p) await Edit(p); };
@@ -129,7 +129,7 @@ internal sealed class SavedPlacesWindow : Window
             {
                 job = store.EnqueueSavedPlaces(registered[source.SelectedIndex - 1].Id, folder.Text?.Trim() ?? "", recursive.IsChecked == true,
                     force.IsChecked == true, all.IsChecked == true ? null : ((SavedPlace)places.SelectedItem!).Id);
-                status.Text = $"Saved-place job {job} queued. Uses cached observations only; no reference pack or external provider is required.";
+                status.Text = "Saved-place matching queued. Check Jobs for progress.";
             }
             catch (Exception e) when (e is ArgumentException or InventoryPolicyException or Microsoft.Data.Sqlite.SqliteException) { Failure(); }
         };
@@ -143,7 +143,7 @@ internal sealed class SavedPlacesWindow : Window
         results.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<PlaceAssociation>((a, _) => new TextBlock
         {
             Text = a is null ? "" : $"{a.Name} · {a.Source}/{a.Path}\n{a.Place.Name} · {a.State} · manual {a.Decision}{(a.Review ? " · review required" : "")}\n" +
-                (a.Evidence is { } e ? $"Spatial: {e.Spatial}; distance {e.DistanceMetres?.ToString("F1", CultureInfo.InvariantCulture) ?? "unknown"} m; uncertainty {e.AccuracyMetres?.ToString("F1", CultureInfo.InvariantCulture) ?? "unknown"} m; temporal: {e.Temporal}" : "Manual decision; no fabricated geographic evidence"),
+                (a.Evidence is { } e ? $"Spatial: {e.Spatial}; distance {e.DistanceMetres?.ToString("F1", CultureInfo.InvariantCulture) ?? "unknown"} m; uncertainty {e.AccuracyMetres?.ToString("F1", CultureInfo.InvariantCulture) ?? "unknown"} m; temporal: {e.Temporal}" : "Private review · no recorded GPS evidence"),
             TextWrapping = TextWrapping.Wrap
         });
         async Task Decide(PlaceDecision decision)
@@ -151,7 +151,13 @@ internal sealed class SavedPlacesWindow : Window
             var selected = results.SelectedItems?.Cast<PlaceAssociation>().ToArray() ?? [];
             if (selected.Length == 0) return;
             if (!await Ask($"{decision}: change exactly {selected.Length} selected associations on this page? Other photographs and associations are unchanged.")) return;
-            try { foreach (var group in selected.GroupBy(x => x.Place.Id)) store.DecidePlaces(group.Key, group.Select(x => x.Occurrence).Distinct().ToArray(), decision); await Browse(false); }
+            try
+            {
+                foreach (var group in selected.GroupBy(x => x.Place.Id))
+                    store.DecidePlaces(group.Key, group.Select(x => x.Occurrence).Distinct().ToArray(), decision);
+                await Browse(false);
+                SetupHelp.Completed(status, $"Private review saved · {selected.Length} place associations {decision.ToString().ToLowerInvariant()}.");
+            }
             catch (Exception e) when (e is ArgumentException or InventoryPolicyException or Microsoft.Data.Sqlite.SqliteException) { Failure(); }
         }
         confirm.Click += async (_, _) => await Decide(PlaceDecision.Confirmed); reject.Click += async (_, _) => await Decide(PlaceDecision.Rejected);
@@ -178,14 +184,20 @@ internal sealed class SavedPlacesWindow : Window
             await new MetadataInspector(row, metadata, store.ReadDescription(a.Occurrence), store.ReadOcr(a.Occurrence), store.ReadGeography(a.Occurrence),catalogue:store).ShowDialog(this);
         };
         Content = new ScrollViewer { Content = new StackPanel { Margin = new Thickness(20), Spacing = 10, Children = {
-            new TextBlock { Text = (WorkspacePreferences.Active.Mode == ExperienceMode.Simple ? "Your saved places" : "Saved places (private, circular WGS84 definitions)"), FontSize = 22 }, text, category, archived, find, places, counts,
+            SetupHelp.Back(this), new TextBlock { Text = (WorkspacePreferences.Active.Mode == ExperienceMode.Simple ? "Your saved places" : "Saved places · private catalogue"), FontSize = 22 }, text, category, archived, find, places, counts,
             new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { create, edit, archive, fromPhoto, manual } },
             new TextBlock { Text = (WorkspacePreferences.Active.Mode == ExperienceMode.Simple ? "Choose the photograph folder to search. Places can be grouped for browsing." : "Explicit photograph scope; parent relationships organise places without implying containment."), TextWrapping = TextWrapping.Wrap },
             source, folder, recursive, children, force, all, jobs, states, new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { search, next } },
             status, selection, results, new WrapPanel { ItemSpacing = 8, Children = { confirm, reject, inspect } }, preview
         } } };
         var timer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-        timer.Tick += (_, _) => { if (job.HasValue) status.Text = ProcessingFeedback.Stage(store.Job(job.Value)); };
+        timer.Tick += (_, _) =>
+        {
+            if (!job.HasValue) return;
+            var current = store.Job(job.Value);
+            status.Text = ProcessingFeedback.Outcome(current) + " · " + ProcessingFeedback.Results(current);
+            if (current.State >= JobState.Completed) job = null;
+        };
         Opened += async (_, _) => { await Refresh(); timer.Start(); }; Closed += (_, _) => { timer.Stop(); sequence++; lifetime.Cancel(); thumbs.Clear(); bitmap?.Dispose(); };
     }
     private async Task<bool> Ask(string message)
@@ -243,7 +255,7 @@ internal sealed class SavedPlaceEditor : Window
             { status.Text = "Check the name, finite coordinates, supported radius, date interval and parent relationship. Reload if this place was edited elsewhere."; }
         };
         Content = new ScrollViewer { Content = new StackPanel { Margin = new Thickness(20), Spacing = 10, Children = {
-            name, description, category, new TextBlock { Text = "Category suggestions: " + string.Join(", ", PlaceMatcher.CategorySuggestions), TextWrapping = TextWrapping.Wrap },
+            SetupHelp.Back(this), name, description, category, new TextBlock { Text = "Category suggestions: " + string.Join(", ", PlaceMatcher.CategorySuggestions), TextWrapping = TextWrapping.Wrap },
             aliases, new TextBlock { Text = "Centre latitude (decimal degrees, -90 to 90)" }, latitude,
             new TextBlock { Text = "Centre longitude (decimal degrees, -180 to 180)" }, longitude,
             new TextBlock { Text = "Radius (metres, 1 to 1,000,000)" }, radius, start, end, new TextBlock { Text = "Optional place group for browsing" }, parent,

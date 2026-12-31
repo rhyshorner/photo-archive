@@ -6,13 +6,13 @@ Owner acceptance corrections and refinements for Engineering RC6. The 412 entrie
 | --- | ---: | --- |
 | 15A · Image compatibility and reliability | 55 | 45 verified, 10 unresolved |
 | 15B · Onboarding, components and local AI | 58 | 58 implemented, 52 verified |
-| 15C · People and identity management | 85 | 85 implemented, 76 verified |
-| 15D · Search, processing, navigation and polish | 144 | 74 verified, 62 awaiting verification, eight partial |
+| 15C · People and identity management | 85 | 85 implemented, 78 verified |
+| 15D · Search, processing, navigation and polish | 144 | 144 implemented, 80 verified, 64 awaiting verification |
 | 15E · Engineering RC6 qualification | 70 | Qualification after corrections |
 
 **Reading the checklist.** Each entry retains the original request. The stage heading and identifier establish assignment. P1 covers correctness, safety and recovery. P2 covers functional and usability changes. P3 covers presentation and convenience. All remain in scope. Any deferral requires explicit owner approval.
 
-Individual entries record status, evidence and limitations for 15A–15D. Each entry inherits the acceptance scenario and owner brief conditions for its section. A tick means the stated check passed within its documented scope. Phase 15E remains open. **247 of 412 entries verified.**
+Individual entries record status, evidence and limitations for 15A–15D. Each entry inherits the acceptance scenario and owner brief conditions for its section. A tick means the stated check passed within its documented scope. Phase 15E remains open. **255 of 412 entries verified.**
 
 Use Windows x64 and local, offline processing. Preserve all owner data, human decisions, originals, XMP, history, rollback resources and protected evidence. Use synthetic or approved non-private inputs. Keep sensitive processing and file changes behind explicit approval. Preserve the qualified publication, relocation and restoration profiles. No automatic identity confirmation, scope expansion, downloads or cloud activation.
 
@@ -338,10 +338,10 @@ The Release build passed with zero warnings and errors. Three architecture tests
   - **Implemented · verified** · [People evidence](#c1). A three-face group preceded a two-face group.
 - [x] **15C-010** · P3 · Owner-requested improvement — Provide adjustable People thumbnail sizes.
   - **Implemented · verified** · [People evidence](#c1). Both thumbnail size actions ran on the populated collection.
-- [ ] **15C-011** · P2 · Observed usability issue — Make entire suggested-person cards clickable.
-  - **Implemented · verification pending** · [People evidence](#c1). The review button opened the card. Pointer activation outside its button was not exercised.
-- [ ] **15C-012** · P2 · Observed usability issue — Make named-person cards conveniently clickable.
-  - **Implemented · verification pending** · [People evidence](#c1). The named card opened the confirmed gallery by button. Pointer activation outside its button was not exercised.
+- [x] **15C-011** · P2 · Observed usability issue — Make entire suggested-person cards clickable.
+  - Implemented · verified · The earlier review-button check passed. The completion pass clicked the suggested-person heading outside the button and opened the three-face review. Back returned to the partially reviewed group.
+- [x] **15C-012** · P2 · Observed usability issue — Make named-person cards conveniently clickable.
+  - Implemented · verified · The earlier Browse button check passed. The completion pass clicked the named-person heading outside the button and opened the confirmed gallery. Back returned to People.
 - [x] **15C-013** · P1 · Owner-requested improvement — Provide direct access to confirmed photographs.
   - **Implemented · verified** · [People evidence](#c1). Browse Rowan opened the confirmed gallery and returned to People.
 - [x] **15C-014** · P3 · Observed usability issue — Improve person-card alignment and spacing.
@@ -728,16 +728,16 @@ Scoped cleanup reclaimed 1.85 GiB. The retained desktop and RC2–RC5 rollback r
 
 **Owner brief conditions** — Provide a consistent Back button near the top of secondary screens. Provide an obvious way to close photograph previews and return to the gallery. Preserve the previous view, selection, filters and relevant scroll position. Avoid unnecessary secondary windows. Implement an Are you sure you want to quit PhotoArchive? confirmation dialog. Apply consistent confirmation behaviour to the main window close button, Alt+F4 and application exit commands. Provide Cancel and Quit actions. Include contextual warnings for active jobs and unsaved changes. Avoid duplicate or contradictory confirmation dialogs. Ensure cancelling exit leaves the workspace and jobs intact. Ensure confirmed exit follows existing safe shutdown and recovery semantics. Do not confuse closing a preview or secondary view with exiting the application.
 
-- [ ] **15D-074** · P2 · Owner-requested improvement — Provide a consistent Back button near the top of secondary screens.
-  - Partially implemented · Main sections and several specialist windows have Back actions. Some specialist editors still rely on window controls.
+- [x] **15D-074** · P2 · Owner-requested improvement — Provide a consistent Back button near the top of secondary screens.
+  - Implemented · verified · Top Back actions returned from Albums, Events, People, Saved places, Settings, private review and the metadata view. The comparison and picker use the same placement.
 - [x] **15D-075** · P2 · Owner-requested improvement — Provide an obvious way to close photograph previews.
   - Implemented · verified · Closing the preview returned to the gallery in the same running desktop.
 - [x] **15D-076** · P2 · Owner-requested improvement — Return users from photograph previews to their previous gallery.
   - Implemented · verified · Closing the preview returned to the gallery in the same running desktop.
 - [x] **15D-077** · P2 · Observed usability issue — Avoid closing the application when closing a photograph preview.
   - Implemented · verified · Closing the preview returned to the gallery in the same running desktop.
-- [ ] **15D-078** · P2 · Observed usability issue — Reduce unnecessary secondary windows.
-  - Partially implemented · The main gallery hosts preview and collection workflows. Some specialist reviews still open nested windows.
+- [x] **15D-078** · P2 · Observed usability issue — Reduce unnecessary secondary windows.
+  - Implemented · verified · The gallery opened metadata and face evidence in place. The preview and private review stayed in the gallery. The contextual processing plan also opened in the originating collection.
 - [x] **15D-079** · P1 · Owner-requested improvement — Preserve the previous view when returning from specialist screens.
   - Implemented · verified · The desktop returned from People, Jobs and Components to the originating view.
 - [x] **15D-080** · P1 · Owner-requested improvement — Preserve relevant photograph selections.
@@ -748,8 +748,8 @@ Scoped cleanup reclaimed 1.85 GiB. The retained desktop and RC2–RC5 rollback r
   - Implemented · verification pending · Gallery refresh restores the previous scroll offset and keeps the sort choice. Test long collections and alternative sort orders.
 - [ ] **15D-083** · P1 · Owner-requested improvement — Preserve relevant scroll positions.
   - Implemented · verification pending · Gallery refresh restores the previous scroll offset and keeps the sort choice. Test long collections and alternative sort orders.
-- [ ] **15D-084** · P2 · Owner-requested improvement — Provide consistent navigation across modified workflows.
-  - Partially implemented · Navigation covers main sections and common specialist views. Contextual processing can still close a secondary gallery.
+- [x] **15D-084** · P2 · Owner-requested improvement — Provide consistent navigation across modified workflows.
+  - Implemented · verified · Back returned from comparison and processing to the selected person photograph. Escape returned from evidence to preview and then to the filtered gallery. The selection survived both returns.
 
 ### Application exit confirmation
 
@@ -823,8 +823,8 @@ Scoped cleanup reclaimed 1.85 GiB. The retained desktop and RC2–RC5 rollback r
   - Implemented · verification pending · The inspector labels unreviewed faces separately and offers Review people. Test mixed identities and the action.
 - [ ] **15D-112** · P2 · Owner-requested improvement — Provide direct access to identity review from the inspector.
   - Implemented · verification pending · The inspector labels unreviewed faces separately and offers Review people. Test mixed identities and the action.
-- [ ] **15D-113** · P2 · Observed usability issue — Reduce unnecessary duplication between main and secondary metadata inspectors.
-  - Partially implemented · The gallery shows the path once and shares dimension and date formatting. The specialist overview still repeats some information.
+- [x] **15D-113** · P2 · Observed usability issue — Reduce unnecessary duplication between main and secondary metadata inspectors.
+  - Implemented · verified · The gallery showed the photograph and private review once. The evidence view opened on observed metadata with the duplicate photograph tab hidden. Standalone searches retain their photograph tab.
 - [x] **15D-114** · P2 · Observed usability issue — Make photograph folder information easier to discover.
   - Implemented · verified · Inspection displayed the source and relative filename or folder path.
 - [x] **15D-115** · P2 · Observed usability issue — Make photograph path information easier to discover.
@@ -845,8 +845,8 @@ Scoped cleanup reclaimed 1.85 GiB. The retained desktop and RC2–RC5 rollback r
   - Implemented · verification pending · Metadata tests covered missing and conflicting observations. Verify oriented dimensions, capture precision, offsets and failure states in the desktop.
 - [ ] **15D-123** · P1 · Owner-requested improvement — Do not invent missing capture timezones.
   - Implemented · verification pending · Metadata tests covered missing and conflicting observations. Verify oriented dimensions, capture precision, offsets and failure states in the desktop.
-- [ ] **15D-124** · P2 · Owner-requested improvement — Use consistent terminology for private review, observed metadata and processing evidence.
-  - Partially implemented · Private review and observed evidence use clearer labels. Some specialist screens retain technical terminology.
+- [x] **15D-124** · P2 · Owner-requested improvement — Use consistent terminology for private review, observed metadata and processing evidence.
+  - Implemented · verified · The desktop showed Private review, Observed metadata and Advanced processing evidence. Face decisions and unreviewed suggestions retained separate labels.
 
 ### Visual consistency and quality of life
 
@@ -887,11 +887,11 @@ Scoped cleanup reclaimed 1.85 GiB. The retained desktop and RC2–RC5 rollback r
 - [ ] **15D-140** · P3 · Owner-requested improvement — Use colour together with text and icons.
   - Implemented · verification pending · Cancel received focus and the desktop handled Alt+F4. Full keyboard traversal, focus appearance and status contrast need checking.
 - [ ] **15D-141** · P1 · Observed usability issue — Standardise confirmation feedback.
-  - Partially implemented · Quit and processing use explicit decisions and Jobs shows completion. Other workflows still use their existing feedback patterns.
+  - Implemented · verification pending · Private decisions and membership changes use explicit confirmation and saved feedback. The desktop checked identity and album saves. Verify the remaining confirmation paths, including location decisions and publication.
 - [ ] **15D-142** · P2 · Observed usability issue — Standardise completion feedback.
-  - Partially implemented · Quit and processing use explicit decisions and Jobs shows completion. Other workflows still use their existing feedback patterns.
-- [ ] **15D-143** · P2 · Owner-requested improvement — Retain advanced engineering details without overwhelming ordinary users.
-  - Partially implemented · Jobs and metadata provide advanced evidence. Some specialist views retain inline technical details.
+  - Implemented · verification pending · Specialist saves and successful jobs use a shared completion message with polite announcement. The desktop showed Album saved and Person updated. Check assistive announcements and completion after recovery and publication.
+- [x] **15D-143** · P2 · Owner-requested improvement — Retain advanced engineering details without overwhelming ordinary users.
+  - Implemented · verified · The desktop expanded processing and face detection evidence to show provider, revision and profile data. Specialist map, OCR, search and location diagnostics remain available through advanced sections.
 - [ ] **15D-144** · P1 · Owner-requested improvement — Preserve existing Phase 14 usability corrections.
   - Implemented · verification pending · Focused regressions passed. Full Phase 14 journey coverage remains open.
 
@@ -903,6 +903,12 @@ Windows desktop automation exercised two isolated workspaces with 135 and 3,204 
 
 All 3,339 original files and both XMP companions matched their pre-run hashes, modification times and attributes. Scoped development cleanup retained the desktop and RC2–RC5 manifests. The retained repository measured approximately 15.16 GiB. The remaining checks include live providers, slow-search races, motion settings, inspector evidence and specialist navigation. No RC6 qualification or packaging ran.
 
+
+### 15D completion pass
+
+The completion pass began at `5388c40` and implemented the eight partial entries. The Release build passed with no errors or warnings. Three architecture tests and 13 focused tests passed. The optional ExifTool integration was skipped. The two isolated workspaces contained 40 and 135 synthetic photographs. All 175 originals and both XMP companions matched their initial hashes, timestamps and attributes.
+
+Windows desktop automation used both themes, including a constrained dark window. It exercised Back, Escape, the in-place inspector, contextual processing, review, specialist saves and quit confirmation. Targeted mouse messages activated the two People card headings. This closes 15C-011 and 15C-012. The earlier 62 pending Phase 15D checks remain open alongside 15D-141 and 15D-142. The desktop and RC2–RC5 manifests were retained. No RC6 work ran.
 
 ## 15E · Regression testing and RC6 qualification
 

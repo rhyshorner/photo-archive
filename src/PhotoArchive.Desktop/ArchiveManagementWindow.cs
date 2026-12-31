@@ -29,7 +29,7 @@ internal sealed class ArchiveManagementWindow : Window
         MinHeight = 480;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         var panel = new OperationPanel(store, action, selection);
-        Content = panel;
+        Content = SetupHelp.WithBack(this, panel);
         Opened += async (_, _) => await panel.OpenAsync();
         Closing += (_, e) => e.Cancel = panel.Busy;
         Closed += (_, _) => panel.Dispose();
@@ -749,7 +749,7 @@ internal sealed class OperationPanel : UserControl, IDisposable
                             if (plan.Kind == ArchiveOperationKind.Sidecar) service.RestoreRetainedCompanion(plan.Id, token);
                             else service.RestoreOriginal(plan.Id, token);
                         }, token);
-                        status.Text = "Original verified and restored.";
+                        SetupHelp.Completed(status, "Original verified and restored.");
                         break;
                     }
                     if (plan.Kind == ArchiveOperationKind.Sidecar && published.Contains(plan.Source))
@@ -765,10 +765,10 @@ internal sealed class OperationPanel : UserControl, IDisposable
                     await Task.Run(() => service.Execute(plan.Id, token, n => ((IProgress<int>)progress).Report(n)), token);
                     if (plan.Kind == ArchiveOperationKind.Sidecar) published.Add(plan.Source);
                 }
-                if (!restoring) status.Text = approved.Length > 1 ? $"{approved.Length} operations completed and verified." :
+                if (!restoring) SetupHelp.Completed(status, approved.Length > 1 ? $"{approved.Length} operations completed and verified." :
                     approved[0].Plan.Kind is ArchiveOperationKind.EmbeddedJpegReplace or ArchiveOperationKind.Relocate
                     ? "Original-file operation verified. Catalogue reconciled and reindex queued."
-                    : "Operation completed and verified. Original photograph retained.";
+                    : "Operation completed and verified. Original photograph retained.");
             }
             finally
             {

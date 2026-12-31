@@ -17,7 +17,11 @@ internal sealed partial class PhotoGallery
         var process = await window.ShowDialog<PhotoHit?>(Owner);
         if (disposed) return;
         trigger.Focus(Avalonia.Input.NavigationMethod.Tab);
-        if (process is not null) main.ReviewVisual(process);
+        if (process is not null)
+        {
+            var folder = process.Path.Contains('/') ? process.Path[..process.Path.LastIndexOf('/')] : "";
+            OpenProcessing(process.SourceId, folder, JobKind.Visual);
+        }
     }
 
     private sealed record Destination(Guid Id, string Name, long Version, VirtualAlbum? Album = null, EventChoice[]? Choices = null)
@@ -69,7 +73,7 @@ internal sealed partial class PhotoGallery
                 await RefreshAsync();
                 if (disposed || searching || last is null || (last with { Offset = context.Offset }) != context) return;
             }
-            Summary.Text = $"{position} · {ProcessingFeedback.Photographs(photos.Length)} {(remove ? "removed from" : events ? "confirmed in" : "now in")} {destination.Name}. Original files unchanged.";
+            SetupHelp.Completed(Summary, $"{position} · {ProcessingFeedback.Photographs(photos.Length)} {(remove ? "removed from" : events ? "confirmed in" : "now in")} {destination.Name}. Original files unchanged.");
             if (remove) Filters.Focus(Avalonia.Input.NavigationMethod.Tab);
         }
         catch (Exception e) when (IsReadError(e))

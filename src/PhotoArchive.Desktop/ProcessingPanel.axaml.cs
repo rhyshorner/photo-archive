@@ -63,11 +63,17 @@ internal sealed partial class ProcessingPanel : UserControl
     private sealed record Plan(ProcessingCoverage Coverage, ProcessingStep[] Steps, Dictionary<JobKind, string> Problems,
         LocalModel? Model, string? Pack, TemporalLocationPolicy? Policy, bool Force, bool Recursive, (string Folder, bool Recursive)? Discovery);
 
-    public ProcessingPanel(MainWindow main, SqliteCatalogue store)
+    private readonly Action? returnToGallery;
+    private Window Owner => (Window)TopLevel.GetTopLevel(this)!;
+
+    public ProcessingPanel(MainWindow main, SqliteCatalogue store, Action? returnToGallery = null)
     {
         this.main = main;
         this.store = store;
         InitializeComponent();
+        this.returnToGallery = returnToGallery;
+        JobsLink.IsVisible = returnToGallery is null;
+        Register.IsVisible = returnToGallery is null;
         Links.Children.Add(UserGuide.Link(5, "Processing help"));
         AddPreset(ProcessingPreset.QuickScan, "Minimal", "Discover photographs and read camera information.");
         AddPreset(ProcessingPreset.Recommended, "Recommended", "Find duplicates and search with configured tools.");
@@ -88,7 +94,16 @@ internal sealed partial class ProcessingPanel : UserControl
             };
             var resolve = new Button { Content = Options[kind].Key is null ? "Open Places" : "Configure in Components", IsVisible = false };
             operations.Add(kind, (choice, detail, resolve));
-            resolve.Click += (_, _) => main.Model.Tab = Options[kind].Key is null ? 8 : 10;
+            resolve.Click += async (_, _) =>
+            {
+                if (returnToGallery is null) main.Model.Tab = Options[kind].Key is null ? 8 : 10;
+                else if (kind == JobKind.SavedPlaces)
+                {
+                    await new SavedPlacesWindow(store).ShowDialog(Owner);
+                    Recheck();
+                }
+                else await ConfigureAsync();
+            };
             Operations.Children.Add(new StackPanel { Spacing = 4, Children = { choice, detail, resolve } });
         }
         Sources.SelectionChanged += (_, _) =>
@@ -542,7 +557,7 @@ internal sealed partial class ProcessingPanel : UserControl
                 confirmation.Opened += (_, _) => cancel.Focus();
                 approve.Click += (_, _) => confirmation.Close(true);
                 cancel.Click += (_, _) => confirmation.Close(false);
-                if (!await confirmation.ShowDialog<bool>(main))
+                if (!await confirmation.ShowDialog<bool>(Owner))
                 {
                     Status.Text = "Plan ready. Start processing when you are ready.";
                     return;
@@ -555,7 +570,12 @@ internal sealed partial class ProcessingPanel : UserControl
                 Has(JobKind.FaceDetection), model.Faces?.Profile, Has(JobKind.FacialEmbeddings), model.Facial?.Profile,
                 Has(JobKind.RecurringPeople), Has(JobKind.EventDiscovery), selected.Binding, retry?.Summary.Id), operation.Token);
             reviewed = null;
-            await model.ShowJobAsync(job);
+            await model.ShowJobAsync(job, returnToGallery is null);
+            if (returnToGallery is not null)
+            {
+                Status.Text = "Processing queued. Open Jobs from the sidebar for progress.";
+                Blockers.Text = "";
+            }
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) when (ex is InventoryPolicyException or IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException or ArgumentException)
@@ -633,12 +653,27 @@ internal sealed partial class ProcessingPanel : UserControl
         CheckAgain(null, new());
     }
     private void ShowJobs(object? sender, RoutedEventArgs e) => main.Model.Tab = 3;
-    private void OpenComponents(object? sender, RoutedEventArgs e) => main.OpenProcessingComponents();
-    private async void ResourcesClick(object? sender, RoutedEventArgs e) => await main.ShowSettingsAsync(true);
+    private async Task ConfigureAsync()
+    {
+        await new WorkspaceSettingsWindow(main.Model, true).ShowDialog(Owner);
+        Recheck();
+    }
+    private async void OpenComponents(object? sender, RoutedEventArgs e)
+    {
+        if (returnToGallery is null) main.OpenProcessingComponents();
+        else await ConfigureAsync();
+    }
+    private async void ResourcesClick(object? sender, RoutedEventArgs e)
+    {
+        if (returnToGallery is null) await main.ShowSettingsAsync(true);
+        else await ConfigureAsync();
+    }
     private async void AddFolder(object? sender, RoutedEventArgs e) => await main.AddFolderAsync();
     private void CancelPlan(object? sender, RoutedEventArgs e)
     {
+        if (starting) return;
         checking?.Cancel();
-        main.Model.Tab = returnTab;
+        if (returnToGallery is null) main.Model.Tab = returnTab;
+        else returnToGallery();
     }
 }

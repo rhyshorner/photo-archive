@@ -160,7 +160,7 @@ internal sealed class NamedPeopleWindow : Window
         save.Click += async (_, _) => await Guard(async () =>
         {
             if (Selected() is not { } p) return; var edited = p with { Name = name.Text ?? "", Aliases = (aliases.Text ?? "").Split(',') };
-            await Task.Run(() => store.SaveNamedPerson(edited), token); await LoadPeople(p.Id); status.Text = "Person updated.";
+            await Task.Run(() => store.SaveNamedPerson(edited), token); await LoadPeople(p.Id); SetupHelp.Completed(status, "Person updated.");
         });
         archive.Click += async (_, _) => await Guard(async () =>
         {
@@ -169,7 +169,7 @@ internal sealed class NamedPeopleWindow : Window
         merge.Click += async (_, _) => await Guard(async () =>
         {
             if (Selected() is not { } p || destination.SelectedItem is not NamedPerson target || confirmMerge.IsChecked != true) { status.Text = "Choose a different destination and explicitly confirm the merge."; return; }
-            await Task.Run(() => store.MergeNamedPeople(p, target), token); confirmMerge.IsChecked = false; await LoadPeople(target.Id); await LoadMembers(); status.Text = "People merged. Previous review evidence retained.";
+            await Task.Run(() => store.MergeNamedPeople(p, target), token); confirmMerge.IsChecked = false; await LoadPeople(target.Id); await LoadMembers(); SetupHelp.Completed(status, "People merged. Previous review evidence retained.");
         });
         async Task Review(Guid? id, bool rejected, bool replace)
         {
@@ -177,7 +177,7 @@ internal sealed class NamedPeopleWindow : Window
             await Task.Run(() => store.ReviewFaces(rows.Select(f => new IdentityChoice(f.Face, f.DecisionVersion)).ToArray(), id, rejected, replace), token);
             correction.IsChecked = false;
             await LoadMembers();
-            status.Text = id is not null ? $"{rows.Length} faces confirmed for {Selected()?.Name}." : rejected ? $"{rows.Length} faces rejected." : $"{rows.Length} associations removed.";
+            SetupHelp.Completed(status, id is not null ? $"{rows.Length} faces confirmed for {Selected()?.Name}." : rejected ? $"{rows.Length} faces rejected." : $"{rows.Length} associations removed.");
         }
         assign.Click += async (_, _) => await Guard(async () => { if (Selected() is { } p) await Review(p.Id, false, correction.IsChecked == true); else status.Text = "Choose a named person."; });
         remove.Click += async (_, _) => await Guard(async () =>
@@ -186,7 +186,7 @@ internal sealed class NamedPeopleWindow : Window
             await Review(null, false, true);
         });
         reject.Click += async (_, _) => await Guard(() => Review(null, true, correction.IsChecked == true));
-        rep.Click += async (_, _) => await Guard(async () => { if (Selected() is not { } p || SelectedFaces().FirstOrDefault() is not { } f) return; await Task.Run(() => store.SaveNamedPerson(p with { Representative = f.Photograph }), token); await LoadPeople(p.Id); status.Text = "Representative photograph saved."; });
+        rep.Click += async (_, _) => await Guard(async () => { if (Selected() is not { } p || SelectedFaces().FirstOrDefault() is not { } f) return; await Task.Run(() => store.SaveNamedPerson(p with { Representative = f.Photograph }), token); await LoadPeople(p.Id); SetupHelp.Completed(status, "Representative photograph saved."); });
         enrich.Click += async (_, _) => await Guard(async () => { if (SelectedFaces().FirstOrDefault() is not { } f) return; var result = await Task.Run(() => store.EnrichWithConfirmedPeople(f.Photograph), token); status.Text = result.Text; });
         browse.Click += async (_, _) => await Guard(async () => { browsePerson = true; offset = 0; await LoadMembers(); });
         back.Click += async (_, _) => await Guard(async () => { offset = Math.Max(0, offset - 100); await LoadMembers(); });

@@ -139,8 +139,7 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
         {
             if (main.Model.Semantic is not null)
             {
-                main.Process(ContextSource, focus: JobKind.Semantic);
-                if (Owner != main) Owner.Close();
+                OpenProcessing(ContextSource, focus: JobKind.Semantic);
                 return;
             }
             if (contextual) await new WorkspaceSettingsWindow(main.Model, true).ShowDialog(Owner);
@@ -207,8 +206,9 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
         SourceInfo.Click += (_, _) =>
         {
             main.Model.SelectedSource = main.Model.Sources.FirstOrDefault(s => s.Id == detailPhoto?.SourceId);
-            main.Model.Tab = 1;
-            if (Owner != main) Owner.Close();
+            if (Owner == main) main.Model.Tab = 1;
+            else if (main.Model.SelectedSource is { } source)
+                Warnings.Text = $"{source.Name} · {source.BoundPath}\n{source.Availability}";
         };
         RetryPreview.Click += async (_, _) =>
         {
@@ -238,8 +238,7 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
             More.Flyout?.Hide();
             if (await ResolveSelectionAsync() is not [var hit]) return;
             var path = hit.Path.Contains('/') ? hit.Path[..hit.Path.LastIndexOf('/')] : "";
-            main.Process(hit.SourceId, path);
-            if (Owner != main) Owner.Close();
+            OpenProcessing(hit.SourceId, path);
         };
         Publish.Click += async (_, _) => await ManageAsync(PhotoAction.Publish);
         Organise.Click += async (_, _) => await ManageAsync(PhotoAction.Organise);
@@ -436,7 +435,7 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
 
     public async Task RefreshAsync()
     {
-        if (last is null || disposed || searching) return;
+        if (last is null || disposed || searching || Specialist.IsVisible) return;
         if (await RefreshOptionsAsync() && !searching) await LoadAsync(reload: true);
     }
 
@@ -751,11 +750,42 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
         More.Flyout?.Hide();
         await window.ShowDialog(Owner);
         if (disposed) return;
-        if (detailPhoto is { } current) await ShowDetailAsync(current);
-        else
+        if (detailPhoto is { } current && previewRequest is not null) await ReadDetailsAsync(current, previewRequest.Token);
+        else await RefreshAsync();
+    }
+
+    private void OpenProcessing(Guid? source, string path = "", JobKind? focus = null)
+    {
+        if (Owner == main)
         {
-            await RefreshAsync();
+            main.Process(source, path, focus);
+            return;
         }
+        var panel = new ProcessingPanel(main, store, ReturnFromSpecialist);
+        ShowSpecialist(panel);
+        panel.Open(main.Model.Tab, source, path, focus, null, null);
+    }
+
+    private void ShowSpecialist(Control view)
+    {
+        Detail.IsVisible = Browse.IsVisible = false;
+        Specialist.Content = view;
+        Specialist.IsVisible = true;
+        if (view is MetadataInspector inspector) inspector.Loaded += (_, _) => inspector.FocusBack();
+    }
+
+    private void ReturnFromSpecialist()
+    {
+        Specialist.Content = null;
+        Specialist.IsVisible = false;
+        Detail.IsVisible = detailPhoto is not null;
+        Browse.IsVisible = !Detail.IsVisible;
+        if (Detail.IsVisible && !disposed)
+        {
+            Advanced.Focus(Avalonia.Input.NavigationMethod.Tab);
+            _ = ReadDetailsAsync(detailPhoto!, previewRequest!.Token);
+        }
+        else if (!disposed) Filters.Focus(Avalonia.Input.NavigationMethod.Tab);
     }
 
     private async Task ShowEvidenceAsync(bool locationReview = false, bool conflicts = false)
@@ -772,13 +802,14 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
                     Ocr: store.ReadOcr(hit.Id), Geography: store.ReadGeography(hit.Id),
                     Enrichment: store.ReadEnrichment(hit.Id, active), Temporal: store.ReadTemporalLocation(hit.Id, active));
             });
-            if (token.IsCancellationRequested) return;
+            if (token.IsCancellationRequested || Specialist.IsVisible) return;
             var inspector = new MetadataInspector(new(hit.Id, hit.Name, hit.Path, hit.Source, "", "", "",
                 hit.Availability.ToString(), hit.Metadata, ""), data.Metadata, data.Description, data.Ocr,
-                data.Geography, data.Enrichment, data.Temporal, store, () => geocoder?.Availability.Identity);
+                data.Geography, data.Enrichment, data.Temporal, store, () => geocoder?.Availability.Identity, evidenceOnly: true);
             if (locationReview) inspector.ShowLocationReview();
             if (conflicts) inspector.ShowConflicts();
-            await OpenActionAsync(inspector);
+            inspector.ReturnRequested += ReturnFromSpecialist;
+            ShowSpecialist(inspector);
         }
         catch (Exception error) when (IsReadError(error))
         {
@@ -817,6 +848,7 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
 
     private void ClearCards(bool keepDetail = false)
     {
+        if (Specialist.IsVisible) ReturnFromSpecialist();
         if (Detail.IsVisible && !keepDetail) BackToGallery();
         Cards.ItemsSource = null;
         foreach (var card in visible) card.Image?.Dispose();
@@ -831,7 +863,12 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
             e.Handled = true;
             _ = LoadAsync(e.Key == Key.PageDown ? 1 : -1);
         }
-        if (e.Key == Key.Escape && (Detail.IsVisible || FilterPanel.IsVisible))
+        if (e.Key == Key.Escape && Specialist.IsVisible)
+        {
+            e.Handled = true;
+            if (Specialist.Content is not ProcessingPanel { Starting: true }) ReturnFromSpecialist();
+        }
+        if (!e.Handled && e.Key == Key.Escape && (Detail.IsVisible || FilterPanel.IsVisible))
         {
             e.Handled = true;
             if (Detail.IsVisible) BackToGallery();
@@ -850,6 +887,7 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
     public void Dispose()
     {
         disposed = true;
+        Specialist.Content = null;
         request?.Cancel();
         request?.Dispose();
         request = null;

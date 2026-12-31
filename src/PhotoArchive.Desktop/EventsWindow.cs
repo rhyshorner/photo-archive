@@ -149,10 +149,10 @@ internal sealed class EventsWindow : Window
         var find = new Button { Content = "Find events" }; find.Click += async (_, _) => await Safe(async () => { eventOffset = 0; await Refresh(); });
         var more = new Button { Content = "More events" }; more.Click += async (_, _) => await Safe(async () => { eventOffset += 200; await Refresh(); });
         var first = new Button { Content = "First events" }; first.Click += async (_, _) => await Safe(async () => { eventOffset = 0; await Refresh(); });
-        create.Click += async (_, _) => await Safe(async () => { var e = new ArchiveEvent(Guid.NewGuid(), title.Text ?? "", type.Text ?? "", (parent.SelectedItem as ArchiveEvent)?.Id, confirmed.IsChecked == true); var saved = await Task.Run(() => store.SaveArchiveEvent(e), token); await Refresh(saved.Id); });
-        save.Click += async (_, _) => await Safe(async () => { if (Selected() is not { } e) return; var changed = e with { Name = title.Text ?? "", Type = type.Text ?? "", Confirmed = confirmed.IsChecked == true, Parent = clearParent.IsChecked == true ? null : (parent.SelectedItem as ArchiveEvent)?.Id ?? e.Parent }; await Task.Run(() => store.SaveArchiveEvent(changed), token); clearParent.IsChecked = false; await Refresh(e.Id); });
+        create.Click += async (_, _) => await Safe(async () => { var e = new ArchiveEvent(Guid.NewGuid(), title.Text ?? "", type.Text ?? "", (parent.SelectedItem as ArchiveEvent)?.Id, confirmed.IsChecked == true); var saved = await Task.Run(() => store.SaveArchiveEvent(e), token); await Refresh(saved.Id); SetupHelp.Completed(status, "Event created."); });
+        save.Click += async (_, _) => await Safe(async () => { if (Selected() is not { } e) return; var changed = e with { Name = title.Text ?? "", Type = type.Text ?? "", Confirmed = confirmed.IsChecked == true, Parent = clearParent.IsChecked == true ? null : (parent.SelectedItem as ArchiveEvent)?.Id ?? e.Parent }; await Task.Run(() => store.SaveArchiveEvent(changed), token); clearParent.IsChecked = false; await Refresh(e.Id); SetupHelp.Completed(status, "Event saved. Review photograph membership separately."); });
         archive.Click += async (_, _) => await Safe(async () => { if (Selected() is not { } e) return; await Task.Run(() => store.SaveArchiveEvent(e with { Archived = !e.Archived }), token); await Refresh(e.Id); });
-        merge.Click += async (_, _) => await Safe(async () => { if (Selected() is not { } e || mergeTarget.SelectedItem is not ArchiveEvent target || approveMerge.IsChecked != true) { status.Text = "Choose destination and confirm merge."; return; } await Task.Run(() => store.MergeEvents(e, target), token); approveMerge.IsChecked = false; await Refresh(target.Id); });
+        merge.Click += async (_, _) => await Safe(async () => { if (Selected() is not { } e || mergeTarget.SelectedItem is not ArchiveEvent target || approveMerge.IsChecked != true) { status.Text = "Choose destination and confirm merge."; return; } await Task.Run(() => store.MergeEvents(e, target), token); approveMerge.IsChecked = false; await Refresh(target.Id); SetupHelp.Completed(status, "Events merged."); });
         split.Click += async (_,_) => await Safe(async()=>{if(Selected() is not {} e || mergeTarget.SelectedItem is not ArchiveEvent target || approveMerge.IsChecked != true){status.Text="Choose destination and confirm membership transfer.";return;} var choices=SelectedPhotos().Select(p=>new EventChoice(p.Photo.Id,p.Photo.Revision,p.Version)).ToArray();await Task.Run(()=>store.SplitEventMembers(e.Id,target.Id,choices),token);approveMerge.IsChecked=false;await LoadPhotos();status.Text="Selected event memberships transferred.";});
         async Task Review(EventDecision decision)
         {
@@ -160,7 +160,7 @@ internal sealed class EventsWindow : Window
             if (choices.Length == 0) { status.Text = "Select photographs first."; return; }
             await Task.Run(() => store.ReviewEvent(e.Id, choices, decision, e.Version), token);
             await LoadPhotos();
-            status.Text = $"{choices.Length} {(choices.Length == 1 ? "membership" : "memberships")} {decision.ToString().ToLowerInvariant()} in {e.Name}. Original files unchanged.";
+            SetupHelp.Completed(status, $"{choices.Length} {(choices.Length == 1 ? "membership" : "memberships")} {decision.ToString().ToLowerInvariant()} in {e.Name}. Original files unchanged.");
         }
         accept.Click += async (_, _) => await Safe(() => Review(EventDecision.Confirmed)); reject.Click += async (_, _) => await Safe(() => Review(EventDecision.Rejected));
         previous.Click += async (_, _) => await Safe(async () => { offset = Math.Max(0, offset - 100); await LoadPhotos(); }); next.Click += async (_, _) => await Safe(async () => { offset += 100; await LoadPhotos(); });
@@ -225,7 +225,7 @@ internal sealed class EventsWindow : Window
         Grid.SetRow(photos, 1);
         Grid.SetRow(right.Children[2], 2);
         left.Margin = new Thickness(0, 0, 12, 0); right.Margin = new Thickness(0, 0, 12, 0);
-        var root = new Grid { Margin = new Thickness(15), ColumnDefinitions = new ColumnDefinitions("2*,3*"), ColumnSpacing = 15, Children = { new ScrollViewer { HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled, Content = left }, right } }; Grid.SetColumn(root.Children[1], 1); Content = root;
+        var root = new Grid { Margin = new Thickness(15), ColumnDefinitions = new ColumnDefinitions("2*,3*"), ColumnSpacing = 15, Children = { new ScrollViewer { HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled, Content = left }, right } }; Grid.SetColumn(root.Children[1], 1); Content = SetupHelp.WithBack(this, root);
         Opened += async (_, _) => { timer.Start(); await Safe(() => Refresh(initial)); }; Closed += (_, _) => { timer.Stop(); lifetime.Cancel(); discovery?.Cancel(); ClearPreview(); thumbs.Clear(); };
     }
 }

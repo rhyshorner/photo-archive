@@ -69,7 +69,7 @@ internal sealed class AlbumsWindow : Window
             var item = new VirtualAlbum(Guid.NewGuid(), name.Text ?? "", Description: description.Text);
             var saved = await Task.Run(() => store.SaveAlbum(item), token);
             await Refresh(saved.Id);
-            status.Text = "Album created.";
+            SetupHelp.Completed(status, "Album created.");
         });
         rename.Click += async (_, _) => await Safe(async () =>
         {
@@ -77,7 +77,7 @@ internal sealed class AlbumsWindow : Window
             var value = a with { Name = name.Text ?? "", Description = description.Text };
             await Task.Run(() => store.SaveAlbum(value), token);
             await Refresh(a.Id);
-            status.Text = "Album saved.";
+            SetupHelp.Completed(status, "Album saved.");
         });
         archive.Click += async (_, _) => await Safe(async () => { if (Selected() is not { } a) return; await Task.Run(() => store.SaveAlbum(a with { Archived = !a.Archived }), token); await Refresh(a.Id); });
         remove.Click += async (_, _) => await Safe(async () =>
@@ -92,7 +92,7 @@ internal sealed class AlbumsWindow : Window
                 else store.RemoveFromAlbum(a.Id, entries.Select(p => p.Photograph.Id).ToArray());
             }, token);
             await Load();
-            status.Text = $"{entries.Length} removed from {a.Name}. Original files remain in place.";
+            SetupHelp.Completed(status, $"{entries.Length} removed from {a.Name}. Original files remain in place.");
         });
         browse.Click += async (_, _) => await Safe(async () =>
         {
@@ -104,7 +104,7 @@ internal sealed class AlbumsWindow : Window
         next.Click += async (_, _) => await Safe(async () => { offset += 100; await Load(); }); prior.Click += async (_, _) => await Safe(async () => { offset = Math.Max(0, offset - 100); await Load(); });
         var left = new StackPanel { Spacing = 8, Children = { archived, refresh, albums, name, description, new WrapPanel { Children = { create, rename, archive } }, browse } };
         var right = new StackPanel { Spacing = 8, Children = { members, new WrapPanel { Children = { prior, next, remove } }, status } };
-        var grid = new Grid { Margin = new Thickness(16), ColumnDefinitions = new ColumnDefinitions("340,*"), ColumnSpacing = 16, Children = { left, right } }; Grid.SetColumn(right, 1); Content = new ScrollViewer { Content = grid };
+        var grid = new Grid { Margin = new Thickness(16), ColumnDefinitions = new ColumnDefinitions("340,*"), ColumnSpacing = 16, Children = { left, right } }; Grid.SetColumn(right, 1); Content = SetupHelp.WithBack(this, new ScrollViewer { Content = grid });
         Opened += async (_, _) => await Safe(() => Refresh(initial)); Closed += (_, _) => cancel.Cancel();
     }
 }

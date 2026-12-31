@@ -178,6 +178,7 @@
         </WrapPanel>
       </StackPanel>
     </Grid>
+    <ContentControl x:Name="Specialist" IsVisible="False" />
     <Grid x:Name="Detail" IsVisible="False" RowDefinitions="Auto,*" RowSpacing="12">
       <WrapPanel ItemSpacing="8" LineSpacing="6">
         <Button x:Name="Back" Content="Back to gallery" AutomationProperties.Name="Close preview and return to gallery" ToolTip.Tip="Close preview (Esc)" />

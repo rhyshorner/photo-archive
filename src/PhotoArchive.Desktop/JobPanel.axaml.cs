@@ -127,6 +127,8 @@ internal sealed partial class JobPanel : UserControl
         Results.IsVisible = terminal && !Sequence.IsVisible;
         if (terminal)
         {
+            if (stages.All(s => s.State == JobState.Completed && !s.Partial && s.Errors == 0 && s.Unsupported == 0))
+                SetupHelp.Completed(Outcome, activity.Outcome);
             var attention = stages.Count(s => s.Errors > 0 || s.Unsupported > 0 || s.Partial || s.State == JobState.Failed);
             Totals.Text = attention == 0 ? "" : attention == 1 ? "1 operation needs attention." : $"{attention} operations need attention.";
         }

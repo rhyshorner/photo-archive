@@ -277,10 +277,10 @@ internal sealed class MainWindowViewModel(InventoryService? service, string work
         }
     });
 
-    public Task ShowJobAsync(long id) => Run(async inventory =>
+    public Task ShowJobAsync(long id, bool navigate = true) => Run(async inventory =>
     {
         await LoadActivity(inventory, selectJob: id);
-        Tab = 3;
+        if (navigate) Tab = 3;
     });
 
     public Task ControlAsync(JobAction action) => Run(async inventory =>

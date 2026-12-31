@@ -121,7 +121,7 @@ internal sealed class WorkspaceSettingsWindow : Window
                 }
                 if (!string.IsNullOrWhiteSpace(backup.Text) && (!Path.IsPathFullyQualified(backup.Text) || !Directory.Exists(backup.Text))) throw new InventoryPolicyException("Select an existing backup folder.");
                 var selected = new WorkspacePreferences((ExperienceMode)mode.SelectedIndex, theme.SelectedItem as string ?? "System", current.WelcomeCompleted, paths, (int)(hash.Value ?? 1), (int)(visual.Value ?? 1), backup.Text, current.Draft, current.LocalAi);
-                WorkspacePreferences.Save(model.Workspace, selected); model.RefreshExperience(); ApplyTheme(); status.Text = "Settings saved. Restart to apply speed changes.";
+                WorkspacePreferences.Save(model.Workspace, selected); model.RefreshExperience(); ApplyTheme(); SetupHelp.Completed(status, "Settings saved. Restart to apply speed changes.");
                 if (changed.Length > 0) { ShowTools = true; Close(); }
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InventoryPolicyException or ArgumentException) { status.Text = e is InventoryPolicyException ? e.Message : "Settings could not be saved. Check the workspace and component paths."; }
@@ -157,7 +157,7 @@ internal sealed class WorkspaceSettingsWindow : Window
         save.Margin = reopen.Margin = new Thickness(0, 0, 8, 5);
         var footer = new StackPanel { Spacing = 6, Children = { new Separator(), new WrapPanel { Children = { save, reopen } }, new ScrollViewer { Content = status, MaxHeight = 90 } } };
         var layout = new Grid { Margin = new Thickness(16), RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 8, Children = { tabs, footer } };
-        Grid.SetRow(footer, 1); Content = layout;
+        Grid.SetRow(footer, 1); Content = SetupHelp.WithBack(this, layout);
         Opened += async (_, _) =>
         {
             try { capability.Text = await Task.Run(() => Hardware(model)); }

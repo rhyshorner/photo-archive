@@ -9,13 +9,25 @@ using PhotoArchive.Application.Metadata;
 
 namespace PhotoArchive.Desktop;
 
-internal sealed partial class MetadataInspector : Window
+internal sealed partial class MetadataInspector : UserControl
 {
+    private Window Owner => (Window)TopLevel.GetTopLevel(this)!;
+    internal event Action? ReturnRequested;
+
+    public Task ShowDialog(Window owner)
+    {
+        var window = new Window { Title = "Metadata inspector", Width = 1000, Height = 730, MinWidth = 560,
+            MinHeight = 420, WindowStartupLocation = WindowStartupLocation.CenterOwner, Content = this };
+        ReturnButton.Content = "Back";
+        ReturnRequested += window.Close;
+        return window.ShowDialog(owner);
+    }
+
     public MetadataInspector(InventoryRow row, MetadataRecord? record, PhotoArchive.Application.AiExperiments.DescriptionSuggestion? suggestion = null,
         PhotoArchive.Application.Ocr.OcrRecord? ocr = null, PhotoArchive.Application.Geography.GeographicRecord? geography = null,
         PhotoArchive.Application.Geography.GeographicEnrichmentRecord? enrichment = null,
         PhotoArchive.Application.Geography.TemporalLocationRecord? temporal = null,
-        PhotoArchive.Infrastructure.Inventory.SqliteCatalogue? catalogue = null, Func<string?>? activePack = null)
+        PhotoArchive.Infrastructure.Inventory.SqliteCatalogue? catalogue = null, Func<string?>? activePack = null, bool evidenceOnly = false)
     {
         InitializeComponent();
         RawEvidenceTab.IsVisible = WorkspacePreferences.Active.Mode == ExperienceMode.Developer;
@@ -23,66 +35,73 @@ internal sealed partial class MetadataInspector : Window
         if (suggestion is not null)
             view = view with
             {
-                Sections = [.. view.Sections, new("AI suggested assertions",
-                $"{suggestion.Status} · revision {suggestion.Revision} · {(suggestion.Current ? "current" : "stale")}\n" +
+                Sections = [.. view.Sections, new("Suggested description",
+                $"{suggestion.Status} · {(suggestion.Current ? "current" : "stale")}\n" +
                 (suggestion.Suspicious ? "Suspicious output held for review.\n" : "") +
-                suggestion.ValidatedOutput + "\nProvenance\n" + suggestion.Provenance, true)]
+                suggestion.ValidatedOutput),
+                new("Advanced description evidence", $"Revision {suggestion.Revision}\n{suggestion.Provenance}")]
             };
         view = view with
         {
             Sections = [.. view.Sections,
             new("Recognised text (OCR)", ocr is null ? "Choose Read text in photographs in Process photographs to search visible text." :
-                $"{ocr.Result.Status} · revision {ocr.Revision} · {(ocr.Current ? "current" : "stale")}\n" +
+                $"{ocr.Result.Status} · {(ocr.Current ? "current" : "stale")}\n" +
                 (ocr.Result.Status == PhotoArchive.Application.Ocr.OcrStatus.NoText ? "No text was recognised." : ocr.Result.Text) +
                 (ocr.Result.Issue is null ? "" : "\n" + PhotoArchive.Application.Inventory.ProcessingFeedback.Explain(ocr.Result.Issue)) +
                 "\nSelect text and press Ctrl+C to copy.", true),
-            new("OCR technical provenance", ocr is null ? "No OCR provenance." :
-                JsonSerializer.Serialize(new { ocr.Profile, ocr.InputIdentity, ocr.Result.Regions },
+            new("Advanced OCR evidence", ocr is null ? "No OCR provenance." :
+                JsonSerializer.Serialize(new { ocr.Revision, ocr.Profile, ocr.InputIdentity, ocr.Result.Regions },
                     new JsonSerializerOptions { WriteIndented = true }) + "\nRecognition scores are provider scores, not calibrated probabilities.")]
         };
         var geo = geography?.Projection;
         view = view with
         {
-            Sections = [..view.Sections,new("Observed geographic evidence", geo is null
+            Sections = [..view.Sections,new("Advanced geographic evidence", geo is null
             ? "No geographic projection. Extract metadata or use Rebuild cached geography in Geographic search."
             : $"{geo.State} · {(geography!.Current?"current":"stale")} · image revision {geography.Revision} · metadata run {geography.MetadataRun} · projection v{geo.Version}\n" +
                 $"Latitude: {geo.Latitude?.ToString("F7",System.Globalization.CultureInfo.InvariantCulture)??"unknown"}\nLongitude: {geo.Longitude?.ToString("F7",System.Globalization.CultureInfo.InvariantCulture)??"unknown"}\n"+
                 $"Altitude: {geo.AltitudeMetres?.ToString(System.Globalization.CultureInfo.InvariantCulture)??"unknown"} m; reference: {geo.AltitudeReference??"unknown"}\n"+
                 $"GPS time: {geo.Utc??"unknown"}; horizontal accuracy: {geo.AccuracyMetres?.ToString(System.Globalization.CultureInfo.InvariantCulture)??"unknown"} m\n"+
                 $"Datum: {geo.Datum??"unspecified"} ({geo.DatumState}); spatially searchable: {geo.Searchable}\n"+
-                $"Conflicts: {string.Join(", ",geo.Conflicts)}\nIssues: {string.Join(", ",geo.Issues)}",true),
-            new("Geographic provenance and existing place text",geo is null?"No geographic evidence.":
+                $"Conflicts: {string.Join(", ",geo.Conflicts)}\nIssues: {string.Join(", ",geo.Issues)}"),
+            new("Advanced geographic provenance and place text",geo is null?"No geographic evidence.":
                 JsonSerializer.Serialize(new {geo.Kind,geo.Observations,geo.Locations},new JsonSerializerOptions {WriteIndented=true}))]
         };
         view = view with
         {
-            Sections = [..view.Sections, new("Derived geography and nearby suggestions", enrichment is null ?
+            Sections = [..view.Sections, new("Suggested locations", enrichment is null ?
             "Choose Explore locations in Process photographs with an installed offline map pack." :
-            $"{enrichment.Status} · {(enrichment.Current ? "current" : "stale / installed pack unavailable")} · revision {enrichment.Revision} · metadata run {enrichment.MetadataRun}\n" +
+            $"{enrichment.Status} · {(enrichment.Current ? "current" : "stale / installed pack unavailable")} \n" +
             (enrichment.Result is not { } result ? "No eligible resolved WGS84 coordinates." :
             $"Worldwide country: {result.Country ?? "unknown"} ({result.CountryCoverage})\nWorldwide state/province: {(result.RegionCoverage == PhotoArchive.Application.Geography.BoundaryCoverage.Covered ? result.Regions.Single().Name : "unknown")} ({result.RegionCoverage})\nEffective state/province: {result.AdministrativeRegion ?? "unknown"}\n" +
             "Worldwide nearby suggestions (not containing city/suburb):\n" + string.Join("\n", result.Settlements.Select(p => $"{p.Name}: {p.DistanceMetres:F0} m; {p.AdministrativeRegion}, {p.CountryName}"))) +
             "\nMachine-derived evidence; no human confirmation. Generalised de facto boundaries; GPS uncertainty can cross borders.", true),
-            new("Reverse geocoding technical provenance", enrichment is null ? "No derived provenance." : JsonSerializer.Serialize(enrichment, new JsonSerializerOptions { WriteIndented = true }))]
+            new("Advanced location evidence", enrichment is null ? "No derived provenance." : JsonSerializer.Serialize(enrichment, new JsonSerializerOptions { WriteIndented = true }))]
         };
         var australian = enrichment?.Result?.Australia;
         view = view with
         {
-            Sections = [.. view.Sections, new("Australian detailed geographic evidence", australian is null ?
+            Sections = [.. view.Sections, new("Advanced Australian location evidence", australian is null ?
             "No Australian regional result. Worldwide evidence remains separate; install PHOTOARCHIVE_AU_GEO_PACK and enrich cached coordinates for detail." :
             $"Geoscape {australian.Release} · pack {australian.PackIdentity}\nState/territory: {australian.State.Name ?? "unknown/uncertain"} ({australian.State.Coverage})\n" +
             $"Dataset locality: {australian.Locality.Name ?? "unknown/uncertain"} ({australian.Locality.Coverage})\nDistrict: {australian.District?.Name ?? "unknown/uncertain"}\nLGA layer: {australian.LocalGovernmentArea.Name ?? "unknown/uncertain"} ({australian.LocalGovernmentArea.Coverage}); {string.Join(", ", australian.LocalGovernmentArea.Matches.Select(m => m.Classification))}\n" +
             "Nearby town points (not containing localities):\n" + string.Join("\n", australian.Towns.Select(t => $"{t.Name}, {t.AdministrativeRegion}: {t.DistanceMetres:F0} m; {t.Classification}")) +
             $"\nApproximate transformation: {australian.Transformation.Method}; {australian.Transformation.SourceCrs} → {australian.Transformation.TargetCrs}\n" +
-            $"Boundary uncertainty guard: {australian.Transformation.BoundaryGuardMetres:F0} m. {australian.Transformation.Assumptions}\n" + string.Join("; ", australian.Issues), true)]
+            $"Boundary uncertainty guard: {australian.Transformation.BoundaryGuardMetres:F0} m. {australian.Transformation.Assumptions}\n" + string.Join("; ", australian.Issues))]
         };
         DataContext = view;
         ConfigureTemporalReview(temporal, catalogue, activePack);
         ConfigureFaces(row,catalogue);
         ConfigureFacial(row,catalogue);
-        ConfigurePhotograph(row, record, catalogue);
+        if (evidenceOnly)
+        {
+            PhotographTab.IsVisible = false;
+            ObservedTab.IsSelected = true;
+        }
+        else ConfigurePhotograph(row, record, catalogue);
     }
 
+    internal void FocusBack() => ReturnButton.Focus(Avalonia.Input.NavigationMethod.Tab);
     internal void ShowConflicts() => ObservedTab.IsSelected = true;
 
     private void ConfigurePhotograph(InventoryRow row, MetadataRecord? record, SqliteCatalogue? catalogue)
@@ -101,7 +120,7 @@ internal sealed partial class MetadataInspector : Window
         var date = record?.Projection.CaptureDate;
         var dateLabel = row.MetadataState == MetadataStatus.Pending ? "Date not yet checked" : PhotoGallery.CaptureLabel(date, record);
         var dimensions = PhotoGallery.Dimensions(record);
-        PhotographDetails.Text = $"{row.Name}\n{row.Source}\n{dateLabel}\n{record?.Projection.Format ?? row.Format}\n" +
+        PhotographDetails.Text = $"{row.Source} / {row.Path}\n{dateLabel}\n{record?.Projection.Format ?? row.Format}\n" +
             dimensions +
             "\n" + ProcessingFeedback.MetadataInformation(record?.Status ?? row.MetadataState) +
             "\nA missing camera location is unknown. It does not establish a processing failure.";
@@ -109,11 +128,11 @@ internal sealed partial class MetadataInspector : Window
         {
             var review = await Task.Run(() => catalogue.ReadReviewedDescription(row.Id), tokenSource.Token);
             if (tokenSource.IsCancellationRequested) return;
-            PhotographReview.Text = review is null ? "No human review saved." :
-                $"{(review.Rejected ? "Rejected review" : review.Revision == hit?.Revision ? "Confirmed review" : "Historical review")}\n" +
+            PhotographReview.Text = review is null ? "No private review saved." :
+                $"{(review.Rejected ? "Rejected private review" : review.Revision == hit?.Revision ? "Confirmed private review" : "Historical private review")}\n" +
                 string.Join("\n", new[] { review.Title, review.Description, review.Headline, review.Rights, review.Credit, string.Join(", ", review.Creators ?? []) }.Where(v => !string.IsNullOrWhiteSpace(v)));
         }
-        Opened += async (_, _) =>
+        Loaded += async (_, _) =>
         {
             try
             {
@@ -137,17 +156,17 @@ internal sealed partial class MetadataInspector : Window
             if (hit is null) return;
             Window window = action == PhotoAction.Edit ? new PrivateReviewWindow(catalogue, hit)
                 : new ArchiveManagementWindow(catalogue, action, [hit]);
-            await window.ShowDialog(this);
+            await window.ShowDialog(Owner);
             try { await ReadReview(); } catch (OperationCanceledException) { } catch (Microsoft.Data.Sqlite.SqliteException) { }
         }
         ReviewFromInspector.Click += async (_, _) => await OpenActionAsync(PhotoAction.Edit);
         PublishFromInspector.Click += async (_, _) => await OpenActionAsync(PhotoAction.Publish);
         OrganiseFromInspector.Click += async (_, _) => await OpenActionAsync(PhotoAction.Organise);
         ShowObservedMetadata.Click += (_, _) => ObservedTab.IsSelected = true;
-        Closed += (_, _) => { tokenSource.Cancel(); PhotographPreview.Source = null; image?.Dispose(); thumbnails.Clear(); };
+        Unloaded += (_, _) => { tokenSource.Cancel(); PhotographPreview.Source = null; image?.Dispose(); thumbnails.Clear(); };
     }
 
-    private void CloseInspector(object? sender, RoutedEventArgs args) => Close();
+    private void CloseInspector(object? sender, RoutedEventArgs args) => ReturnRequested?.Invoke();
 }
 
 internal sealed record InspectorSection(string Heading, string Content, bool Expanded = false);
@@ -159,14 +178,14 @@ internal sealed record InspectorView(
     {
         if (record is null)
         {
-            return new InspectorView(row.Name, row.MetadataLine,
-                [new("Overview", "There is no stored extraction for this occurrence.", true)], []);
+            return new InspectorView(row.Name, "Observed metadata",
+                [new("Processing evidence", "No stored extraction for this photograph.", true)], []);
         }
         var sections = new List<InspectorSection>
         {
-            new("Overview", $"{row.Path}\n{record.Provider.Name} {record.Provider.Version} · revision {record.Revision}\n" +
+            new("Advanced processing evidence", $"{record.Provider.Name} {record.Provider.Version} · revision {record.Revision}\n" +
                 $"Observed {PhotoArchive.Application.Inventory.ProcessingFeedback.OperationTime(record.ObservedAt)} · {record.Evidence.Count:N0} evidence items\n" +
-                (record.HasEmbeddedMetadata ? "Embedded EXIF, IPTC or XMP found." : "No embedded EXIF, IPTC or XMP reported."), true)
+                (record.HasEmbeddedMetadata ? "Embedded EXIF, IPTC or XMP found." : "No embedded EXIF, IPTC or XMP reported."))
         };
         if (record.Conflicts.Count > 0)
         {
@@ -196,8 +215,8 @@ internal sealed record InspectorView(
             "Unresolved conflicts: " + string.Join(", ", record.Conflicts);
         var diagnostics = record.Issue is null ? "" : "\nExtraction issue: " + record.Issue;
         var companions = string.Join("\n", record.Companions.Select(item => $"{item.Binding}: {item.Path}"));
-        sections.Add(new InspectorSection("Conflicts and extraction diagnostics", conflicts + diagnostics +
-            (companions.Length == 0 ? "" : "\n" + companions), record.Conflicts.Count > 0 || record.Issue is not null));
+        sections.Add(new InspectorSection("Advanced extraction details", conflicts + diagnostics +
+            (companions.Length == 0 ? "" : "\n" + companions), false));
         var raw = record.Evidence.Select(item => new InspectorEvidence(
             $"#{item.Id} · {item.Origin} · {item.Tag.Group}:{item.Tag.Tag} [{item.Repetition}]" +
             (item.Tag.Language is null ? "" : $" · {item.Tag.Language}") +

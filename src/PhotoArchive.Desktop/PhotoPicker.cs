@@ -28,7 +28,6 @@ internal sealed class PhotoPicker : Window
         var previous = new Button { Content = "Previous page" };
         var next = new Button { Content = "Next page" };
         var choose = new Button { Content = "Use photograph", IsEnabled = false };
-        var cancel = new Button { Content = "Cancel", IsCancel = true };
         var status = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var list = new ListBox
         {
@@ -41,10 +40,10 @@ internal sealed class PhotoPicker : Window
         var top = new DockPanel { Children = { find, text } };
         DockPanel.SetDock(find, Dock.Right);
         var bottom = new StackPanel { Spacing = 6, Children = { status,
-            new WrapPanel { ItemSpacing = 6, LineSpacing = 4, Children = { previous, next, choose, cancel } } } };
+            new WrapPanel { ItemSpacing = 6, LineSpacing = 4, Children = { previous, next, choose } } } };
         DockPanel.SetDock(top, Dock.Top);
         DockPanel.SetDock(bottom, Dock.Bottom);
-        Content = new DockPanel { Margin = new Thickness(16), Children = { top, bottom, list } };
+        Content = SetupHelp.WithBack(this, new DockPanel { Margin = new Thickness(16), Children = { top, bottom, list } });
         var query = new PhotoQuery(Sort: PhotoSort.Name);
         var lifetime = new CancellationTokenSource();
         var token = lifetime.Token;
@@ -75,7 +74,6 @@ internal sealed class PhotoPicker : Window
         list.SelectionChanged += (_, _) => choose.IsEnabled = list.SelectedItem is Row;
         list.KeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; Accept(); } };
         choose.Click += (_, _) => Accept();
-        cancel.Click += (_, _) => Close();
         find.Click += async (_, _) => await Load(query with { Path = text.Text ?? "", Offset = 0 });
         previous.Click += async (_, _) => await Load(query with { Offset = query.Offset - query.Size });
         next.Click += async (_, _) => await Load(query with { Offset = query.Offset + query.Size });

@@ -94,7 +94,7 @@ internal sealed class GeographicSearchWindow : Window
             {
                 var id = source.SelectedIndex > 0 ? (Guid?)registered[source.SelectedIndex - 1].Id : null;
                 var result = await store.RebuildGeographyAsync(id, folder.Text?.Trim() ?? "", recursive.IsChecked == true, token);
-                status.Text = $"Cached geography: {result.Updated} updated, {result.Reused} compatible records reused. Originals were not opened.";
+                SetupHelp.Completed(status, $"Cached geography updated · {result.Updated} refreshed, {result.Reused} reused.");
                 await Coverage();
             }
             catch (OperationCanceledException) { status.Text = "Rebuild cancelled. Completed batches persist; repeat to resume."; }

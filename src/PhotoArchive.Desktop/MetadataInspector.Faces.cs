@@ -21,10 +21,10 @@ internal sealed partial class MetadataInspector
         ReviewIdentity.Click += async (_, _) =>
         {
             long? id = FaceChoices.SelectedItem is DetectedFace face ? store.FacialReference(row.Id, face.Id) : null;
-            await new NamedPeopleWindow(store, row.Id, id).ShowDialog(this);
+            await new NamedPeopleWindow(store, row.Id, id).ShowDialog(Owner);
         };
         var cancel=new CancellationTokenSource();Bitmap? photograph=null;Bitmap? crop=null;byte[]? pixels=null;FaceRecord? record=null;var loaded=false;
-        Opened += async (_, _) =>
+        Loaded += async (_, _) =>
         {
             try
             {
@@ -37,21 +37,21 @@ internal sealed partial class MetadataInspector
             catch (OperationCanceledException) { }
             catch (Microsoft.Data.Sqlite.SqliteException) { }
         };
-        Opened+=async(_,_)=>{
+        Loaded +=async(_,_)=>{
             try {
                 record=await Task.Run(()=>store.ReadFace(row.Id),cancel.Token);
                 if(cancel.IsCancellationRequested)return;
                 FaceSummary.Text=record is null?"Faces have not been processed. Choose Detect faces in Process photographs.":
-                    $"Faces: {record.Result.Status} · {record.Result.Faces.Count} detections · {(record.Current?"current":"stale or incompatible; process explicitly to refresh")}\nDetector: {record.Profile.Model}\n"+
+                    $"Faces: {record.Result.Status} · {record.Result.Faces.Count} detections · {(record.Current?"current":"stale or incompatible; process explicitly to refresh")}\n"+
                     "Detection scores are not calibrated probabilities. No faces detected does not prove nobody appears. Private local catalogue; not encrypted by this feature.";
                 if(record?.Result.Issue is { } issue)FaceSummary.Text+="\n"+ProcessingFeedback.Explain(issue);
                 if(record is null)return;
-                if(DataContext is InspectorView view)DataContext=view with {Sections=[..view.Sections,new("Private face-detection provenance",JsonSerializer.Serialize(record,new JsonSerializerOptions {WriteIndented=true}))]};
+                if(DataContext is InspectorView view)DataContext=view with {Sections=[..view.Sections,new("Advanced face detection evidence",JsonSerializer.Serialize(record,new JsonSerializerOptions {WriteIndented=true}))]};
                 FaceChoices.ItemsSource=record.Result.Faces;FaceChoices.IsEnabled=record.Current;
                 FaceChoices.ItemTemplate=new Avalonia.Controls.Templates.FuncDataTemplate<DetectedFace>((face,_)=>new TextBlock {Text=face is null?"":$"Face {record.Result.Faces.ToList().IndexOf(face)+1} · score {face.Score:F3}",TextWrapping=TextWrapping.Wrap});
                 if(FacesTab.IsSelected)await LoadPhotograph();
             }catch(OperationCanceledException){}
-            catch(Exception error)when(error is Microsoft.Data.Sqlite.SqliteException or JsonException){FaceSummary.Text="Face evidence unavailable ("+error.GetType().Name+"). Refresh the catalogue and retry.";}
+            catch(Exception error)when(error is Microsoft.Data.Sqlite.SqliteException or JsonException){FaceSummary.Text="Face evidence unavailable. Refresh the catalogue and retry.";}
         };
         async Task LoadPhotograph()
         {
@@ -82,6 +82,6 @@ internal sealed partial class MetadataInspector
             using var encoded=part.Encode(SKEncodedImageFormat.Png,100);using var stream=new MemoryStream(encoded.ToArray());crop=new(stream);SelectedFacePreview.Source=crop;
             Avalonia.Automation.AutomationProperties.SetHelpText(SelectedFacePreview,"Temporary face preview loaded; no crop is saved.");
         };
-        Closed+=(_,_)=>{cancel.Cancel();FacePhotograph.Photograph=null;SelectedFacePreview.Source=null;photograph?.Dispose();crop?.Dispose();pixels=null;};
+        Unloaded +=(_,_)=>{cancel.Cancel();FacePhotograph.Photograph=null;SelectedFacePreview.Source=null;photograph?.Dispose();crop?.Dispose();pixels=null;};
     }
 }

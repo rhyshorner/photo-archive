@@ -246,12 +246,12 @@ internal sealed class PeopleWindow : Window
         var footer = new StackPanel { Spacing = 4, Children = { status, new Expander { Header = "Discovery and candidate evidence", IsExpanded = false,
             Content = new ScrollViewer { MaxHeight = 130, Content = new StackPanel { Spacing = 6, Children = { provenance, evidence } } } } } };
         var root = new Grid { Margin = new Thickness(12), RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 6, Children = { runPanel, layout, footer } };
-        Grid.SetRow(layout, 1); Grid.SetRow(footer, 2); Content = root;
+        Grid.SetRow(layout, 1); Grid.SetRow(footer, 2); Content = SetupHelp.WithBack(this, root);
         var timer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         timer.Tick += async (_, _) => await Safe(async () =>
         {
             var jobs = await Task.Run(() => store.Jobs().Where(j => j.Kind == JobKind.RecurringPeople).Take(3).ToArray(), token);
-            if (!closed) processing.Text = string.Join("\n", jobs.Select(ProcessingFeedback.Stage));
+            if (!closed) processing.Text = string.Join("\n", jobs.Select(job => ProcessingFeedback.Outcome(job) + " · " + ProcessingFeedback.Results(job)));
         });
         Opened += async (_, _) => { timer.Start(); await Safe(Refresh); };
         Closed += (_, _) => { closed = true; timer.Stop(); lifetime.Cancel(); load?.Cancel(); foreach (var b in bitmaps) b.Dispose(); representativeBitmap?.Dispose(); thumbnails.Clear(); };

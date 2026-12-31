@@ -20,7 +20,7 @@
   </UserControl.Styles>
   <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
     <DockPanel>
-      <Button DockPanel.Dock="Right" Content="View jobs" Click="ShowJobs"/>
+      <Button x:Name="JobsLink" DockPanel.Dock="Right" Content="View jobs" Click="ShowJobs"/>
       <StackPanel Orientation="Horizontal" Spacing="10">
         <Button Content="Back" Click="CancelPlan"/>
         <TextBlock Classes="section" Text="Process photographs" VerticalAlignment="Center"/>

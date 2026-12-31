@@ -118,9 +118,7 @@ internal sealed class PrivateReviewWindow : Window
             attribution, suggestionsPanel, advanced]);
         form.Margin = new Thickness(0, 0, 10, 0);
         var scroll = new ScrollViewer { Content = form, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
-        var done = new Button { Content = "Close" };
-        done.Click += (_, _) => Close();
-        actions.Children.AddRange([overwrite, new WrapPanel { ItemSpacing = 8, Children = { save, done } }]);
+        actions.Children.AddRange([overwrite, save]);
         var editor = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 10, Children = { scroll, actions } };
         Grid.SetRow(actions, 1);
         var layout = new Grid { Margin = new Thickness(18), RowDefinitions = new RowDefinitions("Auto,*,Auto"),
@@ -248,8 +246,8 @@ internal sealed class PrivateReviewWindow : Window
         if (displayed is null) return;
         var rejected = reviewed is { Rejected: true } && reviewed.Provenance == displayed.RejectionProvenance;
         reject.IsEnabled = !rejected;
-        suggestionState.Text = rejected ? $"AI suggestion #{displayed.Id} rejected privately." :
-            $"AI suggestion #{displayed.Id} available. Reject saves a private decision about this AI text only. It replaces any previous review. Context suggestions are separate.";
+        suggestionState.Text = rejected ? $"AI suggestion rejected privately." :
+            $"AI suggestion available. Reject saves a private decision about this AI text only. It replaces any previous review. Context suggestions are separate.";
     }
 
     private void ApplySuggestion(TextBox target, string? text, string name)
@@ -272,7 +270,7 @@ internal sealed class PrivateReviewWindow : Window
         provenance = value.Rejected ? "manual correction of rejected review" : value.Provenance;
         overwrite.IsChecked = false;
         overwrite.IsVisible = true;
-        reviewStatus.Text = $"{(value.Revision != hit.Revision ? "Historical review" : value.Rejected ? "Rejected" : "Confirmed private review")} · {PhotoArchive.Application.Inventory.ProcessingFeedback.OperationTime(value.ReviewedAt)}\n{value.Provenance}";
+        reviewStatus.Text = $"{(value.Revision != hit.Revision ? "Historical review" : value.Rejected ? "Rejected" : "Confirmed private review")} · {PhotoArchive.Application.Inventory.ProcessingFeedback.OperationTime(value.ReviewedAt)}";
         dirty = false;
         if (value.Rejected) reviewStatus.Text += "\nTo correct this, edit the fields, explicitly replace the previous review and save. Earlier decisions remain in history.";
         UpdateRejection();
@@ -372,7 +370,7 @@ internal sealed class PrivateReviewWindow : Window
                 throw;
             }
             LoadReview(result);
-            status.Text = rejected ? "Rejection saved privately." : "Private changes saved. Your photograph and metadata file are unchanged.";
+            SetupHelp.Completed(status, rejected ? "Private review saved · suggestion rejected." : "Private review saved. Your photograph and XMP are unchanged.");
             await ReadHistoryAsync(0);
         });
     }
@@ -433,7 +431,7 @@ internal sealed class PrivateReviewWindow : Window
         dirty = title.Text != first.Title || description.Text != first.Description || headline.Text != first.Headline ||
             keywords.Text != string.Join(", ", first.Keywords);
         await ReadHistoryAsync(0);
-        status.Text = $"Shared attribution confirmed for {saved.Count} photographs.";
+        SetupHelp.Completed(status, $"Shared attribution confirmed for {saved.Count} photographs.");
 
     }
 }

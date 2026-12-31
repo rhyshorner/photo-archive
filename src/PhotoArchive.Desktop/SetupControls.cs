@@ -22,6 +22,20 @@ internal static class SetupHelp
         return button;
     }
 
+    public static Control WithBack(Window window, Control content)
+    {
+        var back = Back(window);
+        back.Margin = new Thickness(12, 10, 12, 4);
+        DockPanel.SetDock(back, Dock.Top);
+        return new DockPanel { Children = { back, content } };
+    }
+
+    public static void Completed(TextBlock status, string message)
+    {
+        AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
+        status.Text = "✓ " + message;
+    }
+
     public static Button Explain(string title, string text)
     {
         var button = new Button { Content = "?  " + title, Padding = new Thickness(9, 4) };

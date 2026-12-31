@@ -132,7 +132,7 @@ internal sealed class GeographicMapWindow : Window
         var side=new Grid {RowDefinitions=new("Auto,*,Auto,Auto"),Margin=new Thickness(8,0,0,0)};side.Children.Add(new TextBlock{Text="Photographs on this page",FontWeight=FontWeight.SemiBold});Grid.SetRow(list,1);side.Children.Add(list);
         var paging=new WrapPanel {Children={previous,next,inspect}};Grid.SetRow(paging,2);side.Children.Add(paging);Grid.SetRow(selected,3);side.Children.Add(selected);
         var body=new Grid {ColumnDefinitions=new("*,360")};body.Children.Add(map);Grid.SetColumn(side,1);body.Children.Add(side);
-        var root=new Grid {Margin=new Thickness(12),RowDefinitions=new("Auto,*")};root.Children.Add(header);Grid.SetRow(body,1);root.Children.Add(body);Content=root;
+        var root=new Grid {Margin=new Thickness(12),RowDefinitions=new("Auto,*")};root.Children.Add(header);Grid.SetRow(body,1);root.Children.Add(body);Content = SetupHelp.WithBack(this, root);
         Opened+=async(_,_)=>{
             try {registered=await Task.Run(()=>store.Sources());source.ItemsSource=new[]{"All sources"}.Concat(registered.Select(s=>s.Name)).ToArray();source.SelectedIndex=0;await RefreshPlaces();
                 ready=true;_ = Load();
