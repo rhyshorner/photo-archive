@@ -92,7 +92,22 @@ internal sealed partial class ProcessingPanel : UserControl
         };
         Recursive.IsCheckedChanged += (_, _) => Refresh();
         Force.IsCheckedChanged += (_, _) => Refresh();
-        Models.SelectionChanged += (_, _) => Refresh();
+        Models.SelectionChanged += (_, _) =>
+        {
+            if (updating || Models.SelectedIndex < 0) return;
+            var prefs = WorkspacePreferences.Active;
+            var settings = prefs.LocalAi ?? new LocalAiSettings();
+            try
+            {
+                WorkspacePreferences.Save(main.Model.Workspace, prefs with { LocalAi = settings with { Model = SelectedModel } });
+                Refresh();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InventoryPolicyException)
+            {
+                Start.IsEnabled = false;
+                Status.Text = "Could not save the description model. Check workspace access.";
+            }
+        };
         Minutes.TextChanged += (_, _) => Refresh();
         Metres.TextChanged += (_, _) => Refresh();
         SizeChanged += (_, _) =>
@@ -144,7 +159,7 @@ internal sealed partial class ProcessingPanel : UserControl
         SetFolder(selected, relative);
         Recursive.IsChecked = recursive;
         Force.IsChecked = false;
-        Models.SelectedIndex = 0;
+        SelectSavedModel();
         Minutes.Text = "10";
         Metres.Text = "250";
         requested.Clear();
@@ -239,13 +254,34 @@ internal sealed partial class ProcessingPanel : UserControl
         finally { if (checking == operation) { checking = null; Status.Stop(); } }
     }
 
+    private string? SelectedModel => Models.SelectedIndex switch
+    {
+        0 => OllamaDescriptionProvider.StandardModel,
+        1 => OllamaDescriptionProvider.LightweightModel,
+        _ => null
+    };
+
+    private void SelectSavedModel()
+    {
+        var settings = WorkspacePreferences.Active.LocalAi ?? new LocalAiSettings();
+        var previous = updating;
+        updating = true;
+        Models.SelectedIndex = settings.Model switch
+        {
+            OllamaDescriptionProvider.StandardModel => 0,
+            OllamaDescriptionProvider.LightweightModel => 1,
+            _ => 2
+        };
+        updating = previous;
+    }
+
     private async Task<Plan> CheckAsync(CancellationToken token)
     {
         var selected = source!;
         var path = folder;
         var recursive = Recursive.IsChecked == true;
         var force = Force.IsChecked == true;
-        var tag = Models.SelectedIndex == 0 ? OllamaDescriptionProvider.StandardModel : OllamaDescriptionProvider.LightweightModel;
+        var tag = SelectedModel;
         TemporalLocationPolicy? policy = null;
         if (requested.Contains(JobKind.TemporalLocation))
         {
@@ -291,16 +327,18 @@ internal sealed partial class ProcessingPanel : UserControl
             if (Options[kind].Key is not { } key) continue;
             if (key == Ollama)
             {
-                using var provider = new OllamaDescriptionProvider(timeout: TimeSpan.FromSeconds(3));
-                var result = await provider.InspectAsync(tag, token);
-                if (result.Status == InferenceStatus.Success) local = result.Model;
-                if (local is null) problems[kind] = "Start the approved local service and model, or choose another operation.";
+                var settings = WorkspacePreferences.Active.LocalAi ?? new LocalAiSettings();
+                var executable = settings.Approval?.Executable ?? Candidates(Ollama, main.Model.Workspace, AppContext.BaseDirectory).FirstOrDefault(File.Exists);
+                var result = await main.Model.LocalAi.CheckAsync(settings with { Model = tag }, executable,
+                    settings.AutoStart && tag is not null && !coverage.Busy, () => Status.Start("Starting local AI…"), token);
+                local = result.Model;
+                if (local is null) problems[kind] = result.Message + " · Open Components.";
                 continue;
             }
             var location = ComponentPanel.ConfiguredPath(key);
             if (ComponentPanel.NeedsRestart(key, location))
             {
-                problems[kind] = "Settings saved. Activate these tools in Components.";
+                problems[kind] = "Settings saved. Open Components to check activation.";
                 continue;
             }
             var host = Path.Combine(AppContext.BaseDirectory, "PhotoArchive.Desktop.exe");
@@ -308,7 +346,7 @@ internal sealed partial class ProcessingPanel : UserControl
             if (!check.Valid || !ComponentPanel.Active(main.Model, key))
                 problems[kind] = check.State switch
                 {
-                    ComponentState.Missing => $"Missing {ComponentPanel.ToolName(key)}. Choose and activate the tool in Components.",
+                    ComponentState.Missing => $"Missing {ComponentPanel.ToolName(key)}. Choose the tool in Components.",
                     ComponentState.Unsupported => "Unsupported on this computer. " + check.Message,
                     ComponentState.Invalid => "Invalid configuration. " + check.Message,
                     _ => "Check and activate this tool in Components."
@@ -484,6 +522,7 @@ internal sealed partial class ProcessingPanel : UserControl
     }
     public void Recheck()
     {
+        SelectSavedModel();
         if (source is not null) source = main.Model.Sources.FirstOrDefault(s => s.Id == source.Id && s.Binding == source.Binding);
         Review.ScrollToHome();
         CheckAgain(null, new());

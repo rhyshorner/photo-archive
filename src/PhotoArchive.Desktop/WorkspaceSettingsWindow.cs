@@ -28,7 +28,7 @@ internal sealed class WorkspaceSettingsWindow : Window
         Avalonia.Automation.AutomationProperties.SetName(visual, "Concurrent visual reads");
         var setup = new Button { Content = prefs.Draft is null ? "Guided setup" : "Resume setup" };
         setup.Click += (_, _) => { GuidedSetup = true; Close(); };
-        var status = new TextBlock { TextWrapping = TextWrapping.Wrap, Text = "Optional installed components can be configured here. Activate saved tools in Components. Restart to apply speed changes." };
+        var status = new TextBlock { TextWrapping = TextWrapping.Wrap, Text = "Components checks saved tools and activates them when Jobs is idle. Restart to apply speed changes." };
         var capability = new TextBlock { TextWrapping = TextWrapping.Wrap, Text = "Checking local capabilities…" };
         var components = new StackPanel { Spacing = 6 }; var fields = new Dictionary<string, TextBox>();
         foreach (var (key, label) in WorkspacePreferences.ComponentNames)
@@ -60,7 +60,7 @@ internal sealed class WorkspaceSettingsWindow : Window
                 var exists = fileComponent ? File.Exists(effective) : Directory.Exists(effective);
                 var ready = key switch
                 {
-                    "PHOTOARCHIVE_EXIFTOOL" => false,
+                    "PHOTOARCHIVE_EXIFTOOL" => model.CanExtract,
                     "PHOTOARCHIVE_CLIP_MODEL" => model.Semantic is not null,
                     "PHOTOARCHIVE_OCR_DATA" => model.Ocr is not null,
                     "PHOTOARCHIVE_FACE_MODEL" => model.Faces is not null,
@@ -120,8 +120,9 @@ internal sealed class WorkspaceSettingsWindow : Window
                     paths[key] = path;
                 }
                 if (!string.IsNullOrWhiteSpace(backup.Text) && (!Path.IsPathFullyQualified(backup.Text) || !Directory.Exists(backup.Text))) throw new InventoryPolicyException("Select an existing backup folder.");
-                var selected = new WorkspacePreferences((ExperienceMode)mode.SelectedIndex, theme.SelectedItem as string ?? "System", current.WelcomeCompleted, paths, (int)(hash.Value ?? 1), (int)(visual.Value ?? 1), backup.Text, current.Draft);
-                WorkspacePreferences.Save(model.Workspace, selected); model.RefreshExperience(); ApplyTheme(); status.Text = "Settings saved. Activate tools in Components. Restart to apply speed changes.";
+                var selected = new WorkspacePreferences((ExperienceMode)mode.SelectedIndex, theme.SelectedItem as string ?? "System", current.WelcomeCompleted, paths, (int)(hash.Value ?? 1), (int)(visual.Value ?? 1), backup.Text, current.Draft, current.LocalAi);
+                WorkspacePreferences.Save(model.Workspace, selected); model.RefreshExperience(); ApplyTheme(); status.Text = "Settings saved. Restart to apply speed changes.";
+                if (changed.Length > 0) { ShowTools = true; Close(); }
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InventoryPolicyException or ArgumentException) { status.Text = e is InventoryPolicyException ? e.Message : "Settings could not be saved. Check the workspace and component paths."; }
             catch (OperationCanceledException) { }
@@ -145,7 +146,7 @@ internal sealed class WorkspaceSettingsWindow : Window
             new TextBlock { Text = "Colour theme", FontWeight = FontWeight.SemiBold }, theme,
             new Expander { Header = "Local hardware and installed capabilities", Content = capability }) };
         var local = new TabItem { Header = "Local components", Content = Section(
-            new TextBlock { Text = "Choose components already installed by your supplier. These optional tools run locally. Only save a trusted ExifTool executable. Saving runs its version check. Activate saved changes in Components, then use Process photographs to analyse your library.", TextWrapping = TextWrapping.Wrap }, components,
+            new TextBlock { Text = "Choose trusted local installations. Saving runs the ExifTool version check. Start analysis separately in Process photographs.", TextWrapping = TextWrapping.Wrap }, components,
             new TextBlock { Text = "Check processing in Jobs. Not started means photographs still need analysis. Completed means the selected stage finished; missing dates or locations may simply be absent from the photograph. Completed with warnings or errors needs review. Failed means that stage could not finish; read its message before retrying.", TextWrapping = TextWrapping.Wrap }) };
         var storage = new TabItem { Header = "Backups & speed", Content = Section(
             new TextBlock { Text = "Privacy and backups", FontWeight = FontWeight.SemiBold },

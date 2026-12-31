@@ -6,7 +6,7 @@ Settings controls how PhotoArchive presents its tools and which local capabiliti
 2. Set **Experience mode** to **Simple** for the main library workflows. **Advanced** exposes specialist tools. **Developer** includes technical evidence.
 3. Select **Colour theme** and choose System, Light or Dark to suit your display.
 4. Select **Save workspace settings**. Read the saved-status message.
-5. Choose **Go to Components**, then **Activate saved tools**. Restart for speed changes.
+5. Check readiness in **Components**. Saved tools activate when Jobs is idle. Restart for speed changes.
 
 **What to expect** — settings apply to the current workspace. Saving a preference does not start an analysis job.
 

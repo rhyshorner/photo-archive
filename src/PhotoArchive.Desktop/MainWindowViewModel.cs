@@ -13,6 +13,7 @@ internal sealed class MainWindowViewModel(InventoryService? service, string work
     DesktopWorkers? tools = null) : INotifyPropertyChanged
 {
     public Func<Dictionary<string, string>, Task>? Activate { get; set; }
+    public PhotoArchive.Infrastructure.AiExperiments.LocalAiRuntime LocalAi { get; } = new();
     public void ReplaceTools(DesktopWorkers replacement)
     {
         tools = replacement;

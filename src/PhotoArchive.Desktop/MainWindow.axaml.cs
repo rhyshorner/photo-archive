@@ -75,6 +75,9 @@ internal sealed partial class MainWindow : Window
         lastOverview = Model.Overview;
         if (previous is null || previous.ActiveJobs != 0 && lastOverview.ActiveJobs == 0)
             await CheckRecoveryAsync(store);
+        if (previous is { ActiveJobs: > 0 } && lastOverview.ActiveJobs == 0 && Model.Tab == 10 &&
+            components is { PendingActivation: true, Busy: false })
+            await components.RefreshAsync();
         if (previous is not null && previous != lastOverview &&
             (lastOverview.ActiveJobs == 0 || previous.Candidates == 0 && lastOverview.Candidates > 0))
         {
@@ -158,11 +161,8 @@ internal sealed partial class MainWindow : Window
         processing.Open(from, source, folder, focus, recursive, retry);
     }
 
-    internal void OpenProcessingComponents()
-    {
-        ReturnToPlan.IsVisible = true;
-        Model.Tab = 10;
-    }
+    private int componentOrigin;
+    internal void OpenProcessingComponents() => Model.Tab = 10;
 
     internal void SearchPhotos()
     {
@@ -170,7 +170,7 @@ internal sealed partial class MainWindow : Window
         gallery?.FocusSearch();
     }
 
-    private void ResumePlan(object? sender, RoutedEventArgs e) => Model.Tab = 14;
+    private void ResumePlan(object? sender, RoutedEventArgs e) => Model.Tab = componentOrigin;
     private async void OpenSettings(object? sender, RoutedEventArgs args) => await ShowSettingsAsync(false);
     internal async Task ShowSettingsAsync(bool manual)
     {
@@ -307,7 +307,14 @@ internal sealed partial class MainWindow : Window
     {
         if (!ReferenceEquals(sender, args.Source) || DataContext is not MainWindowViewModel) return;
         UpdateNavigation();
-        if (Sections.SelectedIndex != 10) ReturnToPlan.IsVisible = false;
+        if (Sections.SelectedIndex == 10)
+        {
+            componentOrigin = args.RemovedItems.OfType<TabItem>().Select(item => Sections.Items.IndexOf(item))
+                .FirstOrDefault(index => index >= 0 && index != 10);
+            ReturnToPlan.Content = componentOrigin == 14 ? "Back to processing plan" : "Back";
+            ReturnToPlan.IsVisible = true;
+        }
+        else ReturnToPlan.IsVisible = false;
         if (Sections.SelectedIndex == 14) processing?.Recheck();
         if (Sections.SelectedIndex == 3 && Model.Descriptions is SqliteCatalogue database)
         {

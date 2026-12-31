@@ -49,6 +49,7 @@
                 <ComboBox x:Name="Models" SelectedIndex="0" AutomationProperties.Name="Description model">
                   <ComboBoxItem Content="Standard · Qwen3-VL 4B"/>
                   <ComboBoxItem Content="Lightweight · Qwen3-VL 2B (experimental)"/>
+                  <ComboBoxItem Content="Choose a model"/>
                 </ComboBox>
               </StackPanel>
               <StackPanel x:Name="TemporalSettings" Spacing="6">

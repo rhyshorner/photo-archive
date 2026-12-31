@@ -6,6 +6,10 @@
       <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Dark">
           <SolidColorBrush x:Key="LibraryBackground">#191B1E</SolidColorBrush>
+          <SolidColorBrush x:Key="LibraryReady">#83D7A3</SolidColorBrush>
+          <SolidColorBrush x:Key="LibraryAttention">#FFD083</SolidColorBrush>
+          <SolidColorBrush x:Key="LibraryUnavailable">#FF9999</SolidColorBrush>
+          <SolidColorBrush x:Key="LibraryChecking">#94C8FF</SolidColorBrush>
           <SolidColorBrush x:Key="LibrarySurface">#23262B</SolidColorBrush>
           <SolidColorBrush x:Key="LibraryLine">#373B42</SolidColorBrush>
           <SolidColorBrush x:Key="LibraryMuted">#B3BAC4</SolidColorBrush>
@@ -14,6 +18,10 @@
         </ResourceDictionary>
         <ResourceDictionary x:Key="Light">
           <SolidColorBrush x:Key="LibraryBackground">#FAFAFB</SolidColorBrush>
+          <SolidColorBrush x:Key="LibraryReady">#176D3B</SolidColorBrush>
+          <SolidColorBrush x:Key="LibraryAttention">#8B5000</SolidColorBrush>
+          <SolidColorBrush x:Key="LibraryUnavailable">#B02C33</SolidColorBrush>
+          <SolidColorBrush x:Key="LibraryChecking">#215FA7</SolidColorBrush>
           <SolidColorBrush x:Key="LibrarySurface">#F0F1F3</SolidColorBrush>
           <SolidColorBrush x:Key="LibraryLine">#D5DAE0</SolidColorBrush>
           <SolidColorBrush x:Key="LibraryMuted">#535D69</SolidColorBrush>

@@ -6,16 +6,22 @@ Open **Components** from the sidebar. **Guided setup** opens the first-run steps
 
 Choose **Use installed** to reference a validated installation in place. **Check and use** verifies a discovered map pack or runs an approved ExifTool version check. **Advanced configuration** opens the detailed settings. A launch setting takes precedence over saved values. Use **Check again** if an external installation becomes unavailable.
 
-Choose **Configure verified tools** to select the checked installations together. Tools needing separate approval stay unselected. **Component details** includes the file or folder picker, technical information and notices. Guided setup saves and activates verified choices on completion. On the main Components page, choose **Activate saved tools** once Jobs is idle. If a check fails, correct the files and choose **Check again**. Processing remains separate.
+Each row shows a name, status and relevant actions. Green ✓ means ready, amber ! needs attention, red × means unavailable, blue ◷ means checking or starting and grey ○ means disabled. **Component details** contains paths, versions, diagnostics and notices. Use **Back** to return to the previous screen. A processing plan checks readiness again on return.
+
+**Configure verified tools** selects validated installations together. New executable trust requires approval. Guided setup activates verified selections on completion. Components applies saved changes when Jobs is idle. If jobs are active, finish them and use **Check again** or **Activate saved tools**. Processing remains separate.
 
 **Read text inside photographs** uses the included reader and the approved English data. Select **Import English data** to copy an existing `eng.traineddata` into this workspace, or select the folder to use it in place. When no reusable installation is found, **Download English data** displays the exact source, size, licence and digest before asking for permission. You can transfer the same [English data](https://github.com/tesseract-ocr/tessdata_fast/tree/87416418657359cb625c412a48b6e1d6d41c29bd) from another machine. The offline import runs the same checks.
 
-Visual search needs the approved CLIP folder with its models and vocabulary. Recurring faces need both the approved YuNet and SFace files. Maps need prepared data packs. For descriptions, start your approved local Ollama service with cloud disabled and a supported Qwen3-VL model. PhotoArchive checks the existing service and store. Keep face files and reviewed identity data private.
+Visual search needs the approved CLIP folder with its models and vocabulary. Recurring faces need both the approved YuNet and SFace files. Maps need prepared data packs. Keep face files and reviewed identity data private.
+
+Under **Private descriptions**, choose an installed Qwen3-VL 4B or 2B model. **Reconnect** checks the local service and model. If Ollama is stopped, choose **Start local AI**. On first use, select the existing model folder and approve the trusted executable. PhotoArchive checks its SHA-256 before each launch and starts it on loopback with cloud disabled. A changed executable requires fresh approval through **Component details**.
+
+**Start automatically when descriptions are requested** is off by default. Enable it in **Component details** after approval to start the service when a description plan needs it. Starting the service never starts analysis or downloads a model. For an independently started service, check its offline configuration before use.
 
 1. Open **Components**, then **Advanced configuration** for the **Local components** tab.
 2. Ask your supplier which approved components are already installed. Use the labelled **Browse** buttons to select the supplied files or folders.
 3. Read the status beneath each component. **Not configured** means you can choose an optional installed component. **Configured but unavailable** means its path needs attention. **Available and ready** means the running application can use it. Check each saved path in Components.
-4. Select **Save workspace settings**, then **Go to Components** and **Activate saved tools**.
+4. Select **Save workspace settings** and check readiness in **Components**.
 5. Open **Process photographs** and enable only the feature you want to try on a small source.
 
 **What to expect** — installed components make their related processing options available. Saving a path alone does not process existing photographs. Open **Jobs** to check processing separately. Not started requires processing, Completed means that stage finished, and Failed requires reading its message before retrying. Warnings and limited information need review.

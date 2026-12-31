@@ -1,5 +1,13 @@
 # PhotoArchive programme checkpoint
 
+## Phase 15B · Onboarding, Components and local AI · 31 December 2026
+
+The [master checklist](phase-15-master-checklist.md#15b-evidence) records all 58 Phase 15B changes, with 52 verified and six awaiting further verification. Overall coverage is 97 of 412. The 10 unresolved Phase 15A entries remain open. The baseline was clean at `1086043`.
+
+Setup now offers all and minimal selections. Components shows compact readiness rows, activates verified changes while idle and returns to the originating screen. Local AI supports explicit approval and optional startup when a description plan requires it. The local executable is checked against the approved digest before launch. The desktop reconnected to the existing service. Startup was exercised with a simulated service.
+
+Release, three architecture tests, 76 focused tests and seven focused retests passed. Isolated desktop checks covered draft resume, skip, both themes, constrained setup, keyboard focus, details, navigation, activation and the paused-job guard. Cleanup retained the desktop and approximately 15.14 GiB. RC2–RC5 manifests matched. Phase 15C and RC6 qualification remain pending.
+
 ## Phase 15A · Owner acceptance corrections · 31 December 2026
 
 The [Phase 15 master checklist](phase-15-master-checklist.md) tracks 412 requirements. The RC5 baseline was clean on `main` at `9ef15ba`, including qualifying implementation `0fceef7`. Phase 15A covers image compatibility, analytical coverage, retry, geographic diagnostics and face statistics. The [evidence and limitations](phase-15-master-checklist.md#15a-evidence) record 45 verified checks and 10 unresolved findings out of 55. The owner’s 1,245-photograph workspace was excluded from testing.

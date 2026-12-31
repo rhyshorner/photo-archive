@@ -1,6 +1,5 @@
 using System.Runtime.InteropServices;
 using Microsoft.ML.OnnxRuntime;
-using PhotoArchive.Application.AiExperiments;
 using PhotoArchive.Infrastructure.Geography;
 using PhotoArchive.Infrastructure.Metadata;
 
@@ -170,19 +169,9 @@ public static class LocalComponents
 
     private static async Task<ComponentCheck> InspectOllamaAsync(string? location, CancellationToken token)
     {
-        using var local = new OllamaDescriptionProvider(timeout: TimeSpan.FromSeconds(3));
-        var available = new List<LocalModel>();
-        foreach (var tag in new[] { OllamaDescriptionProvider.StandardModel, OllamaDescriptionProvider.LightweightModel })
-        {
-            var result = await local.InspectAsync(tag, token).ConfigureAwait(false);
-            token.ThrowIfCancellationRequested();
-            if (result is { Status: InferenceStatus.Success, Model: { } model }) available.Add(model);
-            if (result.Status is InferenceStatus.ProviderUnavailable or InferenceStatus.Timeout) break;
-        }
-        if (available.Count == 0)
-            return new(location is null ? ComponentState.Missing : ComponentState.Invalid, location,
-                "Start your local Ollama service with cloud disabled and an approved Qwen3-VL vision model. Retry to check.");
-        var names = available.Select(m => m.Model == OllamaDescriptionProvider.StandardModel ? "Standard 4B" : "Lightweight 2B");
-        return new(ComponentState.Validated, location, "Local service responding · " + string.Join(", ", names), available.Min(m => m.StorageBytes));
+        var status = await new LocalAiRuntime().CheckAsync(new(), location, false, null, token).ConfigureAwait(false);
+        return new(status.Model is not null ? ComponentState.Validated :
+            status.State == RuntimeState.Unavailable ? ComponentState.Missing : ComponentState.Invalid,
+            location, status.Message, status.Model?.StorageBytes);
     }
 }

@@ -13,7 +13,7 @@ Processing builds the information that search and review use. **Discovery** find
 
 The linked results summary counts each photo once across operations that saved a photo reference. Mixed means at least one success and one issue. The summary excludes work without a link, including metadata reading and some reused results. **View affected photographs** shows matching revisions. Skipped work can include reused results, so zero new matches can still leave existing duplicate groups in the library.
 
-**Review retry plan** shows the folder and failed operations. Check access and activate missing tools first. A retry checks the same folder with current settings and can reuse valid work. Unsupported formats and decoding limits can still exclude pictures. Check all prerequisites and explicitly start the plan when ready. Operation times show the local date, time and UTC offset. Capture dates keep the evidence from the photograph.
+**Review retry plan** shows the folder and failed operations. Check access and missing tools first. Returning from Components refreshes readiness. A retry checks the same folder with current settings and can reuse valid work. Unsupported formats and decoding limits can still exclude pictures. Check all prerequisites and explicitly start the plan when ready. Operation times show the local date, time and UTC offset. Capture dates keep the evidence from the photograph.
 
 Try a folder with fewer than 20 copies first. Image analysis can take longer than discovery. Optional operations can use considerable processor time. Leave force/rebuild options off for normal incremental use, where existing valid results are reused.
 

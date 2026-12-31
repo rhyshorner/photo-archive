@@ -44,7 +44,8 @@ internal sealed class ComponentPanel : UserControl
     private readonly StackPanel rows = new() { Spacing = 10 };
     private readonly SetupActivity status = new();
     private readonly TextBlock totals = Label("", "");
-    private readonly TextBlock summary = Label("");
+    private RuntimeStatus? ai;
+    private LocalAiSettings AiSettings => WorkspacePreferences.Active.LocalAi ?? new();
     private readonly Button configure = new() { Content = "Configure verified tools", IsVisible = false };
     private readonly WrapPanel commands = new() { ItemSpacing = 8, LineSpacing = 5 };
     private readonly HashSet<string> trustAgain = [];
@@ -76,11 +77,11 @@ internal sealed class ComponentPanel : UserControl
         }
     }
 
-    private bool Selected(string key) => !string.IsNullOrWhiteSpace(Effective(key)) || key == Ollama;
+    private bool Selected(string key) => key == Ollama ? AiSettings.Model is not null : !string.IsNullOrWhiteSpace(Effective(key));
     private bool Ready(string key) => checks.GetValueOrDefault(key)?.Valid == true && Selected(key);
     public bool HasUnverifiedSelections => keys.Any(k => changes.ContainsKey(k) && !Ready(k));
     public bool CameraReady => Ready(Exif);
-    private bool PendingActivation => keys.Any(k => Ready(k) && NeedsActivation(k));
+    internal bool PendingActivation => keys.Any(k => Ready(k) && NeedsActivation(k) || !Selected(k) && NeedsRestart(k));
     public IEnumerable<string> Group(ToolGroup group) => keys.Where(k =>
         (!Ready(k) || k == Facial && !Ready(Face) ? ToolGroup.NeedsSetup : NeedsActivation(k) ? ToolGroup.Pending : ToolGroup.Active) == group)
         .Select(k => Details[k].Title + (group == ToolGroup.NeedsSetup ? " · " + StateText(k) : ""));
@@ -99,9 +100,10 @@ internal sealed class ComponentPanel : UserControl
         activate.Classes.Add("accent");
         var title = Label("Components", "section");
         title.IsVisible = !guided;
-        var intro = Label("Checking and activating tools won’t process your photos. Use Process photographs when you’re ready.");
+        var intro = Label("Start analysis separately in Process photographs.");
+        intro.IsVisible = !guided;
         var heading = new StackPanel { Spacing = 6, Children = { title, intro, commands, status, cancel, totals } };
-        var body = new StackPanel { Spacing = 12, Margin = new Thickness(0, 8, 10, 8), Children = { summary, rows, new Expander { Header = "About this computer", Content = hardware } } };
+        var body = new StackPanel { Spacing = 12, Margin = new Thickness(0, 8, 10, 8), Children = { rows, new Expander { Header = "About this computer", Content = hardware } } };
         var output = new ScrollViewer { Content = body, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
         var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Children = { heading, output } };
         Grid.SetRow(output, 1);
@@ -113,7 +115,7 @@ internal sealed class ComponentPanel : UserControl
         manual.Click += (_, _) => OpenManual?.Invoke();
         configure.Click += async (_, _) => await RunAsync("Configuring verified tools…", async token =>
         {
-            var candidates = checks.Where(p => p.Value.Valid && !Selected(p.Key) && p.Value.Location is not null)
+            var candidates = checks.Where(p => p.Key != Ollama && p.Value.Valid && !Selected(p.Key) && p.Value.Location is not null)
                 .ToDictionary(p => p.Key, p => p.Value.Location!);
             int done = 0;
             foreach (var (key, path) in candidates)
@@ -127,6 +129,7 @@ internal sealed class ComponentPanel : UserControl
             if (guided) foreach (var (key, path) in candidates) changes[key] = path;
             else SavePaths(candidates);
             status.Text = SavedMessage;
+            if (!guided) await ApplyWhenIdleAsync(token);
         });
         activate.Click += async (_, _) =>
         {
@@ -152,7 +155,7 @@ internal sealed class ComponentPanel : UserControl
     }
 
     private string? Saved(string key) => changes.GetValueOrDefault(key) ?? WorkspacePreferences.Active.Components?.GetValueOrDefault(key);
-    private string? Effective(string key) => WorkspacePreferences.IsEnvironmentOverride(key)
+    private string? Effective(string key) => key == Ollama ? AiSettings.Approval?.Executable : WorkspacePreferences.IsEnvironmentOverride(key)
         ? Environment.GetEnvironmentVariable(key) : Saved(key) ?? Environment.GetEnvironmentVariable(key);
 
     public async Task RefreshAsync(IEnumerable<string>? selected = null)
@@ -177,18 +180,24 @@ internal sealed class ComponentPanel : UserControl
                 var candidate = await Task.Run(() => Candidates(key, model.Workspace, AppContext.BaseDirectory)
                     .FirstOrDefault(p => IsFile(key) || key == Ollama ? File.Exists(p) : Directory.Exists(p)), token);
                 if (!configured) path = candidate;
+                if (key == Ollama)
+                {
+                    await CheckAiAsync(path, false, token);
+                    continue;
+                }
                 var check = await Task.Run(() => InspectAsync(key, path, host, configured && !trustAgain.Contains(key), token), token);
                 token.ThrowIfCancellationRequested();
+                if (!configured && Saved(key) is null && key == Ocr && check.Valid && path == EnglishData.Folder(model.Workspace))
+                {
+                    if (guided) changes[key] = path;
+                    else SavePaths(new() { [key] = path });
+                }
                 if (configured && !check.Valid && candidate is not null && !candidate.Equals(path, StringComparison.OrdinalIgnoreCase))
                     alternatives[key] = candidate;
                 checks[key] = check;
             }
-            status.Text = keys.Length switch
-            {
-                0 => "Browsing is ready. No optional components selected.",
-                1 => "Checked 1 of 1 tool. Review the result below.",
-                _ => $"Checked {keys.Length} of {keys.Length} tools. Choose which to configure."
-            };
+            status.Text = keys.Length == 0 ? "Browsing is ready." : "";
+            if (!guided) await ApplyWhenIdleAsync(token);
         });
     }
 
@@ -232,26 +241,24 @@ internal sealed class ComponentPanel : UserControl
         ? Environment.GetEnvironmentVariable(key)
         : WorkspacePreferences.Active.Components?.GetValueOrDefault(key) ?? Environment.GetEnvironmentVariable(key);
 
-    private string SavedMessage => guided ? "Your selections will be saved when setup finishes." : "Saved. Choose Activate saved tools to apply changes.";
+    private string SavedMessage => guided ? "Saved when setup finishes." : "Saved.";
     private bool NeedsActivation(string key) => NeedsRestart(key) || !Active(key) && (key != Facial || model.Facial is null);
     private string StateText(string key)
     {
-        var source = changes.ContainsKey(key) ? "Selected · " : Selected(key) && key != Ollama ? "Configured · " : "";
-        if (!Selected(key) && NeedsRestart(key)) return "Removal saved · awaiting activation";
-        if (checking == key) return source + "Checking…";
-        if (!checks.TryGetValue(key, out var check)) return source + "Not checked";
+        if (checking == key) return key == Ollama && ai?.State == RuntimeState.Starting ? "Starting" : "Checking";
+        if (key == Ollama) return ai?.Message ?? "Checking";
+        if (!Selected(key) && NeedsRestart(key)) return "Removal awaiting activation";
+        if (!checks.TryGetValue(key, out var check)) return "Checking";
         return check.State switch
         {
-            ComponentState.Validated when !Selected(key) => "Verified · choose Use installed",
-            ComponentState.Validated when key == Facial && !Ready(Face) => source + "Verified · also configure face detection",
-            ComponentState.Validated when NeedsActivation(key) => changes.ContainsKey(key) ? "Selected · activates when setup finishes" : "Configured · awaiting activation",
-            ComponentState.Validated => "Active · verified",
+            ComponentState.Validated when !Selected(key) => "Available · choose Use installed",
+            ComponentState.Validated when key == Facial && !Ready(Face) => "Set up face detection too",
+            ComponentState.Validated when NeedsActivation(key) => guided ? "Activates on finish" : "Awaiting activation",
+            ComponentState.Validated => "Ready",
             ComponentState.Unsupported => "Unavailable on this computer",
-            _ when key == Ollama => "Unavailable · start the local service and check again",
-            ComponentState.NeedsApproval when key == Exif => source + "Found · approve a trusted version check",
-            ComponentState.NeedsApproval => source + "Found · verify before use",
-            ComponentState.Invalid when check.Location is { } path && (IsFile(key) ? File.Exists(path) : Directory.Exists(path)) => source + "Invalid or incompatible · check files",
-            _ => source + "Missing · browse for files or set up later"
+            ComponentState.NeedsApproval => "Approval required",
+            ComponentState.Invalid => "Unavailable · check files",
+            _ => Selected(key) ? "Unavailable" : "Not enabled"
         };
     }
 
@@ -266,37 +273,32 @@ internal sealed class ComponentPanel : UserControl
                 resources.Recommendation(checks.GetValueOrDefault(Ollama)?.Bytes ?? checks.GetValueOrDefault(LocalComponents.Clip)?.Bytes);
         }
         rows.Children.Clear();
-        summary.Text = keys.Length == 0 ? "" : model.Overview.Candidates == 0 ? "No photos processed yet." : "See Jobs for full processing results.";
         int active = Group(ToolGroup.Active).Count(), pending = Group(ToolGroup.Pending).Count();
-        var unavailable = checks.Values.Count(c => c.State is ComponentState.Invalid or ComponentState.Missing or ComponentState.Unsupported);
-        totals.Text = keys.Length == 0 ? "" : $"{active} active   ·   {pending} awaiting activation   ·   {keys.Length - active - pending - unavailable} need attention   ·   {unavailable} unavailable";
-        configure.IsVisible = checks.Any(p => p.Value.Valid && !Selected(p.Key) && p.Value.Location is not null);
-        activate.IsVisible = !guided && (PendingActivation || keys.Any(k => !Selected(k) && NeedsRestart(k)));
+        totals.Text = keys.Length == 0 ? "" : $"{active} ready · {pending} pending · {keys.Length - active - pending} need setup";
+        configure.IsVisible = checks.Any(p => p.Key != Ollama && p.Value.Valid && !Selected(p.Key) && p.Value.Location is not null);
+        activate.IsVisible = !guided && PendingActivation;
         foreach (var key in keys)
         {
             var details = Details[key];
             var check = checks.GetValueOrDefault(key);
             var content = new StackPanel { Spacing = 4 };
-            var header = Label(details.Title + "   ·   " + StateText(key), "");
+            var state = StateText(key);
+            var (icon, color) = checking == key || check is null ? ("◷", "Checking") :
+                Ready(key) && !NeedsActivation(key) && (key != Facial || Ready(Face)) ? ("✓", "Ready") :
+                check.State is ComponentState.Invalid or ComponentState.Unsupported || key == Ollama && ai?.State == RuntimeState.Unavailable
+                    ? ("×", "Unavailable") : state == "Not enabled" ? ("○", "Muted") : ("!", "Attention");
+            var header = Label($"{details.Title}  ·  {icon} {state}", "");
+            header.Bind(TextBlock.ForegroundProperty, new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Library" + color));
             header.FontWeight = Avalonia.Media.FontWeight.SemiBold;
+            AutomationProperties.SetName(header, $"{details.Title} · {state}");
             content.Children.Add(header);
-            var benefit = key switch
-            {
-                Exif => "Read capture dates, camera settings and recorded locations.",
-                World => "Match coordinates to places offline. Natural Earth and GeoNames.",
-                Australia => "Add Australian detail. Geoscape Administrative Boundaries, CC BY 4.0.",
-                Face => "Locate faces privately for review.",
-                Facial => "Compare faces locally. Only you confirm a match.",
-                _ => Capabilities.First(c => c.Keys.Contains(key)).Detail
-            };
-            content.Children.Add(Label(benefit));
             if (check is not null)
             {
-                if (coverage.TryGetValue(key, out var processed)) content.Children.Add(Label(processed));
-                if (key is World or Australia && check.Valid) content.Children.Add(Label(check.Message));
-                if (WorkspacePreferences.IsEnvironmentOverride(key)) content.Children.Add(Label("A launch setting controls these files."));
                 var actions = new WrapPanel { ItemSpacing = 6, LineSpacing = 4 };
                 var info = new StackPanel { Spacing = 6, Children = { Label(details.Instructions), Label(check.Message) } };
+                if (coverage.TryGetValue(key, out var processed)) info.Children.Add(Label(processed));
+                if (WorkspacePreferences.IsEnvironmentOverride(key)) info.Children.Add(Label("A launch setting controls these files."));
+                if (key == Ollama) AddAiActions(actions, info, check.Location);
                 if (!WorkspacePreferences.IsEnvironmentOverride(key) && key != Ollama && check.State != ComponentState.Unsupported)
                 {
                     if (check.Location is { } candidate && ((!Selected(key) && check.Valid) || check.State == ComponentState.NeedsApproval))
@@ -304,7 +306,7 @@ internal sealed class ComponentPanel : UserControl
                     if (alternatives.TryGetValue(key, out var alternative))
                         actions.Children.Add(ActionButton("Check another installation", key, () => SelectAsync(key, alternative)));
                     var browse = ActionButton(BrowseLabel(key), key, () => PickAsync(key));
-                    if (check.Valid) info.Children.Add(browse);
+                    if (check.Valid && Selected(key)) info.Children.Add(browse);
                     else actions.Children.Add(browse);
                     if (key == Ocr)
                     {
@@ -331,6 +333,136 @@ internal sealed class ComponentPanel : UserControl
         }
     }
 
+    private async Task CheckAiAsync(string? path, bool start, CancellationToken token)
+    {
+        checking = Ollama;
+        ai = await model.LocalAi.CheckAsync(AiSettings, path, start, () =>
+        {
+            ai = new(RuntimeState.Starting, "Starting Ollama");
+            status.Start("Starting local AI…");
+            Render(coverage);
+        }, token);
+        checks[Ollama] = new(ai.Model is not null ? ComponentState.Validated :
+            ai.State is RuntimeState.Unavailable or RuntimeState.Failed or RuntimeState.Unresponsive ?
+                ComponentState.Invalid : ComponentState.NeedsApproval, path,
+            ai.Model is { } local ? $"Ollama {local.RuntimeVersion} · {local.Model} · {local.Revision}" : ai.Message,
+            ai.Model?.StorageBytes);
+    }
+
+    private void SaveAi(LocalAiSettings settings)
+    {
+        WorkspacePreferences.Save(model.Workspace, WorkspacePreferences.Active with { LocalAi = settings });
+    }
+
+    private void AddAiActions(WrapPanel actions, StackPanel info, string? path)
+    {
+        var settings = AiSettings;
+        var choices = new ComboBox
+        {
+            ItemsSource = new[] { "Choose a model", "Qwen3-VL 4B", "Qwen3-VL 2B" },
+            SelectedIndex = settings.Model switch
+            {
+                OllamaDescriptionProvider.StandardModel => 1,
+                OllamaDescriptionProvider.LightweightModel => 2,
+                _ => 0
+            }
+        };
+        AutomationProperties.SetName(choices, "Local description model");
+        choices.SelectionChanged += async (_, _) =>
+        {
+            if (Busy || choices.SelectedIndex < 0) return;
+            await RunAsync("Checking model…", async token =>
+            {
+                SaveAi(settings with { Model = choices.SelectedIndex switch
+                {
+                    1 => OllamaDescriptionProvider.StandardModel,
+                    2 => OllamaDescriptionProvider.LightweightModel,
+                    _ => null
+                }});
+                await CheckAiAsync(path, false, token);
+                status.Text = "";
+            });
+        };
+        actions.Children.Add(choices);
+        if (ai?.State is RuntimeState.Stopped or RuntimeState.Failed or RuntimeState.Unavailable)
+        {
+            var start = ActionButton("Start local AI", Ollama, () => StartAiAsync(path));
+            start.Classes.Add("accent");
+            actions.Children.Add(start);
+        }
+        actions.Children.Add(ActionButton("Reconnect", Ollama, () => RefreshAsync(keys)));
+        if (settings.Approval is { } approved)
+        {
+            var automatic = new CheckBox { Content = "Start automatically when descriptions are requested", IsChecked = settings.AutoStart };
+            automatic.IsCheckedChanged += async (_, _) =>
+            {
+                if (Busy) return;
+                await RunAsync("Saving preference…", _ =>
+                {
+                    SaveAi(settings with { AutoStart = automatic.IsChecked == true });
+                    status.Text = "Startup preference saved.";
+                    return Task.CompletedTask;
+                });
+            };
+            info.Children.Add(automatic);
+            info.Children.Add(Label($"Approved model folder · {approved.Models}\nSHA-256 · {approved.Digest}"));
+        }
+        info.Children.Add(ActionButton("Choose Ollama installation", Ollama, () => StartAiAsync(null)));
+        if (ai?.State == RuntimeState.Running && ai.Model is null)
+            info.Children.Add(Label("Choose an installed vision model. Model installation requires separate approval."));
+    }
+
+    private async Task StartAiAsync(string? path)
+    {
+        var settings = AiSettings;
+        if (settings.Approval is null || path != settings.Approval.Executable)
+        {
+            var picker = TopLevel.GetTopLevel(this)!.StorageProvider;
+            if (!File.Exists(path))
+                path = (await picker.OpenFilePickerAsync(new FilePickerOpenOptions
+                {
+                    Title = "Choose trusted ollama.exe",
+                    FileTypeFilter = [new FilePickerFileType("Ollama") { Patterns = ["ollama.exe"] }]
+                })).FirstOrDefault()?.TryGetLocalPath();
+            if (path is null) return;
+            var models = (await picker.OpenFolderPickerAsync(new FolderPickerOpenOptions
+                { Title = "Choose the existing local model folder" })).FirstOrDefault()?.TryGetLocalPath();
+            if (models is null) return;
+            var approved = await Task.Run(() => LocalAiRuntime.InspectFiles(path, models));
+            if (!await ConfirmAsync("Trust local AI", $"Only approve a trusted Ollama installation. PhotoArchive will run this executable on 127.0.0.1 with cloud disabled.\n\n{path}\n{models}\nSHA-256 · {approved.Digest}", "Approve and start")) return;
+            settings = settings with { Approval = approved, AutoStart = false };
+        }
+        await RunAsync("Checking local AI…", async token =>
+        {
+            if (model.Descriptions is SqliteCatalogue store && store.GetOverview().ActiveJobs != 0)
+                throw new InventoryPolicyException("Finish active jobs before changing or starting the runtime.");
+            SaveAi(settings);
+            await CheckAiAsync(path, true, token);
+            status.Text = ai!.Message;
+        });
+    }
+
+    private async Task ApplyWhenIdleAsync(CancellationToken token)
+    {
+        if (!PendingActivation) return;
+        if (model.Descriptions is not SqliteCatalogue store || await Task.Run(() => store.GetOverview().ActiveJobs, token) > 0)
+        {
+            status.Text = "Saved · finish active jobs, then check again.";
+            return;
+        }
+        token.ThrowIfCancellationRequested();
+        Activating = true;
+        cancel.IsVisible = false;
+        StateChanged?.Invoke();
+        try
+        {
+            await ActivateAsync(status);
+            coverage = await Task.Run(Coverage);
+            status.Text = "Components ready.";
+        }
+        finally { Activating = false; }
+    }
+
     private Button ActionButton(string title, string key, Func<Task> action)
     {
         var button = new Button { Content = title };
@@ -339,7 +471,7 @@ internal sealed class ComponentPanel : UserControl
         {
             if (Busy) return;
             try { await action(); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException or ArgumentException)
             { status.Text = "Could not open or copy these details. Check access and try again."; }
         };
         return button;
@@ -404,6 +536,7 @@ internal sealed class ComponentPanel : UserControl
         alternatives.Remove(key);
         checks[key] = check;
         status.Text = SavedMessage;
+        if (!guided) await ApplyWhenIdleAsync(token);
     }
 
     public async Task ActivateAsync(SetupActivity activity)

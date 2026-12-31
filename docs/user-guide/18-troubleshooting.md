@@ -9,7 +9,7 @@ Start with the current workspace, selected source, processing status and filters
 | A search finds nothing | Choose Clear filters, then try a short known filename. Confirm the source selection. |
 | A photograph cannot open | Open the tile by filename. For an unavailable folder, reconnect it and choose Retry preview. For a missing or changed file, check the source and run discovery. For a safety limit or unsupported format, inspect the details and keep the original. A failed preview alone cannot diagnose damage. |
 | Metadata or OCR words are absent | Check the local component and run the corresponding processing stage. Missing values can be legitimate. |
-| Visual search or face options are unavailable | Configure the approved local model paths, check them and choose Activate saved tools when Jobs is idle. Then process a small source. |
+| Visual search or face options are unavailable | Check approved model paths in Components. Finish active jobs and choose Check again. Then process a small source. |
 | People, events or descriptions look wrong | Inspect the evidence and correct or reject the suggestion. Confirm only facts you know. |
 | Publication or relocation is refused | Read the plan and message. Both embedded routes can be unavailable. For metadata, try Preview separate XMP and review the new destination before approving. |
 | An operation is interrupted | Preserve all operation evidence and follow the recovery chapter. Ask for help before changing conflicting files. |

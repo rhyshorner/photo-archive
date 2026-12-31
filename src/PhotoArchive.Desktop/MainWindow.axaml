@@ -475,7 +475,7 @@
         </TabItem>
         <TabItem Header="Components">
           <Grid RowDefinitions="Auto,*" RowSpacing="8">
-            <Button x:Name="ReturnToPlan" Content="Return to processing plan" Click="ResumePlan" IsVisible="False"/>
+            <Button x:Name="ReturnToPlan" Content="Back" Click="ResumePlan" IsVisible="False"/>
             <ContentControl Grid.Row="1" x:Name="ComponentHost" />
           </Grid>
         </TabItem>

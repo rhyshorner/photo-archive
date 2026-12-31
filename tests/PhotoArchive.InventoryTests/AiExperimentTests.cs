@@ -244,6 +244,81 @@ public sealed class AiExperimentTests
         Assert.Equal(status, (await response).Status);
     }
 
+    [Fact]
+    public async Task Runtime_distinguishes_unconfigured_missing_and_ready_models_on_reconnect()
+    {
+        var requests = new ConcurrentBag<string>();
+        await using var server = new LoopbackDouble((route, _) =>
+        {
+            requests.Add(route);
+            return Standard(route);
+        });
+        async Task<RuntimeStatus> Check(string? tag) =>
+            await LocalAiRuntime.ProbeAsync(server.Endpoint, tag, true, default);
+        Assert.Contains("choose a model", (await Check(null)).Message);
+        Assert.Contains("missing", (await Check(OllamaDescriptionProvider.LightweightModel)).Message);
+        Assert.Equal(Model, (await Check(Model)).Model?.Model);
+        var running = await new LocalAiRuntime().CheckAsync(new(AutoStart: true), null, true, null, default,
+            server.Endpoint, _ => throw new InvalidOperationException("An existing service must be reused."));
+        Assert.Equal(RuntimeState.Running, running.State);
+        Assert.DoesNotContain(requests, route => route.Contains("chat") || route.Contains("pull"));
+        await using var invalid = new LoopbackDouble((_, _) => new(404, "{}"));
+        Assert.Equal(RuntimeState.Unresponsive, (await LocalAiRuntime.ProbeAsync(invalid.Endpoint, Model, true, default)).State);
+    }
+
+    [Fact]
+    public async Task Runtime_requires_approval_and_rechecks_the_executable_before_start_and_retry()
+    {
+        using var fixture = new Fixture();
+        var path = Path.Combine(fixture.Base, "ollama.exe");
+        File.WriteAllText(path, "synthetic executable fixture");
+        var approval = LocalAiRuntime.InspectFiles(path, fixture.Base);
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var endpoint = new Uri($"http://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}/");
+        listener.Stop();
+        var runtime = new LocalAiRuntime();
+        int calls = 0, progress = 0;
+        async Task<RuntimeStatus> Check(LocalAiSettings settings, bool manual = false) =>
+            await runtime.CheckAsync(settings, path, manual || settings.AutoStart, () => progress++, default, endpoint, info =>
+            {
+                calls++;
+                Assert.Equal("127.0.0.1:11434", info.Environment["OLLAMA_HOST"]);
+                Assert.Equal("1", info.Environment["OLLAMA_NO_CLOUD"]);
+                Assert.Equal(fixture.Base, info.Environment["OLLAMA_MODELS"]);
+                Assert.Equal("serve", info.Arguments);
+                Assert.False(info.UseShellExecute);
+                return null;
+            });
+        Assert.Equal(RuntimeState.Stopped, (await Check(new(AutoStart: true))).State);
+        Assert.Equal(RuntimeState.Unavailable, (await runtime.CheckAsync(new(), null, false, null, default,
+            endpoint, _ => throw new InvalidOperationException())).State);
+        Assert.Equal(RuntimeState.Stopped, (await Check(new(Approval: approval))).State);
+        Assert.Equal(0, calls);
+        Assert.Equal(RuntimeState.Failed, (await Check(new(Approval: approval), true)).State);
+        Assert.Equal(RuntimeState.Failed, (await Check(new(Approval: approval, AutoStart: true))).State);
+        Assert.Equal((2, 2), (calls, progress));
+        LoopbackDouble? server = null;
+        try
+        {
+            var started = await runtime.CheckAsync(new(Approval: approval, AutoStart: true), path, true,
+                () => progress++, default, endpoint, _ =>
+                {
+                    server = new LoopbackDouble((route, _) => Standard(route), endpoint.Port);
+                    return System.Diagnostics.Process.GetCurrentProcess();
+                });
+            Assert.Equal(RuntimeState.Running, started.State);
+            Assert.Equal(Model, started.Model?.Model);
+        }
+        finally
+        {
+            if (server is not null) await server.DisposeAsync();
+        }
+        File.WriteAllText(path, "different file");
+        Assert.Contains("changed", (await Check(new(Approval: approval, AutoStart: true))).Message);
+        Assert.Equal(2, calls);
+    }
+
     private static Reply Standard(string route) => route switch
     {
         "GET /api/version" => new(200, """{"version":"1.1.0"}"""),
@@ -281,13 +356,14 @@ public sealed class AiExperimentTests
 
     private sealed class LoopbackDouble : IAsyncDisposable
     {
-        private readonly TcpListener listener = new(IPAddress.Loopback, 0);
+        private readonly TcpListener listener;
         private readonly CancellationTokenSource shutdown = new();
         private readonly Task serving;
         public Uri Endpoint => new($"http://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}/");
 
-        public LoopbackDouble(Func<string, string, Reply?> respond)
+        public LoopbackDouble(Func<string, string, Reply?> respond, int port = 0)
         {
+            listener = new(IPAddress.Loopback, port);
             listener.Start();
             serving = ServeAsync(respond, shutdown.Token);
         }

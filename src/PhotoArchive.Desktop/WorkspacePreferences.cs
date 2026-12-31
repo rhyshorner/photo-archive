@@ -1,5 +1,6 @@
 using System.Text.Json;
 using PhotoArchive.Application.Inventory;
+using PhotoArchive.Infrastructure.AiExperiments;
 
 namespace PhotoArchive.Desktop;
 
@@ -11,7 +12,8 @@ internal sealed record SetupFolder(string Path, string Name, bool Recursive)
 internal sealed record SetupDraft(SetupFolder[] Folders, string[] Capabilities, bool Discover, int Step = 1,
     Dictionary<string, string>? Staged = null, bool ReadCamera = false);
 internal sealed record WorkspacePreferences(ExperienceMode Mode = ExperienceMode.Simple, string Theme = "System", bool WelcomeCompleted = false,
-    Dictionary<string, string>? Components = null, int HashReaders = 1, int VisualReaders = 1, string? DefaultBackup = null, SetupDraft? Draft = null)
+    Dictionary<string, string>? Components = null, int HashReaders = 1, int VisualReaders = 1, string? DefaultBackup = null,
+    SetupDraft? Draft = null, LocalAiSettings? LocalAi = null)
 {
     public static readonly IReadOnlyDictionary<string, string> ComponentNames = new Dictionary<string, string>
     {

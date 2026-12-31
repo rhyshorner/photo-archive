@@ -10,7 +10,9 @@ You need Windows x64, a graphical desktop and a trusted installed .NET 10 x64 ru
 
 **What to expect** — the source appears in your catalogue and the requested initial scan starts. Check the folder in the Windows chooser. Keep the workspace outside your test photographs and backup folder.
 
-Switch appearance at the bottom right. Use the question buttons with a mouse or keyboard. A display name changes only how the folder appears in PhotoArchive. **Finish later** or closing setup keeps a private draft with the folders, scope, features and staged tools. Choose **Resume setup** in the gallery. Check the files again and approve the trusted camera tool when prompted. **Skip setup** discards the draft. On review, **Open photograph gallery** runs only the checked discovery and camera steps. **Review processing options** registers the listed folders and previews the first one without starting a job.
+**Select minimal** keeps browsing, filename search and duplicate checks. **Select all** checks every optional feature. Change individual choices or choose **Clear selection**. Feature choices determine which tools setup checks.
+
+**Finish later** or closing setup saves a draft. Choose **Resume setup** in the gallery to recheck staged tools. **Skip setup** discards the draft. **Open photograph gallery** runs only the checked discovery and camera steps. **Prepare processing** registers the folders and opens a plan for the first folder. Choose **Start processing** in that plan to run it.
 
 For someone helping with installation, open PowerShell and substitute the package location and an installation parent you have chosen.
 

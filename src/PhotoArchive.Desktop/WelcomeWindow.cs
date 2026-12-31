@@ -38,7 +38,7 @@ internal sealed class WelcomeWindow : Window
     private readonly StackPanel review = new() { Spacing = 8 };
     private readonly TextBlock hint = Label("");
     private readonly TextBlock route = Label("");
-    private readonly Button process = new() { Content = "Review processing options" };
+    private readonly Button process = new() { Content = "Prepare processing" };
     private readonly TextBlock indicator = Label("");
     private readonly Button appearance = new();
     private readonly Button cancelEdit = new() { Content = "Cancel edit", IsVisible = false };
@@ -143,7 +143,7 @@ internal sealed class WelcomeWindow : Window
             metadata.IsChecked = saved.ReadCamera;
             components.Restore(saved.Staged);
             ShowStep(Math.Clamp(saved.Step, 0, 3));
-            status.Text = "Resumed saved draft. Staged tools need fresh checks. Approve trusted executables again before use.";
+            status.Text = "Draft resumed. Check staged tools before finishing.";
         }
         else ShowStep(addFolder ? 1 : 0);
     }
@@ -171,14 +171,12 @@ internal sealed class WelcomeWindow : Window
             { status.Text = "Choose a writable local workspace outside your photograph folders."; }
         };
         return Section(
-            Label("Choose the folders you want to browse. Your photographs stay where they are. Discovery reads the files and saves a private catalogue on this computer."),
-            Label("You can browse, organise and find duplicates without installing AI tools. Optional analysis runs locally and starts only when you choose it."),
-            Label("Publishing writes details locally, never online. Changing or moving originals requires a separate preview, verified backup and approval."),
+            Label("Choose folders to browse. Your photos stay in place. The catalogue and optional analysis stay on this computer."),
             new WrapPanel { ItemSpacing = 6, LineSpacing = 5, Children = {
                 SetupHelp.Explain("discovery and workspace", SetupHelp.Library),
                 SetupHelp.Explain("publishing metadata", SetupHelp.Publication),
                 SetupHelp.Explain("backups", SetupHelp.Recovery) } },
-            new Separator(), Label("Your local workspace"), new SelectableTextBlock { Text = model.Workspace, TextWrapping = TextWrapping.Wrap }, change, Label("Changing workspace saves this setup draft and closes the current workspace. Save any other edits first."));
+            new Separator(), Label("Your local workspace"), new SelectableTextBlock { Text = model.Workspace, TextWrapping = TextWrapping.Wrap }, change, Label("Changing workspace saves this draft."));
     }
 
     private Control SelectFolders()
@@ -294,32 +292,27 @@ internal sealed class WelcomeWindow : Window
 
     private Control Capabilities()
     {
-        var recommended = new Button { Content = "Recommended" };
+        var minimal = new Button { Content = "Select minimal" };
         var all = new Button { Content = "Select all" };
         var none = new Button { Content = "Clear selection" };
-        recommended.Click += (_, _) =>
+        minimal.Click += (_, _) =>
         {
-            var hardware = ComputerResources.Read(model.Workspace);
-            var camera = hardware.Supported && hardware.AvailableMemory is > 0 && hardware.FreeDisk is > 0 &&
-                (File.Exists(ComponentPanel.ConfiguredPath(LocalComponents.Exif)) ||
-                 LocalComponents.Candidates(LocalComponents.Exif, model.Workspace, AppContext.BaseDirectory).Any(File.Exists));
-            foreach (var item in choices) item.Choice.IsChecked = camera && item.Choice == choices[0].Choice;
-            status.Text = camera ? "Start with camera information. Verify the tool next." : "Start with browsing. Add camera information later in Components.";
+            foreach (var item in choices) item.Choice.IsChecked = false;
+            status.Text = "Minimal selected · browse, search filenames and check duplicates.";
         };
         all.Click += (_, _) => { foreach (var item in choices) item.Choice.IsChecked = true; status.Text = ""; };
         none.Click += (_, _) => { foreach (var item in choices) item.Choice.IsChecked = false; status.Text = ""; };
         var options = new List<Control> {
-            Label("Browsing and duplicate checks are included. Choose extras to check next. Nothing downloads or analyses photos here. Missing tools can wait."),
-            new WrapPanel { ItemSpacing = 6, LineSpacing = 5, Children = { recommended, all, none, SetupHelp.Explain("local AI and faces", SetupHelp.Intelligence) } }
+            Label("Minimal includes browsing, filename search and duplicate checks. Choose optional features to check their tools."),
+            new WrapPanel { ItemSpacing = 6, LineSpacing = 5, Children = { minimal, all, none, SetupHelp.Explain("local AI and faces", SetupHelp.Intelligence) } }
         };
         foreach (var (title, detail, keys) in ComponentPanel.Capabilities)
         {
             var choice = new CheckBox { Content = title };
             choices.Add((choice, keys));
-            var hint = Label(detail);
-            hint.Classes.Add("muted");
-            hint.Margin = new Thickness(28, 0, 0, 0);
-            options.Add(new StackPanel { Children = { choice, hint } });
+            AutomationProperties.SetHelpText(choice, detail);
+            ToolTip.SetTip(choice, detail);
+            options.Add(choice);
         }
         return Section(options.ToArray());
     }
@@ -340,7 +333,7 @@ internal sealed class WelcomeWindow : Window
         };
         process.Click += async (_, _) => await FinishAsync(true);
         return Section(review, defer, new Separator(),
-            Label("Open gallery · register all listed folders and run only the checked steps below."), scan, metadata,
+            Label("Open gallery registers folders and runs the checked steps."), scan, metadata,
             route,
             SetupHelp.Explain("discovery", SetupHelp.Library));
     }
@@ -349,7 +342,7 @@ internal sealed class WelcomeWindow : Window
     {
         if (step != 4)
         {
-            hint.Text = "Finish later saves a draft for rechecking. Skip discards setup choices. Saved tools stay configured.";
+            hint.Text = "Finish later saves a draft. Skip discards it.";
             return;
         }
         var discovery = folders.Count == 0 || scan.IsChecked != true ? "no discovery" :
@@ -368,11 +361,11 @@ internal sealed class WelcomeWindow : Window
             review.Children.Add(label);
             review.Children.Add(Label(string.Join("\n", items.DefaultIfEmpty("None"))));
         }
-        Group("Photograph folders", folders.Select(f => $"{f.Name} · {Scope(f)}\n{f.Path}"));
-        Group("Optional features", [string.Join("  ·  ", ChosenNames().DefaultIfEmpty("Browsing only"))]);
-        Group("Active now", components.Group(ToolGroup.Active));
-        Group("Will activate on finish", components.Group(ToolGroup.Pending));
-        Group("Needs setup · browsing still works", components.Group(ToolGroup.NeedsSetup));
+        Group("Folders", folders.Select(f => $"{f.Name} · {Scope(f)}"));
+        var pending = components.Group(ToolGroup.Pending).ToArray();
+        var missing = components.Group(ToolGroup.NeedsSetup).ToArray();
+        Group("Readiness", [$"{components.Group(ToolGroup.Active).Count()} ready · {pending.Length} activate on finish · {missing.Length} need attention"]);
+        if (missing.Length > 0) Group("Check tools", missing);
         if (components.HasUnverifiedSelections)
             review.Children.Add(Label("Only verified choices can be saved. Return to Check tools to verify pending selections or finish without them."));
         var links = new WrapPanel { ItemSpacing = 6, LineSpacing = 4 };
@@ -383,8 +376,7 @@ internal sealed class WelcomeWindow : Window
             links.Children.Add(link);
         }
         review.Children.Add(links);
-        route.Text = folders.Count > 0 ? $"Review processing options · register folders and review {folders[0].Name} ({Scope(folders[0])}). Nothing starts. Other folders wait." :
-            "Review processing options · choose a registered folder there. Nothing starts.";
+        route.Text = "Prepare processing opens a plan. Choose Start processing there to run it.";
         scan.IsVisible = folders.Count > 0;
         metadata.IsVisible = scan.IsVisible && components.CameraReady;
         if (!scan.IsVisible || scan.IsChecked != true) metadata.IsChecked = false;
@@ -406,8 +398,8 @@ internal sealed class WelcomeWindow : Window
             0 => "Welcome to PhotoArchive",
             1 => "Choose photograph folders",
             2 => "What would you like to do?",
-            3 => "Set up optional tools",
-            _ => "Review your setup"
+            3 => "Check optional tools",
+            _ => "Review setup"
         };
         status.Text = "";
         page.Content = pages[index];

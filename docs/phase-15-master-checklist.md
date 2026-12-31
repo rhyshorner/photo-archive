@@ -4,15 +4,15 @@ Owner acceptance corrections and refinements for Engineering RC6. The 412 entrie
 
 | Stage | Entries | Authority |
 | --- | ---: | --- |
-| 15A · Image compatibility and reliability | 55 | Current implementation and focused verification |
-| 15B · Onboarding, components and local AI | 58 | Subsequent stage |
+| 15A · Image compatibility and reliability | 55 | 45 verified, 10 unresolved |
+| 15B · Onboarding, components and local AI | 58 | 58 implemented, 52 verified |
 | 15C · People and identity management | 85 | Subsequent stage |
 | 15D · Search, processing, navigation and polish | 144 | Subsequent stage |
 | 15E · Engineering RC6 qualification | 70 | Qualification after corrections |
 
 **Reading the checklist.** Each entry retains the original request. The stage heading and identifier establish assignment. P1 covers correctness, safety and recovery. P2 covers functional and usability changes. P3 covers presentation and convenience. All remain in scope. Any deferral requires explicit owner approval.
 
-For 15A, each entry has its own acceptance check, implementation and verification status, evidence and limitations. For 15B–15E, each entry inherits its section’s acceptance scenario and owner brief conditions. The original request is the expected observable result in that scenario. All later entries start **open**, with implementation and verification pending, evidence pending and no additional limitations recorded. A tick means the stated check passed within its documented scope.
+For 15A and 15B, individual entries record status, evidence and limitations. For 15B–15E each entry inherits its section’s acceptance scenario and owner brief conditions. The original request is the expected observable result in that scenario. Stages 15C–15E remain open with implementation and verification pending. A tick means the stated check passed within its documented scope. **97 of 412 entries verified.**
 
 Use Windows x64 and local, offline processing. Preserve all owner data, human decisions, originals, XMP, history, rollback resources and protected evidence. Use synthetic or approved non-private inputs. Keep sensitive processing and file changes behind explicit approval. Preserve the qualified publication, relocation and restoration profiles. No automatic identity confirmation, scope expansion, downloads or cloud activation.
 
@@ -159,26 +159,46 @@ Search returned at least 100 results for a name with 22 confirmed photographs. A
 
 **Owner brief conditions** — Replace the confusing Recommended feature selection with Select all and Select minimal actions. Define minimal functionality in plain language. Preserve individual feature choices and clear selection behaviour. Substantially reduce text density and unnecessary technical explanations. Automatically discover and configure trusted available components where safe. Automatically activate configured components when safe and when existing jobs permit. Preserve explicit consent for new trust decisions, downloads, model acquisition and sensitive processing. Present a simple readiness summary and actionable exceptions. Avoid requiring users to understand underlying tools, file formats or technical architecture. Preserve setup draft, resume, skip and workspace behaviour. Clearly distinguish opening the gallery from preparing or starting processing.
 
-- [ ] **15B-001** · P2 · Observed usability issue — Replace the Recommended feature selection with Select all and Select minimal.
-- [ ] **15B-002** · P2 · Observed usability issue — Explain what the minimal configuration provides.
-- [ ] **15B-003** · P2 · Owner-requested improvement — Retain individual feature-selection controls.
-- [ ] **15B-004** · P2 · Owner-requested improvement — Provide clear feature-selection and clearing behaviour.
-- [ ] **15B-005** · P3 · Owner-requested improvement — Substantially reduce onboarding text density.
-- [ ] **15B-006** · P2 · Owner-requested improvement — Remove unnecessary technical explanations from ordinary setup screens.
-- [ ] **15B-007** · P2 · Owner-requested improvement — Automatically discover available trusted components.
-- [ ] **15B-008** · P2 · Owner-requested improvement — Automatically configure previously trusted available components where safe.
-- [ ] **15B-009** · P2 · Owner-requested improvement — Automatically activate configured components when safe.
-- [ ] **15B-010** · P1 · Owner-requested improvement — Preserve explicit approval for new component trust decisions.
-- [ ] **15B-011** · P1 · Owner-requested improvement — Preserve explicit approval for downloads and model acquisition.
-- [ ] **15B-012** · P1 · Owner-requested improvement — Preserve explicit consent for sensitive processing.
-- [ ] **15B-013** · P2 · Owner-requested improvement — Display a simple overall readiness summary.
-- [ ] **15B-014** · P2 · Observed usability issue — Clearly identify components requiring attention.
-- [ ] **15B-015** · P2 · Owner-requested improvement — Provide direct actions for resolving setup exceptions.
-- [ ] **15B-016** · P1 · Owner-requested improvement — Preserve setup drafts and resume functionality.
-- [ ] **15B-017** · P1 · Owner-requested improvement — Preserve Skip setup behaviour.
-- [ ] **15B-018** · P2 · Observed usability issue — Clearly distinguish opening the gallery from preparing processing.
-- [ ] **15B-019** · P2 · Observed usability issue — Clearly distinguish preparing processing from starting processing.
-- [ ] **15B-020** · P1 · Observed usability issue — Avoid unnecessary application restarts during setup.
+- [x] **15B-001** · P2 · Observed usability issue — Replace the Recommended feature selection with Select all and Select minimal.
+  - **Implemented · verified** · [Setup evidence](#b1). All and minimal buttons switched feature choices in the fresh wizard.
+- [x] **15B-002** · P2 · Observed usability issue — Explain what the minimal configuration provides.
+  - **Implemented · verified** · [Setup evidence](#b1). Minimal showed browsing, filename search and duplicate checks.
+- [x] **15B-003** · P2 · Owner-requested improvement — Retain individual feature-selection controls.
+  - **Implemented · verified** · [Setup evidence](#b1). A single visual search choice survived draft resume.
+- [x] **15B-004** · P2 · Owner-requested improvement — Provide clear feature-selection and clearing behaviour.
+  - **Implemented · verified** · [Setup evidence](#b1). Select all and minimal toggled the same checkboxes on and off.
+- [x] **15B-005** · P3 · Owner-requested improvement — Substantially reduce onboarding text density.
+  - **Implemented · verified** · [Setup evidence](#b1). The constrained wizard displayed the shortened feature list.
+- [x] **15B-006** · P2 · Owner-requested improvement — Remove unnecessary technical explanations from ordinary setup screens.
+  - **Implemented · verified** · [Setup evidence](#b1). Feature explanations moved to help text and tooltips.
+- [x] **15B-007** · P2 · Owner-requested improvement — Automatically discover available trusted components.
+  - **Implemented · verified** · [Setup evidence](#b1). The wizard found the approved local CLIP installation.
+- [x] **15B-008** · P2 · Owner-requested improvement — Automatically configure previously trusted available components where safe.
+  - **Implemented · verified** · [Setup evidence](#b1). The reopened workspace loaded saved CLIP automatically. Checked workspace English data can also be reused.
+- [x] **15B-009** · P2 · Owner-requested improvement — Automatically activate configured components when safe.
+  - **Implemented · verified** · [Setup evidence](#b1). Selecting the existing English data activated OCR immediately in the idle workspace.
+- [x] **15B-010** · P1 · Owner-requested improvement — Preserve explicit approval for new component trust decisions.
+  - **Implemented · verified** · [Setup evidence](#b1). The discovered camera executable required approval. ComponentTests checked discovery without execution.
+- [x] **15B-011** · P1 · Owner-requested improvement — Preserve explicit approval for downloads and model acquisition.
+  - **Implemented · verified** · [Setup evidence](#b1). ComponentTests exercised transfer refusal and approval. Runtime tests observed no model pull.
+- [x] **15B-012** · P1 · Owner-requested improvement — Preserve explicit consent for sensitive processing.
+  - **Implemented · verified** · [Setup evidence](#b1). Preparing a plan left the synthetic workspace with zero active jobs.
+- [x] **15B-013** · P2 · Owner-requested improvement — Display a simple overall readiness summary.
+  - **Implemented · verified** · [Setup evidence](#b1). The Components summary showed three ready, zero pending and five needing setup.
+- [x] **15B-014** · P2 · Observed usability issue — Clearly identify components requiring attention.
+  - **Implemented · verified** · [Setup evidence](#b1). The discovered camera tool displayed Approval required.
+- [x] **15B-015** · P2 · Owner-requested improvement — Provide direct actions for resolving setup exceptions.
+  - **Implemented · verified** · [Setup evidence](#b1). Check and use appeared alongside the camera warning.
+- [x] **15B-016** · P1 · Owner-requested improvement — Preserve setup drafts and resume functionality.
+  - **Implemented · verified** · [Setup evidence](#b1). Finish later saved the feature and resumed at the same step.
+- [x] **15B-017** · P1 · Owner-requested improvement — Preserve Skip setup behaviour.
+  - **Implemented · verified** · [Setup evidence](#b1). Skip setup cleared the draft and completed the welcome state.
+- [x] **15B-018** · P2 · Observed usability issue — Clearly distinguish opening the gallery from preparing processing.
+  - **Implemented · verified** · [Setup evidence](#b1). Open photograph gallery completed setup separately from Prepare processing.
+- [x] **15B-019** · P2 · Observed usability issue — Clearly distinguish preparing processing from starting processing.
+  - **Implemented · verified** · [Setup evidence](#b1). Prepare processing opened a plan with no running jobs.
+- [x] **15B-020** · P1 · Observed usability issue — Avoid unnecessary application restarts during setup.
+  - **Implemented · verified** · [Setup evidence](#b1). Activation and return to the plan ran in the same desktop session.
 
 ### Components screen
 
@@ -186,25 +206,44 @@ Search returned at least 100 results for a name with 22 confirmed photographs. A
 
 **Owner brief conditions** — Replace verbose component presentation with a compact, understandable list. Display component names, useful readiness states and relevant actions. Move technical paths, versions, diagnostics and lengthy licensing information into expandable details while preserving mandatory attribution. Use consistent status colours, icons and labels: ready, attention required, unavailable, checking/starting and not enabled. Make unavailable components immediately obvious. Provide direct resolution actions beside unavailable states. Refresh readiness automatically following successful configuration and activation. Preserve active jobs and prevent unsafe runtime replacement. Provide clear navigation back to the originating workflow.
 
-- [ ] **15B-021** · P2 · Observed usability issue — Replace large verbose component panels with a compact component list.
-- [ ] **15B-022** · P2 · Owner-requested improvement — Display understandable component names.
-- [ ] **15B-023** · P2 · Owner-requested improvement — Display component readiness beside each component.
-- [ ] **15B-024** · P2 · Owner-requested improvement — Display relevant configuration and resolution actions.
-- [ ] **15B-025** · P2 · Observed usability issue — Move technical paths into expandable details.
+- [x] **15B-021** · P2 · Observed usability issue — Replace large verbose component panels with a compact component list.
+  - **Implemented · verified** · [Components evidence](#b2). The constrained Components list displayed compact status rows and actions.
+- [x] **15B-022** · P2 · Owner-requested improvement — Display understandable component names.
+  - **Implemented · verified** · [Components evidence](#b2). The displayed names included Camera information, Text recognition and Visual search.
+- [x] **15B-023** · P2 · Owner-requested improvement — Display component readiness beside each component.
+  - **Implemented · verified** · [Components evidence](#b2). The status appeared next to each name.
+- [x] **15B-024** · P2 · Owner-requested improvement — Display relevant configuration and resolution actions.
+  - **Implemented · verified** · [Components evidence](#b2). The list exposed use, browse and approval actions.
+- [x] **15B-025** · P2 · Observed usability issue — Move technical paths into expandable details.
+  - **Implemented · verified** · [Components evidence](#b2). The expanded text recognition row exposed its data folder.
 - [ ] **15B-026** · P2 · Observed usability issue — Move component versions into expandable details.
-- [ ] **15B-027** · P2 · Observed usability issue — Move technical diagnostics into expandable details.
-- [ ] **15B-028** · P2 · Observed usability issue — Move lengthy licensing information into expandable details.
-- [ ] **15B-029** · P1 · Owner-requested improvement — Preserve required licensing notices and attribution.
+  - **Implemented · verification pending** · [Components evidence](#b2). The camera version check and runtime revision are displayed in details. Version disclosure was inspected in code only.
+- [x] **15B-027** · P2 · Observed usability issue — Move technical diagnostics into expandable details.
+  - **Implemented · verified** · [Components evidence](#b2). The expanded details included provider messages.
+- [x] **15B-028** · P2 · Observed usability issue — Move lengthy licensing information into expandable details.
+  - **Implemented · verified** · [Components evidence](#b2). The expanded row included the English data notice.
+- [x] **15B-029** · P1 · Owner-requested improvement — Preserve required licensing notices and attribution.
+  - **Implemented · verified** · [Components evidence](#b2). The English notice and copy action were present. Existing attribution strings were retained.
 - [ ] **15B-030** · P2 · Owner-requested improvement — Use consistent green, amber, red, blue and grey status indicators.
-- [ ] **15B-031** · P3 · Owner-requested improvement — Accompany status colours with understandable text and icons.
+  - **Implemented · verification pending** · [Components evidence](#b2). The two themes define all five colours. The captured rows showed ready and attention colours only.
+- [x] **15B-031** · P3 · Owner-requested improvement — Accompany status colours with understandable text and icons.
+  - **Implemented · verified** · [Components evidence](#b2). The list displayed symbols and accessible text for ready and attention states.
 - [ ] **15B-032** · P2 · Observed usability issue — Make unavailable components immediately obvious.
-- [ ] **15B-033** · P2 · Owner-requested improvement — Place contextual resolution buttons directly beside actionable warnings.
-- [ ] **15B-034** · P2 · Owner-requested improvement — Automatically refresh component readiness after configuration.
-- [ ] **15B-035** · P2 · Owner-requested improvement — Automatically refresh readiness after activation.
-- [ ] **15B-036** · P1 · Owner-requested improvement — Prevent unsafe component replacement while jobs are active.
-- [ ] **15B-037** · P2 · Owner-requested improvement — Provide consistent Back navigation from Components.
-- [ ] **15B-038** · P2 · Owner-requested improvement — Return users to their originating workflow.
-- [ ] **15B-039** · P2 · Owner-requested improvement — Refresh processing readiness when returning from Components.
+  - **Implemented · verification pending** · [Components evidence](#b2). The unavailable and failed states have red labels. No failed installation was displayed in the desktop trial.
+- [x] **15B-033** · P2 · Owner-requested improvement — Place contextual resolution buttons directly beside actionable warnings.
+  - **Implemented · verified** · [Components evidence](#b2). The camera warning and its approval action appeared together.
+- [x] **15B-034** · P2 · Owner-requested improvement — Automatically refresh component readiness after configuration.
+  - **Implemented · verified** · [Components evidence](#b2). Selecting installed English data refreshed the row and saved the choice.
+- [x] **15B-035** · P2 · Owner-requested improvement — Automatically refresh readiness after activation.
+  - **Implemented · verified** · [Components evidence](#b2). OCR showed Ready immediately after activation.
+- [x] **15B-036** · P1 · Owner-requested improvement — Prevent unsafe component replacement while jobs are active.
+  - **Implemented · verified** · [Components evidence](#b2). A paused synthetic job kept the OCR change pending.
+- [x] **15B-037** · P2 · Owner-requested improvement — Provide consistent Back navigation from Components.
+  - **Implemented · verified** · [Components evidence](#b2). Back returned from Components to the gallery.
+- [x] **15B-038** · P2 · Owner-requested improvement — Return users to their originating workflow.
+  - **Implemented · verified** · [Components evidence](#b2). Back to processing plan restored the originating plan.
+- [x] **15B-039** · P2 · Owner-requested improvement — Refresh processing readiness when returning from Components.
+  - **Implemented · verified** · [Components evidence](#b2). The returned plan rechecked the missing camera prerequisite.
 
 ### Ollama and local AI management
 
@@ -212,25 +251,64 @@ Search returned at least 100 results for a name with 22 confirmed photographs. A
 
 **Owner brief conditions** — Automatically start a previously approved trusted local AI runtime when required and authorised by user settings. Provide a prominent Start local AI action as a manual alternative. Detect installed, stopped, starting, running, unresponsive and unavailable runtime states. Distinguish runtime problems from missing or unconfigured models. Display the selected model and its readiness. Provide startup progress, understandable failures, retry and reconnect. Refresh availability without unnecessary application restarts. Keep runtime details accessible without overwhelming ordinary users. Maintain loopback-only local operation and cloud-disabled configuration. Never silently download models or enable cloud services. Never terminate an unrelated Ollama instance. Do not start photograph analysis merely because a runtime was started.
 
-- [ ] **15B-040** · P2 · Owner-requested improvement — Detect whether Ollama is installed.
-- [ ] **15B-041** · P2 · Owner-requested improvement — Detect whether Ollama is running.
-- [ ] **15B-042** · P2 · Owner-requested improvement — Detect whether Ollama is responding correctly.
-- [ ] **15B-043** · P2 · Observed usability issue — Distinguish an unavailable runtime from a missing model.
-- [ ] **15B-044** · P2 · Observed usability issue — Distinguish a missing model from an unconfigured model.
+- [x] **15B-040** · P2 · Owner-requested improvement — Detect whether Ollama is installed.
+  - **Implemented · verified** · [Local AI evidence](#b3). The runtime tests distinguished an installed stopped service from an absent installation.
+- [x] **15B-041** · P2 · Owner-requested improvement — Detect whether Ollama is running.
+  - **Implemented · verified** · [Local AI evidence](#b3). The existing Ollama instance showed Running.
+- [x] **15B-042** · P2 · Owner-requested improvement — Detect whether Ollama is responding correctly.
+  - **Implemented · verified** · [Local AI evidence](#b3). The loopback test rejected an invalid response as unresponsive.
+- [x] **15B-043** · P2 · Observed usability issue — Distinguish an unavailable runtime from a missing model.
+  - **Implemented · verified** · [Local AI evidence](#b3). The test distinguished unavailable runtime and missing model.
+- [x] **15B-044** · P2 · Observed usability issue — Distinguish a missing model from an unconfigured model.
+  - **Implemented · verified** · [Local AI evidence](#b3). The test distinguished an empty selection and an absent model.
 - [ ] **15B-045** · P3 · Owner-requested improvement — Provide a prominent Start local AI action.
+  - **Implemented · verification pending** · [Local AI evidence](#b3). The start action is conditional on a stopped, failed or unavailable service. The connected desktop could only exercise reconnect.
 - [ ] **15B-046** · P2 · Proposed enhancement — Support automatic startup of a previously approved trusted runtime.
-- [ ] **15B-047** · P2 · Proposed enhancement — Make automatic runtime startup configurable.
+  - **Implemented · verification pending** · [Local AI evidence](#b3). The simulated launcher started a responding loopback service after opt-in. A real stopped executable was unavailable for launch testing.
+- [x] **15B-047** · P2 · Proposed enhancement — Make automatic runtime startup configurable.
+  - **Implemented · verified** · [Local AI evidence](#b3). The desktop persisted an explicit opt-in from the default off setting.
 - [ ] **15B-048** · P2 · Owner-requested improvement — Display runtime startup progress.
-- [ ] **15B-049** · P2 · Owner-requested improvement — Display the currently selected local AI model.
-- [ ] **15B-050** · P2 · Owner-requested improvement — Display model readiness.
-- [ ] **15B-051** · P1 · Owner-requested improvement — Provide understandable runtime startup failure messages.
-- [ ] **15B-052** · P1 · Owner-requested improvement — Provide retry and reconnect actions.
-- [ ] **15B-053** · P1 · Owner-requested improvement — Refresh local AI availability without restarting PhotoArchive.
-- [ ] **15B-054** · P2 · Owner-requested improvement — Keep advanced runtime information available without overwhelming ordinary users.
-- [ ] **15B-055** · P1 · Owner-requested improvement — Do not silently download AI models.
-- [ ] **15B-056** · P1 · Owner-requested improvement — Do not enable cloud processing.
-- [ ] **15B-057** · P1 · Owner-requested improvement — Do not terminate unrelated Ollama instances.
-- [ ] **15B-058** · P1 · Owner-requested improvement — Do not automatically begin photograph analysis merely because Ollama has started.
+  - **Implemented · verification pending** · [Local AI evidence](#b3). The startup callback ran before the simulated launch. The desktop startup indicator was not observed.
+- [x] **15B-049** · P2 · Owner-requested improvement — Display the currently selected local AI model.
+  - **Implemented · verified** · [Local AI evidence](#b3). The desktop displayed the selected Qwen3-VL model.
+- [x] **15B-050** · P2 · Owner-requested improvement — Display model readiness.
+  - **Implemented · verified** · [Local AI evidence](#b3). The connected desktop showed model ready. The loopback test covered missing models.
+- [x] **15B-051** · P1 · Owner-requested improvement — Provide understandable runtime startup failure messages.
+  - **Implemented · verified** · [Local AI evidence](#b3). The launcher test returned actionable failure and changed-file messages.
+- [x] **15B-052** · P1 · Owner-requested improvement — Provide retry and reconnect actions.
+  - **Implemented · verified** · [Local AI evidence](#b3). The launcher test exercised retry. The desktop reconnected to the existing service.
+- [x] **15B-053** · P1 · Owner-requested improvement — Refresh local AI availability without restarting PhotoArchive.
+  - **Implemented · verified** · [Local AI evidence](#b3). Reconnect refreshed availability in the running desktop.
+- [x] **15B-054** · P2 · Owner-requested improvement — Keep advanced runtime information available without overwhelming ordinary users.
+  - **Implemented · verified** · [Local AI evidence](#b3). The runtime details exposed startup preferences and approval information.
+- [x] **15B-055** · P1 · Owner-requested improvement — Do not silently download AI models.
+  - **Implemented · verified** · [Local AI evidence](#b3). The test observed no pull or chat requests.
+- [x] **15B-056** · P1 · Owner-requested improvement — Do not enable cloud processing.
+  - **Implemented · verified** · [Local AI evidence](#b3). The launcher test checked loopback binding and OLLAMA_NO_CLOUD=1.
+- [x] **15B-057** · P1 · Owner-requested improvement — Do not terminate unrelated Ollama instances.
+  - **Implemented · verified** · [Local AI evidence](#b3). A responding service was reused without launching a replacement. The original process remained running.
+- [x] **15B-058** · P1 · Owner-requested improvement — Do not automatically begin photograph analysis merely because Ollama has started.
+  - **Implemented · verified** · [Local AI evidence](#b3). The loopback test issued only inspection requests and the desktop reported no active jobs.
+
+## 15B evidence
+
+### B1 · Setup
+
+Windows UI Automation exercised a fresh workspace, a constrained 610 × 560 setup window, all and minimal selections, an individual feature, draft resume, skip and both finish routes. The desktop activated the selected CLIP installation. A separate dark-theme draft registered an empty synthetic folder and opened its processing plan with zero active jobs. The camera executable remained behind an approval action.
+
+### B2 · Components
+
+The desktop showed the compact list in both themes and expanded text recognition details. Back returned to the gallery and to the originating plan. The latter refreshed the missing prerequisite. Keyboard focus reached Back. Selecting English data saved the path and activated OCR while idle. In a second synthetic workspace a paused visual job kept OCR pending. The original worker replacement checks still guard activation.
+
+The captures and local UI checks are in `.artifacts/maintenance/phase15b-98060819c62547269e6aa367767006d4`. The visible ready and attention colours were checked. The complete five-state palette, unavailable rows and version disclosure still need interactive verification. Supported paths retain existing approval rules. Only previously configured components and validated workspace English data can be applied without a new selection.
+
+### B3 · Local AI
+
+The desktop reconnected to the existing local Ollama service and showed the selected model as ready. A synthetic preference fixture with an approved executable exercised the default-off startup setting and persisted explicit opt-in. The [runtime tests](../tests/PhotoArchive.InventoryTests/AiExperimentTests.cs) exercised stopped, missing, unresponsive and running services, missing and unconfigured models, changed executable refusal, failure, retry and a successful simulated start. The launcher test checked the loopback binding, cloud-disabled environment and existing model store. The test service received no pull or chat requests.
+
+The existing service was left running. The real stopped-to-running sequence, start button and progress indicator remain unverified. Automatic startup is limited to an explicitly enabled description plan with a saved approval and matching executable digest. Existing services retain their own configuration. No models or dependencies were acquired.
+
+The Release build passed with zero warnings and errors. Three architecture tests and 76 focused functional tests passed, followed by seven focused component and runtime checks after final edits. The runs overlap. The complete RC6 suite was outside this stage. Scoped cleanup reclaimed 1.85 GiB and retained the desktop. RC2–RC5 package and installation manifests matched and all listed files were present. The 10 unresolved 15A entries retain their original evidence.
 
 ## 15C · People and identity management
 
