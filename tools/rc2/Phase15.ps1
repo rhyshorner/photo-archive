@@ -36,7 +36,7 @@ function Test-SetupDraft {
 function Test-SearchRace($workspace) {
     Start-Desktop $workspace
     try {
-        Find-Control 'Next page' 15 Button | Out-Null
+        Find-Control 'Next page' 60 Button | Out-Null
         Set-Size 1010 740
         $field = (Find-Control 'Search photographs' 8 Edit).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
         $submit = (Find-Control 'Search photos' 8 Button).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern)
@@ -60,7 +60,9 @@ function Test-SearchRace($workspace) {
         if ($items.Count -ne 1 -or $items[0].Current.Name -ne 'reference.png') { throw 'Obsolete query replaced the result' }
         if (@(Controls | Where-Object { $_.Current.Name -eq 'Cancel search' -and !$_.Current.IsOffscreen }).Count) { throw 'Cancel remained visible' }
         Invoke-Control 'Clear filters'
+        Wait-Ready 'Next page'
         Choose-Option 'Sort photographs' 'Filename'
+        Wait-Ready 'Next page'
         Choose-Option 'Photographs per page' '60'
         Wait-Ready 'Next page'
         Invoke-Control 'Next page'
@@ -74,6 +76,98 @@ function Test-SearchRace($workspace) {
         if ($selection.Current.GetSelection()[0].Current.Name -ne 'Filename') { throw 'Sort did not persist' }
     } finally { Stop-Desktop }
     Record 'Slow search, cancellation and saved sort' 'UI' 'passed' 'Obsolete query cancelled with previous gallery hidden. Single result held. Paging and filename order survived restart.' 'slow-gallery.png'
+}
+
+function Test-InspectorEvidence($workspace) {
+    Start-Desktop $workspace
+    try {
+        foreach ($name in 'pending.jpg','unknown.jpg','no-offset.jpg','with-offset.jpg') {
+            Find-Control $name 25 ListItem | Out-Null
+            Select-Control $name ListItem
+            Invoke-Control 'Inspect photograph'
+            Find-Control 'Close preview and return to gallery' 8 Button | Out-Null
+            if ($name -eq 'unknown.jpg') {
+                $details = (Find-Control 'Advanced details' 5 Button).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
+                if ($details.Current.ToggleState -eq 'Off') { $details.Toggle() }
+            }
+            $expected = switch ($name) {
+                'pending.jpg' { @('Date not yet checked','Choose Read photograph information') }
+                'unknown.jpg' { @('Date unknown','Dates and locations may be absent') }
+                'no-offset.jpg' { @('14:23:10.123','Time zone unknown','2 . 3 encoded pixels','3 . 2 oriented pixels') }
+                'with-offset.jpg' { @('14:23:10.123','\+10:00','Recorded values disagree') }
+            }
+            $deadline = [DateTime]::UtcNow.AddSeconds(10)
+            do {
+                $description = @(Controls | ForEach-Object { $_.Current.Name }) -join ' '
+                $missing = @($expected | Where-Object { $description -notmatch $_ })
+                if (!$missing) { break }
+                Start-Sleep -Milliseconds 200
+            } while ([DateTime]::UtcNow -lt $deadline)
+            if ($missing) {
+                $observed = @(Controls | ForEach-Object { $_.Current.Name } | Where-Object {
+                    $_ -match 'Capture|pixels|Date unknown|processing completed|Time zone|recorded values'
+                })
+                throw "Inspector for $name lacked $missing. Observed $observed"
+            }
+            Save-Screenshot ("inspector-" + $name.Replace('.jpg',''))
+            Record "Inspector $name" 'installed UI' 'passed' ($expected -join ', ') ("inspector-" + $name.Replace('.jpg','.png'))
+            if ($name -eq 'with-offset.jpg') {
+                Invoke-Control 'Compare conflicting observations'
+                Find-Control 'Observed metadata' 10 TabItem | Out-Null
+                $values = @(Controls | ForEach-Object { $_.Current.Name }) -join ' '
+                if ($values -notmatch 'Sidecar description' -or $values -notmatch 'Embedded description') {
+                    throw 'Conflict detail did not disclose both observations'
+                }
+                Save-Screenshot 'conflict-observations'
+                Invoke-Control 'Back to photograph'
+            }
+            Invoke-Control 'Close preview and return to gallery'
+        }
+        Invoke-Control 'Help'
+        Find-Control 'Help with publishing metadata' 8 Button | Out-Null
+        if (!(@(Controls | Where-Object { $_.Current.Name -like '*All text also matches folders*' }).Count)) {
+            throw 'Expected RC6 contextual search guidance'
+        }
+        Record 'Contextual search and publication help' 'installed UI' 'passed' 'Help exposed the updated search guidance and publication control.' ''
+    } finally { Stop-Desktop }
+}
+
+function Test-PagedPerson($workspace) {
+    $person = 'Synthetic Alexandra of the long display name'
+    Start-Desktop $workspace
+    try {
+        Find-Control 'Next page' 35 Button | Out-Null
+        Set-Size 970 730
+        Invoke-Control 'People'
+        Invoke-Control "Browse $person"
+        Find-Control ('Showing 1' + [char]0x2013 + '60 of 71 photographs') 25 | Out-Null
+        $next = Find-Control 'Next page' 5 Button
+        if ($next.Current.IsOffscreen) { throw 'Person pager is offscreen' }
+        Invoke-Control 'Next page'
+        Find-Control ('Showing 61' + [char]0x2013 + '71 of 71 photographs') 12 | Out-Null
+        $items = @(Gallery-Items)
+        if ($items.Count -ne 11) { throw 'Wrong final person page' }
+        Save-Screenshot 'person-page'
+        $items[0].GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        Invoke-Control 'Inspect photograph'
+        Find-Control 'Close preview and return to gallery' 10 Button | Out-Null
+        $limit = [DateTime]::UtcNow.AddSeconds(8)
+        do {
+            $labels = @(Controls | ForEach-Object { $_.Current.Name }) -join ' '
+            if ($labels.Contains("Confirmed people") -and $labels.Contains($person) -and $labels.Contains("Unreviewed faces")) { break }
+            Start-Sleep -Milliseconds 200
+        } while ([DateTime]::UtcNow -lt $limit)
+        if (!$labels.Contains('Unreviewed faces') -or !$labels.Contains('Confirmed people') -or !$labels.Contains($person)) {
+            throw 'Missing mixed face labels'
+        }
+        Save-Screenshot 'mixed-inspector'
+        Invoke-Control 'Review people'
+        Find-Control 'Person aliases' 10 Edit | Out-Null
+        Close-Dialog 'Named people'
+        Invoke-Control 'Close preview and return to gallery'
+        Find-Control ('Showing 61' + [char]0x2013 + '71 of 71 photographs') 10 | Out-Null
+        Record 'Person paging, mixed identities and review' 'UI' 'passed' 'Shared 60-photo page size, final 11 photos, separate unreviewed and confirmed labels, named-person dialog and gallery return.' 'person-page.png, mixed-inspector.png'
+    } finally { Stop-Desktop }
 }
 
 function Test-RollbackCopy {

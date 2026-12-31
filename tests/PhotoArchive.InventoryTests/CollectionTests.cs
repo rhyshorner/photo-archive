@@ -17,6 +17,24 @@ namespace PhotoArchive.InventoryTests;
 public sealed class CollectionTests
 {
     [Fact]
+    public async Task Inspector_reports_current_unreviewed_faces_alongside_confirmed_people()
+    {
+        using var fixture = new Fixture();
+        await CompletionDiscoveryTests.Seed(fixture, multipleFaces: true);
+        var store = fixture.Store;
+        var photo = store.IdentityFaces()[0].Photograph;
+        var faces = store.IdentityFaces(photo);
+        Assert.Equal(2, faces.Count);
+        var person = store.SaveNamedPerson(new(Guid.NewGuid(), "Mixed photograph", []));
+        store.ReviewFaces([new(faces[0].Face, 0)], person.Id);
+        Assert.True(store.HasUnreviewedFaces(photo));
+        Assert.Equal(person.Id, Assert.Single(store.ConfirmedPeople(photo)).Id);
+        store.ReviewFaces([new(faces[1].Face, 0)], null, reject: true);
+        Assert.False(store.HasUnreviewedFaces(photo));
+        Assert.Equal(person.Id, Assert.Single(store.ConfirmedPeople(photo)).Id);
+    }
+
+    [Fact]
     public async Task Additional_matches_exclude_a_distractor_without_assigning_any_candidate()
     {
         using var fixture = new Fixture();

@@ -77,9 +77,10 @@ public sealed partial class SqliteCatalogue
     }
 
     private const string ConfirmedIdentitySql = "ic.revision=i.revision AND ic.binding=i.binding AND i.binding=s.binding AND i.last_job>=s.authoritative_job AND ir.person IS NOT NULL AND ir.rejected=0";
-    private const string FaceIdentityColumns = """
+    private const string CurrentFaceSql = "fr.revision=i.revision AND j.binding=i.binding AND i.binding=s.binding AND i.last_job>=s.authoritative_job AND fc.run_id=fr.id AND fr.profile=(SELECT profile FROM face_settings WHERE id=1)";
+    private const string FaceIdentityColumns = $"""
         SELECT fd.id,i.id,fr.revision,fd.detection_id,i.file_name,i.relative_path,s.name,s.id,ir.person,COALESCE(ir.id,0),
-            COALESCE(fr.revision=i.revision AND j.binding=i.binding AND i.binding=s.binding AND i.last_job>=s.authoritative_job AND fc.run_id=fr.id AND fr.profile=(SELECT profile FROM face_settings WHERE id=1),0),COALESCE(ir.rejected,0)
+            COALESCE({CurrentFaceSql},0),COALESCE(ir.rejected,0)
         """;
     private const string FaceIdentityJoins = """
         FROM face_detections fd JOIN face_runs fr ON fr.id=fd.run_id JOIN jobs j ON j.id=fr.job_id
@@ -88,6 +89,16 @@ public sealed partial class SqliteCatalogue
         LEFT JOIN identity_reviews ir ON ir.id=ic.review
         """;
     private const string FaceIdentitySelect = FaceIdentityColumns + "\n" + FaceIdentityJoins;
+
+    public bool HasUnreviewedFaces(Guid photograph)
+    {
+        using var connection = Open();
+        using var query = Command(connection, $"""
+            SELECT EXISTS(SELECT 1 {FaceIdentityJoins}
+                WHERE i.id=@photo AND {CurrentFaceSql} AND ir.person IS NULL AND COALESCE(ir.rejected,0)=0)
+            """, ("photo", Id(photograph)));
+        return Convert.ToInt64(query.ExecuteScalar()) != 0;
+    }
 
     private static IdentityFace ReadIdentityFace(SqliteDataReader r) => new(r.GetInt64(0), Guid.Parse(r.GetString(1)), r.GetInt64(2), r.GetString(3),
         r.GetString(4), r.GetString(5), r.GetString(6), Guid.Parse(r.GetString(7)), r.IsDBNull(8) ? null : Guid.Parse(r.GetString(8)), r.GetInt64(9), r.GetBoolean(10), r.GetBoolean(11));

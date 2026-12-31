@@ -152,7 +152,7 @@ internal sealed partial class PhotoGallery
                 var metadata = store.ReadMetadata(hit.Id);
                 var review = store.ReadReviewedDescription(hit.Id);
                 var people = store.ConfirmedPeople(hit.Id).Select(p => p.Name).ToArray();
-                var faces = store.IdentityFaces(hit.Id, currentOnly: true).Any(f => f.Person is null && !f.Rejected);
+                var faces = store.HasUnreviewedFaces(hit.Id);
                 var events = store.ConfirmedEventNames(hit.Id);
                 var collections = store.PhotoCollections(hit.Id);
                 var gps = store.ReadGeography(hit.Id);

@@ -568,6 +568,53 @@ public sealed class Rc2AcceptanceTests
     }
 
     [AcceptanceFact]
+    public async Task Prepare_paged_person_fixture()
+    {
+        var run = Guid.ParseExact(Environment.GetEnvironmentVariable("PHOTOARCHIVE_RC3_RUN")!, "N");
+        using var fixture = new Fixture(preserve: true, acceptanceRun: run, scenario: "collections");
+        var image = VisualFixtures.Encode(240, 160, VisualFixtures.Pattern);
+        for (var i = 0; i < 68; i++)
+            File.WriteAllBytes(Path.Combine(fixture.Archive, $"portrait-{i:D2}.png"), image);
+        await CompletionDiscoveryTests.Seed(fixture, multipleFaces: true);
+        var person = fixture.Store.SaveNamedPerson(new(Guid.NewGuid(), "Synthetic Alexandra of the long display name", []));
+        var photos = fixture.Store.SearchPhotos(new(Size: 100)).Items;
+        Assert.Equal(71, photos.Count);
+        foreach (var photo in photos)
+        {
+            var faces = fixture.Store.IdentityFaces(photo.Id);
+            Assert.Equal(2, faces.Count);
+            fixture.Store.ReviewFaces([new(faces[0].Face, faces[0].DecisionVersion)], person.Id);
+            Assert.True(fixture.Store.HasUnreviewedFaces(photo.Id));
+        }
+        File.WriteAllText(Path.Combine(fixture.Catalogue, "workspace-settings.json"),
+            """{"WelcomeCompleted":true,"Theme":"Dark","PhotosPerPage":60}""");
+        File.WriteAllLines(Path.Combine(fixture.Base, "before.txt"), DiscoveryTests.Snapshot(fixture.Archive));
+    }
+
+    [AcceptanceFact]
+    public async Task Prepare_inspector_evidence_fixture()
+    {
+        var run = Guid.ParseExact(Environment.GetEnvironmentVariable("PHOTOARCHIVE_RC3_RUN")!, "N");
+        using var fixture = new Fixture(preserve: true, acceptanceRun: run, scenario: "gallery");
+        var archive = fixture.Archive;
+        File.WriteAllBytes(Path.Combine(archive, "with-offset.jpg"), MetadataFixtures.RichJpeg());
+        File.WriteAllBytes(Path.Combine(archive, "no-offset.jpg"), MetadataFixtures.RichJpeg(offset: false));
+        File.WriteAllText(Path.Combine(archive, "with-offset.jpg.xmp"),
+            MetadataFixtures.Xmp.Replace("Embedded description", "Sidecar description", StringComparison.Ordinal));
+        File.WriteAllBytes(Path.Combine(archive, "unknown.jpg"), MetadataFixtures.PlainJpeg);
+        await Extract(fixture);
+        File.WriteAllBytes(Path.Combine(archive, "pending.jpg"), MetadataFixtures.PlainJpeg);
+        var files = new WindowsArchiveFileSystem();
+        var source = fixture.Store.GetInventory(new()).Items[0].SourceId;
+        fixture.Store.Enqueue(source);
+        while (await fixture.Worker(files).RunNextAsync()) { }
+        Assert.Equal(4, fixture.Store.GetInventory(new()).Items.Count);
+        File.WriteAllText(Path.Combine(fixture.Catalogue, "workspace-settings.json"),
+            """{"WelcomeCompleted":true,"Theme":"Light"}""");
+        File.WriteAllLines(Path.Combine(fixture.Base, "before.txt"), DiscoveryTests.Snapshot(archive));
+    }
+
+    [AcceptanceFact]
     public async Task Prepare_slow_gallery_fixture()
     {
         var run = Guid.ParseExact(Environment.GetEnvironmentVariable("PHOTOARCHIVE_RC3_RUN")!, "N");

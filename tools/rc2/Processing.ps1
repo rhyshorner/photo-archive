@@ -50,7 +50,7 @@ try {
     Capture 'custom-prerequisites'
     if ((Find-Control 'Start processing' 4 Button).Current.IsEnabled) { throw 'Unavailable plan enabled' }
     Invoke-Control 'Open Components'
-    Invoke-Control 'Return to processing plan'
+    Invoke-Control 'Back to processing plan'
     Find-Control 'Open Components' 10 Button | Out-Null
     Capture 'missing-component'
     Select-Preset 'All features'
