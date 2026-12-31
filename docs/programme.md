@@ -1,5 +1,13 @@
 # PhotoArchive programme checkpoint
 
+## Phase 15E · Integrated engineering qualification · 31 December 2026
+
+Windows x64 Engineering RC6 is available for a private owner trial. Its clean package source is `994ba686dbc001bcd5b117cd16738409496ca49f`. Schema 30 and the qualified publication, relocation and rollback profiles are retained. The installed manifest matched all 188 files. The checklist verifies 384 of 412 entries, with 28 open. The retained repository is approximately 15.69 GiB. [Release and manual trial](release.md) · [Individual requirement dispositions](phase-15-master-checklist.md#15e-qualification)
+
+The Release build completed with zero warnings and errors. Three architecture tests and 339 inventory tests passed. The inventory suite skipped 31 opt-in tests. The final installed matrix passed all 83 executable scenarios, with three blocked external gates and one historically restricted file-operation scope. Separate Windows checks covered field-specific searches, real CLIP coverage, a pending search superseded on 60,001 records, two-group human confirmation, a 71-photo person gallery, inspector conflicts and trusted OCR preparation.
+
+Synthetic migration, approved publication, interrupted recovery and byte-exact restoration passed. RC5 opened a copy of the preserved pre-upgrade database. Physical devices, independent accessibility and usability, the owner's original failure cases, signing and distribution remain open. The owner workspace was excluded from engineering qualification.
+
 ## Phase 15D · Search, processing and navigation · 31 December 2026
 
 The [master checklist](phase-15-master-checklist.md#15d-evidence) records 144 implemented entries, 80 verified and 64 awaiting verification. Overall verification stands at 255 of 412. The baseline was `fc0020d` with schema 30. The completion pass began at `5388c40` and verified both People card activation checks, leaving 23 earlier entries open.

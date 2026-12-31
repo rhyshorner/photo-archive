@@ -7,6 +7,7 @@ param(
     [switch]$GalleryFixtures,
     [switch]$IncludeSyntheticFixtures,
     [ValidatePattern('^[a-f0-9]{32}$')][string]$AcceptanceRun,
+    [ValidatePattern('^[a-f0-9]{32}$')][string]$SupersededRun,
     [string[]]$WorkspacePath = @(),
     [string[]]$ProtectedPath = @(),
     [string]$CurrentRelease = 'engineering-rc-6',
@@ -22,6 +23,10 @@ if ($GalleryFixtures -and (!$AcceptanceRun -or !$IncludeSyntheticFixtures)) {
 }
 if ($DevelopmentBuilds -and ($AcceptanceRun -or $IncludeSyntheticFixtures)) {
     throw 'Select a single cleanup scope.'
+}
+if ($SupersededRun -and ($AcceptanceRun -or $IncludeSyntheticFixtures -or $GalleryFixtures -or
+    $DevelopmentBuilds -or $CurrentRelease -notmatch '^engineering-rc-[0-9]+$')) {
+    throw 'Select only the superseded engineering package cleanup scope.'
 }
 function Within([string]$parent, [string]$child) {
     return $child.Equals($parent, [StringComparison]::OrdinalIgnoreCase) -or
@@ -124,7 +129,7 @@ $workspaces = @($WorkspacePath)
 if ($env:LOCALAPPDATA) {
     $default = Join-Path $env:LOCALAPPDATA 'PhotoArchive'
     Protect $default
-    if (!$AcceptanceRun -and !$DevelopmentBuilds) { $workspaces += $default }
+    if (!$AcceptanceRun -and !$DevelopmentBuilds -and !$SupersededRun) { $workspaces += $default }
 }
 foreach ($workspace in $workspaces) {
     Protect $workspace
@@ -166,6 +171,29 @@ if ($DevelopmentBuilds) {
             }
         }
     }
+} elseif ($SupersededRun) {
+    $scratch = '.artifacts/superseded'
+    Assert-PlainPath (Join-Path $root $scratch)
+    if (!(Test-Path -LiteralPath (Join-Path $root "$scratch/.cleanup-disposable") -PathType Leaf)) {
+        throw 'Expected a marked superseded package staging directory.'
+    }
+    $trial = Join-Path $root $scratch
+    $oldPackage = Join-Path $trial "PhotoArchive-win-x64-$CurrentRelease"
+    $oldInstall = Join-Path $trial "PhotoArchive-$CurrentRelease"
+    $reference = Join-Path $artifacts "rc3-acceptance/$SupersededRun/manifest.json"
+    $active = Join-Path $artifacts "release/PhotoArchive-win-x64-$CurrentRelease/manifest.json"
+    foreach ($item in $reference,$active,$oldPackage,$oldInstall) { Assert-PlainPath $item }
+    $digest = (Get-FileHash -LiteralPath $reference).Hash
+    if ((Get-Content -LiteralPath $reference -Raw | ConvertFrom-Json).Version -ne $CurrentRelease -or
+        $digest -eq (Get-FileHash -LiteralPath $active).Hash -or
+        $digest -ne (Get-FileHash -LiteralPath "$oldPackage/manifest.json").Hash -or
+        $digest -ne (Get-FileHash -LiteralPath "$oldInstall/manifest.json").Hash -or
+        (Get-FileHash -LiteralPath "$oldPackage/Install-Windows.ps1").Hash -ne (Get-FileHash -LiteralPath "$PSScriptRoot/Install-Windows.ps1").Hash) {
+        throw 'Superseded package, installer or retained manifest mismatch.'
+    }
+    & "$oldPackage/Install-Windows.ps1" -Destination $trial -VerifyOnly
+    Candidate "$scratch/PhotoArchive-win-x64-$CurrentRelease" 'SupersededPackage'
+    Candidate "$scratch/PhotoArchive-$CurrentRelease" 'SupersededPackage'
 } elseif ($AcceptanceRun) {
     # An isolated run never selects other builds, releases, fixtures or evidence.
     if ($GalleryFixtures) {
@@ -293,6 +321,8 @@ foreach ($candidate in $candidates) {
         foreach ($file in $files) {
             $size += $file.Length
             $local = $file.FullName.Substring($path.Length)
+            # These two exact payloads have passed the installer's full file and manifest check.
+            if ($candidate.Kind -eq 'SupersededPackage') { continue }
             if ($gallery) {
                 if ($local -match '^\\(archive|rendering)\\[^\\]+\.(jpg|png)$' -or ($fixtureName -eq 'sample' -and $local -eq '\gamma.png') -or
                     ($fixtureName -eq 'gallery' -and $local -eq '\archive\sample-0000.png.xmp' -and $baseline.PSObject.Properties['sample-0000.png.xmp']) -or
@@ -336,7 +366,7 @@ foreach ($candidate in $candidates) {
         $eligible += $size
         if (-not $Execute) { Write-Output ("WOULD REMOVE {0:N3} GiB: {1}" -f ($size / 1GB),$relative); continue }
         # Keep compact reports and release/licence identities before removing their historical payload.
-        if ($candidate.Kind -in @('Package','Synthetic','Gallery')) {
+        if ($candidate.Kind -in @('Package','Synthetic','Gallery','SupersededPackage')) {
             New-Item -ItemType Directory -Path $evidenceRoot -Force | Out-Null
             $archiveNumber++
             $evidenceFile = Join-Path $evidenceRoot ("{0:D5}.zip" -f $archiveNumber)
@@ -347,7 +377,7 @@ foreach ($candidate in $candidates) {
               try { $writer.Write($relative) } finally { $writer.Dispose() }
               foreach ($file in $files) {
                 $local = $file.FullName.Substring($path.Length).TrimStart('\')
-                $retain = if ($candidate.Kind -eq 'Package') {
+                $retain = if ($candidate.Kind -in @('Package','SupersededPackage')) {
                     $local -match '(?i)(^|\\)(manifest\.json|signatures\.json|release\.md|third-party\\.*)$'
                 } else { $file.DirectoryName -eq $path -and $file.Extension -in @('.json','.trx','.csv','.txt') }
                 if ($retain) {
