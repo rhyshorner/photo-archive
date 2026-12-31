@@ -201,13 +201,25 @@ internal sealed class PeopleWindow : Window
             if (mode.SelectedIndex == 0 && runs.SelectedItem is PeopleRun run && groups.SelectedItem is GroupCard card)
             {
                 var original = Content;
-                Content = new IdentityReview(store, card.Group, null, async advance =>
+                void OpenGroup(SuggestedGroup current)
                 {
-                    Content = original;
-                    await LoadGroups(advance ? null : card.Group.Id, selected);
-                    if (advance && groups.SelectedItem is GroupCard next && next.Group.Id == card.Group.Id)
-                        groups.SelectedIndex = groups.ItemCount > 1 ? 1 : 0;
-                });
+                    Content = new IdentityReview(store, current, null, async advance =>
+                    {
+                        if (advance)
+                        {
+                            var queue = await Task.Run(() => store.PeopleQueue(ReviewFilter.AwaitingReview, 0, token, run.Id, 2), token);
+                            if (closed) return;
+                            if (queue.Groups.FirstOrDefault(g => g.Id != current.Id) is { } next)
+                            {
+                                OpenGroup(next);
+                                return;
+                            }
+                        }
+                        Content = original;
+                        await LoadGroups(current.Id, current.Id == card.Group.Id ? selected : null);
+                    });
+                }
+                OpenGroup(card.Group);
                 return;
             }
             else if (members.SelectedItem is MemberCard member)

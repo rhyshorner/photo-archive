@@ -57,7 +57,7 @@ public sealed class IntegratedQualificationTests(ITestOutputHelper output)
         var before = Integrity(fixture.Archive);
         var archives = new WindowsArchiveFileSystem();
         var source = fixture.Service(archives).Register(fixture.Archive, "Integrated synthetic");
-        using var local = new OllamaDescriptionProvider();
+        using var local = AiRuntimeIntegrationTests.OpenApprovedProvider();
         var inspected = await local.InspectAsync("qwen3-vl:4b-instruct-q4_K_M", default);
         Assert.Equal(InferenceStatus.Success, inspected.Status);
         Assert.Equal("84f7ed8042fa7cdbd902f7dcb7d0370e032095047cc3244179f263b77b5bc318", inspected.Model!.Revision);
@@ -167,7 +167,7 @@ public sealed class IntegratedQualificationTests(ITestOutputHelper output)
         var files=new WindowsArchiveFileSystem();
         var source=Assert.Single(store.Sources());
         var before=Integrity(source.BoundPath);
-        using var local=new OllamaDescriptionProvider();
+        using var local=AiRuntimeIntegrationTests.OpenApprovedProvider();
         var inspection=await local.InspectAsync("qwen3-vl:4b-instruct-q4_K_M",default);
         Assert.Equal(InferenceStatus.Success,inspection.Status);
         var ai=new MeasuredDescriptions(local);

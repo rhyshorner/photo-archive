@@ -9,9 +9,9 @@ param(
     [ValidatePattern('^[a-f0-9]{32}$')][string]$AcceptanceRun,
     [string[]]$WorkspacePath = @(),
     [string[]]$ProtectedPath = @(),
-    [string]$CurrentRelease = 'engineering-rc-5',
-    [string]$PreviousRelease = 'engineering-rc-4',
-    [string[]]$RollbackRelease = @('completion-preview-11','engineering-rc-1','engineering-rc-2','engineering-rc-3')
+    [string]$CurrentRelease = 'engineering-rc-6',
+    [string]$PreviousRelease = 'engineering-rc-5',
+    [string[]]$RollbackRelease = @('completion-preview-11','engineering-rc-1','engineering-rc-2','engineering-rc-3','engineering-rc-4')
 )
 $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..')).TrimEnd('\')
@@ -99,7 +99,7 @@ function Protect([string]$path) {
         $protected.Add([IO.Path]::GetFullPath($path).TrimEnd('\'))
     }
 }
-foreach ($relative in @('irc2','irc3','irc4','irc5','rc2-acceptance','owner-acceptance','user-tutorial','manual-review-catalogue',
+foreach ($relative in @('irc2','irc3','irc4','irc5','irc6','rc2-acceptance','owner-acceptance','user-tutorial','manual-review-catalogue',
     'exiftool','semantic-model','ocr','geography','phase6a/models','phase6a/photos','phase6b/models',
     'ai-evaluation/models','ai-evaluation/runtime','packages','maintenance')) {
     Protect (Join-Path $artifacts $relative)

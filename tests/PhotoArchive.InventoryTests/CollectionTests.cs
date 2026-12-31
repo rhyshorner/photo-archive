@@ -5,6 +5,7 @@ using PhotoArchive.Application.Faces;
 using PhotoArchive.Application.Geography;
 using PhotoArchive.Application.Inventory;
 using PhotoArchive.Application.Places;
+using PhotoArchive.Application.Semantics;
 using PhotoArchive.Infrastructure.Geography;
 using PhotoArchive.Infrastructure.Inventory;
 using PhotoArchive.Infrastructure.AiExperiments;
@@ -15,6 +16,52 @@ namespace PhotoArchive.InventoryTests;
 
 public sealed class CollectionTests
 {
+    [Fact]
+    public async Task Additional_matches_exclude_a_distractor_without_assigning_any_candidate()
+    {
+        using var fixture = new Fixture();
+        await CompletionDiscoveryTests.Seed(fixture);
+        var store = fixture.Store;
+        var faces = store.IdentityFaces().OrderBy(f => f.Face).ToArray();
+        var person = store.SaveNamedPerson(new(Guid.NewGuid(), "Reference", []));
+        store.ReviewFaces([new(faces[0].Face, 0)], person.Id);
+        using var connection = fixture.Connect();
+        using var change = connection.CreateCommand();
+        change.CommandText = "UPDATE facial_vectors SET vector=$vector WHERE face_id=$face";
+        change.Parameters.AddWithValue("$vector", SemanticVectors.Encode([0, 1]));
+        change.Parameters.AddWithValue("$face", faces[2].Face);
+        Assert.Equal(1, change.ExecuteNonQuery());
+        var candidate = Assert.Single(store.FindMore(person.Id));
+        Assert.Equal(faces[1].Face, candidate.Face.Face);
+        Assert.Equal(faces[0].Face, Assert.Single(store.IdentityFaces(person: person.Id)).Face);
+    }
+
+    [Fact]
+    public async Task Forced_detection_preserves_confirmed_cover_without_assigning_new_detections()
+    {
+        using var fixture = new Fixture();
+        var (source, files) = await CompletionDiscoveryTests.Seed(fixture);
+        var store = fixture.Store;
+        var person = store.SaveNamedPerson(new(Guid.NewGuid(), "Cover after processing", []));
+        var chosen = store.IdentityFaces()[0];
+        store.ReviewFaces([new(chosen.Face, chosen.DecisionVersion)], person.Id);
+        var cover = new PersonCover(chosen.Photograph, chosen.Face, -.1, .2, 1.4);
+        store.SavePersonCover(store.NamedPersonById(person.Id)!, cover);
+        var detector = new FaceTests.Detector(portrait: true);
+        var job = store.EnqueueProcessing(source, DescriptionJobTests.Scope() with { Folder = "", Force = true },
+            false, false, false, false, discover: false, faces: true, faceProfile: detector.Profile);
+        var worker = new ScanWorker(store, files, fixture.Clock,
+            faces: new FaceWorker(store, files, new WindowsBinaryFiles(files), detector));
+        while (await worker.RunNextAsync()) { }
+        Assert.Equal(JobState.Completed, store.Job(job).State);
+        Assert.True(detector.Calls > 0);
+        using var reopened = new SqliteCatalogue(fixture.Catalogue, fixture.Clock);
+        Assert.Equal(cover, reopened.ReadPersonCover(person.Id));
+        Assert.False(reopened.IdentityFace(chosen.Face)!.Current);
+        Assert.All(reopened.IdentityFaces(chosen.Photograph), face => Assert.Null(face.Person));
+        Assert.Equal(cover, Assert.Single(reopened.Collections(CollectionKind.People, "", CollectionSort.Name, 0).Items).CustomCover);
+    }
+
     [Fact]
     public async Task People_queue_and_additional_matches_respect_review_decisions()
     {

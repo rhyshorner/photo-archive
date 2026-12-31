@@ -120,7 +120,12 @@ internal sealed class WorkspaceSettingsWindow : Window
                     paths[key] = path;
                 }
                 if (!string.IsNullOrWhiteSpace(backup.Text) && (!Path.IsPathFullyQualified(backup.Text) || !Directory.Exists(backup.Text))) throw new InventoryPolicyException("Select an existing backup folder.");
-                var selected = new WorkspacePreferences((ExperienceMode)mode.SelectedIndex, theme.SelectedItem as string ?? "System", current.WelcomeCompleted, paths, (int)(hash.Value ?? 1), (int)(visual.Value ?? 1), backup.Text, current.Draft, current.LocalAi);
+                var selected = WorkspacePreferences.Active with
+                {
+                    Mode = (ExperienceMode)mode.SelectedIndex, Theme = theme.SelectedItem as string ?? "System",
+                    Components = paths, HashReaders = (int)(hash.Value ?? 1), VisualReaders = (int)(visual.Value ?? 1),
+                    DefaultBackup = backup.Text
+                };
                 WorkspacePreferences.Save(model.Workspace, selected); model.RefreshExperience(); ApplyTheme(); SetupHelp.Completed(status, "Settings saved. Restart to apply speed changes.");
                 if (changed.Length > 0) { ShowTools = true; Close(); }
             }

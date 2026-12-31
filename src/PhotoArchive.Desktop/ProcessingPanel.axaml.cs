@@ -426,7 +426,8 @@ internal sealed partial class ProcessingPanel : UserControl
                     ? "Excluded · unreadable image data. Check originals and rediscover after changes."
                     : ProcessingFeedback.RetryCandidate(stage)
                     ? (stage.State == JobState.Failed ? "Interrupted · " : stage.Errors == 1 ? "1 error · " : $"{stage.Errors:N0} errors · ") + (omitted?.ContainsKey(stage.Kind) == true ? "Omitted above."
-                        : "Requested for retry. Check the source and tools first.")
+                        : requested.Contains(stage.Kind) ? "Requested for retry. Check the source and tools first."
+                        : "Excluded from this retry selection.")
                     : stage.Errors > 0 || stage.Unsupported > 0 || stage.State == JobState.Failed
                         ? "Excluded · unsupported inputs or limits need a change first."
                         : stage.State == JobState.Cancelled ? "Excluded · cancelled." : "Already finished.";
@@ -494,7 +495,7 @@ internal sealed partial class ProcessingPanel : UserControl
                     detail += "\nUses existing photograph information.";
                 detail += !plan.Force && reusable > 0 ? $"\nReady · {reusable:N0} current results may be reused after validation"
                     : "\nReady · processing required";
-                if (!plan.Force && (kind is JobKind.Visual or JobKind.FaceDetection or JobKind.FacialEmbeddings
+                if (!plan.Force && (kind is JobKind.Metadata or JobKind.Binary or JobKind.Visual or JobKind.FaceDetection or JobKind.FacialEmbeddings
                     or JobKind.Ocr or JobKind.Semantic))
                     detail += $" · {plan.Coverage.Known - reusable:N0} without a current usable result";
             }

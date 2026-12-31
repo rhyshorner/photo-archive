@@ -223,6 +223,8 @@ internal sealed class IdentityReview : UserControl
         var count = rows.Count(r => r.Choice.IsChecked == true);
         var target = known?.Name ?? (people.SelectedItem as NamedPerson)?.Name ?? newName.Text?.Trim();
         summary.Text = $"{count} selected · {(string.IsNullOrEmpty(target) ? "Choose or enter a name" : target)}";
+        if (group is not null)
+            summary.Text += $" · {group.Confirmed} confirmed · {group.Rejected} rejected · {group.Remaining} remaining";
         confirm.IsEnabled = count > 0 && !string.IsNullOrEmpty(target);
         reject.IsEnabled = clear.IsEnabled = count > 0;
         remove.IsEnabled = count > 0 && correct.IsChecked == true;

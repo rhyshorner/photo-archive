@@ -10,6 +10,7 @@ using PhotoArchive.Application.Metadata;
 using PhotoArchive.Application.Places;
 using PhotoArchive.Application.VisualIdentity;
 using PhotoArchive.Infrastructure.Inventory;
+using PhotoArchive.Infrastructure.BinaryIdentity;
 using PhotoArchive.Infrastructure.Metadata;
 using PhotoArchive.Infrastructure.VisualIdentity;
 using PhotoArchive.Infrastructure.AiExperiments;
@@ -567,6 +568,54 @@ public sealed class Rc2AcceptanceTests
     }
 
     [AcceptanceFact]
+    public async Task Prepare_slow_gallery_fixture()
+    {
+        var run = Guid.ParseExact(Environment.GetEnvironmentVariable("PHOTOARCHIVE_RC3_RUN")!, "N");
+        using var fixture = new Fixture(preserve: true, acceptanceRun: run, scenario: "gallery");
+        File.WriteAllBytes(Path.Combine(fixture.Archive, "reference.png"), VisualFixtures.Encode(48, 32, VisualFixtures.Pattern));
+        var files = new WindowsArchiveFileSystem();
+        var source = fixture.Service(files).Register(fixture.Archive, "Search race");
+        fixture.Store.Enqueue(source.Id);
+        while (await fixture.Worker(files).RunNextAsync()) { }
+        using var connection = fixture.Connect();
+        using var seed = connection.CreateCommand();
+        seed.CommandText = """
+            WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<60000)
+            INSERT INTO occurrences(id,source_id,binding,path_key,relative_path,file_name,extension,format,size,
+                modified_ticks,attributes,first_seen,last_seen,revision,last_job)
+            SELECT printf('%032x',n),source_id,binding,'trial/'||n||'.png','trial/'||n||'.png',n||'.png',
+                extension,format,size,modified_ticks,attributes,first_seen,last_seen,revision,last_job
+            FROM seq CROSS JOIN occurrences WHERE row_id=1;
+            """;
+        Assert.Equal(60000, seed.ExecuteNonQuery());
+        File.WriteAllText(Path.Combine(fixture.Catalogue, "workspace-settings.json"), """{"WelcomeCompleted":true,"Theme":"Light"}""");
+    }
+
+    [AcceptanceFact]
+    public async Task Prepare_two_group_review_fixture()
+    {
+        var run = Guid.ParseExact(Environment.GetEnvironmentVariable("PHOTOARCHIVE_RC3_RUN")!, "N");
+        using var fixture = new Fixture(preserve: true, acceptanceRun: run, scenario: "collections");
+        var (source, files) = await CompletionDiscoveryTests.Seed(fixture);
+        var store = fixture.Store;
+        var picture = VisualFixtures.Encode(245, 165, VisualFixtures.Pattern);
+        foreach (var name in new[] { "four", "five", "six" })
+            File.WriteAllBytes(Path.Combine(fixture.Archive, name + ".png"), picture);
+        var detector = new FaceTests.Detector();
+        var comparison = new FacialEmbeddingTests.Provider([0, 1]);
+        store.EnqueueProcessing(source, DescriptionJobTests.Scope() with { Folder = "" }, false, false, false, false,
+            faces: true, faceProfile: detector.Profile, facial: true, facialProfile: comparison.Profile, people: true);
+        var reads = new WindowsBinaryFiles(files);
+        var worker = new ScanWorker(store, files, fixture.Clock, faces: new FaceWorker(store, files, reads, detector),
+            facial: new FacialWorker(store, files, reads, comparison), people: new PeopleWorker(store));
+        while (await worker.RunNextAsync()) { }
+        var queue = store.PeopleQueue(ReviewFilter.AwaitingReview, 0, default);
+        Assert.Equal((0L, 2L, 6L), (queue.Named, queue.Suggested, queue.Outstanding));
+        File.WriteAllText(Path.Combine(fixture.Catalogue, "workspace-settings.json"), """{"WelcomeCompleted":true,"Theme":"Dark"}""");
+        File.WriteAllLines(Path.Combine(fixture.Base, "before.txt"), DiscoveryTests.Snapshot(fixture.Archive));
+    }
+
+    [AcceptanceFact]
     public async Task Verify_installed_schema_upgrade_and_rollback_snapshot()
     {
         var run = Guid.ParseExact(Environment.GetEnvironmentVariable("PHOTOARCHIVE_RC3_RUN")!, "N");
@@ -609,7 +658,18 @@ public sealed class Rc2AcceptanceTests
         {
             connection.Open();
             original.BackupDatabase(connection);
-            command.CommandText = "ALTER TABLE virtual_albums DROP COLUMN description; PRAGMA user_version=27";
+            command.CommandText = """
+                DROP TABLE person_covers;
+                DROP TABLE processing_retry;
+                DROP VIEW visual_members;
+                CREATE VIEW visual_members AS SELECT i.row_id,i.id AS occurrence_id,i.file_name,i.relative_path,
+                    i.source_id,s.name AS source_name,v.id AS run_id,v.visual_digest,v.binary_digest,v.perceptual,
+                    v.width,v.height,v.protocol,CASE WHEN i.binding<>s.binding THEN 3
+                    WHEN i.last_job<s.authoritative_job THEN 1 WHEN s.availability<>0 THEN 2 ELSE 0 END AS availability
+                FROM visual_runs v JOIN visual_current c ON c.run_id=v.id JOIN occurrences i ON i.id=c.occurrence_id
+                    JOIN sources s ON s.id=i.source_id WHERE v.status=1 AND v.revision=i.revision AND v.size=i.size;
+                PRAGMA user_version=28;
+                """;
             command.ExecuteNonQuery();
         }
         var executable = Environment.GetEnvironmentVariable("PHOTOARCHIVE_OCR_HOST")!;
@@ -627,6 +687,14 @@ public sealed class Rc2AcceptanceTests
             }
             Assert.NotEqual(IntPtr.Zero, desktop.MainWindowHandle);
             Assert.True(desktop.CloseMainWindow());
+            var script = Path.GetFullPath(Path.Combine(Fixture.FixtureRoot, "..", "..", "tools", "rc2", "Confirm-Quit.ps1"));
+            var confirm = new System.Diagnostics.ProcessStartInfo("powershell.exe")
+                { UseShellExecute = false, CreateNoWindow = true };
+            foreach (var arg in new[] { "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "-DesktopId", desktop.Id.ToString() })
+                confirm.ArgumentList.Add(arg);
+            using var confirmation = System.Diagnostics.Process.Start(confirm)!;
+            Assert.True(confirmation.WaitForExit(20000));
+            Assert.Equal(0, confirmation.ExitCode);
             Assert.True(desktop.WaitForExit(15000));
             Assert.Equal(0, desktop.ExitCode);
         }
@@ -635,11 +703,11 @@ public sealed class Rc2AcceptanceTests
             if (!desktop.HasExited) desktop.Kill(entireProcessTree: true);
         }
         var backup = Assert.Single(Directory.GetFiles(Path.Combine(workspace, "migration-backups"),
-            "catalogue-schema-27-before-30-*.sqlite"));
+            "catalogue-schema-28-before-30-*.sqlite"));
         var restored = Path.Combine(Directory.CreateDirectory(Path.Combine(fixture.Base, "rollback")).FullName, "catalogue.sqlite");
         File.Copy(backup, restored);
         Assert.Equal(Hash(backup), Hash(restored));
-        foreach (var (database, expected) in new[] { (databasePath, 28L), (restored, 27L) })
+        foreach (var (database, expected) in new[] { (databasePath, 30L), (restored, 28L) })
         {
             using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
                 { DataSource = database, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());

@@ -56,7 +56,7 @@ if (Test-Path -LiteralPath $runtimeTargets) {
 Copy-Item -LiteralPath (Join-Path $repo 'LICENSE') -Destination $package
 Copy-Item -LiteralPath (Join-Path $repo 'docs/release.md') -Destination $package
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Install-Windows.ps1') -Destination $package
-if ($Version -in 'engineering-rc-4','engineering-rc-5') {
+if ($Version -in 'engineering-rc-4','engineering-rc-5','engineering-rc-6') {
     if ($Version -eq 'engineering-rc-4') {
         Copy-Item -LiteralPath (Join-Path $repo 'docs/rc4-notes.md') -Destination $package
     }

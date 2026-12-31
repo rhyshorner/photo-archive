@@ -66,6 +66,7 @@ public sealed class CameraAnalysisTests(ITestOutputHelper output)
         var decoder = SkiaImageDecoder.ForAnalysis(fixture.Store.VisualPolicy);
         var result = await Run(decoder, previous.Id);
         Assert.Equal((2L, 0L, 0L), (result.Candidates, result.Skipped, result.Unsupported));
+        Assert.Equal((2L, 2L), fixture.Store.ProcessingTargetCounts(result));
         Assert.Empty(fixture.Store.VisualGroups(null, null).Items);
         var anchor = fixture.Store.GetInventory(new()).Items.Single(i => i.FileName == "camera.jpg");
         Assert.False(anchor.HasVisualEquivalent);
@@ -143,7 +144,7 @@ public sealed class CameraAnalysisTests(ITestOutputHelper output)
     [ApprovedLocalRuntimeFact]
     public async Task Local_description_of_synthetic_camera_input()
     {
-        using var provider = new OllamaDescriptionProvider();
+        using var provider = AiRuntimeIntegrationTests.OpenApprovedProvider();
         var model = await provider.InspectAsync(OllamaDescriptionProvider.StandardModel, default);
         Assert.Equal(InferenceStatus.Success, model.Status);
         Assert.Equal("84f7ed8042fa7cdbd902f7dcb7d0370e032095047cc3244179f263b77b5bc318", model.Model!.Revision);

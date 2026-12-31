@@ -35,7 +35,7 @@ function Test-NameSearch {
         Find-Control 'gamma.png' 10 ListItem | Out-Null
         Invoke-Control 'People'
         Invoke-Control 'Browse Synthetic Rowan'
-        Find-Control '1 photograph' | Out-Null
+        Find-Control ("Showing 1" + [char]0x2013 + "1 of 1 photograph") | Out-Null
         Save-Screenshot 'people-filter'
         Record 'Confirmed person filter and clear filters' 'UI' 'passed' 'Cleared filters restored gallery. Named person returned one photo.' 'people-filter.png'
         $confirmed = @(List-Items 'Photograph gallery' | ForEach-Object { $_.Current.Name })
@@ -126,9 +126,10 @@ function Test-CompletedWorkflow {
     try {
         Invoke-Control 'Process photographs'
         Choose-Option 'Processing source' 'RC3 synthetic photographs'
-        Select-Preset 'Quick scan'
+        Select-Preset 'Minimal'
         Wait-Ready
         Find-Control 'Start processing' | Out-Null
+        (Find-Control 'Choose individual operations' 5 Button).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
         $check = Find-Control 'Read photograph information' 5 CheckBox
         if ($check.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -ne 'On') { throw 'Metadata selection not enabled' }
         Invoke-Control 'Start processing'
@@ -167,7 +168,7 @@ function Test-Feedback {
         Select-Control 'Backups and performance' TabItem
         Edit 'Default independent backup folder' $backup
         Invoke-Control 'Save workspace settings'
-        Find-Control 'Settings saved. Activate tools in Components. Restart to apply speed changes.' | Out-Null
+        Find-Control (([char]0x2713) + ' Settings saved. Restart to apply speed changes.') | Out-Null
         Save-Screenshot 'settings'
     } finally { Stop-Desktop }
     Start-Desktop $workspace
@@ -179,58 +180,66 @@ function Test-Feedback {
         Record 'Settings persist after restart' 'UI' 'passed' 'Saved default backup path reopened correctly.' 'settings.png, settings-reopened.png'
     } finally { Stop-Desktop }
 }
+function Open-CandidateGroup {
+    Invoke-Control 'People'
+    Invoke-Control 'Suggested people (1)'
+    Invoke-Control 'Discover recurring people'
+    $dialog = Find-Control 'Recurring people' 8 Window
+    $filter = $dialog.FindFirst('Descendants', (New-Object Windows.Automation.PropertyCondition(
+        [Windows.Automation.AutomationElement]::NameProperty, 'Review filter')))
+    $expand = $filter.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern)
+    $expand.Expand()
+    Select-Control 'All' ListItem
+    if ($expand.Current.ExpandCollapseState -eq 'Expanded') { $expand.Collapse() }
+    Start-Sleep -Milliseconds 500
+    $member = @(List-Items 'People photographs')[0]
+    $member.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+}
+function Open-Faces {
+    Invoke-Control 'Review / name selected candidate group or face'
+    Find-Control 'Show full photograph' 10 Button | Out-Null
+}
+function Select-ReviewedFace($state) {
+    (Find-Control 'Review history and evidence' 5 Button).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
+    Check-Control 'Explicitly replace existing decisions'
+    $choice = @(Controls | Where-Object { $_.Current.Name -like "Select face *$state" })[0]
+    $choice.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
+}
+function Assert-FaceCounts($confirmed,$rejected,$remaining) {
+    $limit = [DateTime]::UtcNow.AddSeconds(5)
+    do {
+        if (@(Controls | Where-Object { $_.Current.Name -like "*$confirmed confirmed * $rejected rejected * $remaining remaining" }).Count) { return }
+        Start-Sleep -Milliseconds 200
+    } while ([DateTime]::UtcNow -lt $limit)
+    throw "Missing review counts ($confirmed confirmed, $rejected rejected, $remaining remaining)."
+}
 function Test-Recurring {
     Start-Desktop $diagnosticWorkspace
     try {
-        Invoke-Control 'People'
-        Invoke-Control 'Suggested people'
-        Invoke-Control 'Discover recurring people'
-        Find-Control 'Review / name selected candidate group or face' | Out-Null
-        Start-Sleep -Milliseconds 950
-        $group = @(List-Items 'Candidate people')[0]
-        $member = @(List-Items 'People photographs')[0]
-        $member.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
-        Save-Screenshot 'recurring-before'
-        Invoke-Control 'Review / name selected candidate group or face'
-        Select-Control 'Synthetic Rowan' ListItem
-        Start-Sleep -Milliseconds 550
-        $faces = @(List-Items 'Faces to review')
-        if ($faces.Count -ne 3) { throw 'Expected 3 faces' }
-        foreach ($face in $faces) { $face.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).AddToSelection() }
-        Assert-Counts 3 1 0 2
-        Toggle-ReviewSection 'Correct or manage associations'
-        Invoke-Control 'Confirm entire displayed candidate group'
-        Find-Control 'Candidate group explicitly confirmed.' | Out-Null
-        Assert-Counts 3 3 0 0
-        Save-Screenshot 'confirmed'
-        $faces = @(List-Items 'Faces to review')
-        $faces[0].GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
-        Check-Control 'Explicitly replace existing human decisions'
-        Invoke-Control 'Remove selected associations'
-        Assert-Counts 1 2 0 1
-        Invoke-Control 'Reject selected faces'
-        Assert-Counts 1 2 1 0
-        Save-Screenshot 'rejected'
-        Record 'Recurring confirmation counters' 'UI' 'passed' 'Selected, confirmed, rejected and remaining counts matched the three current faces throughout review.' 'confirmed.png, rejected.png'
-        Close-Dialog 'Named people'
-        Start-Sleep -Milliseconds 800
+        Open-CandidateGroup
+        Open-Faces
+        Assert-FaceCounts 1 0 2
+        Invoke-Control 'Select all faces'
+        Choose-Option 'Existing person' 'Synthetic Rowan'
+        Invoke-Control 'Confirm and review next'
         $selected = @(List-Items 'People photographs' | Where-Object { $_.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected })
-        Save-Screenshot 'recurring-after'
-        if (!$group.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected) { throw 'Candidate group lost' }
-        if (!$selected.Count) {
-            Record 'Keep current member after confirmation' 'UI' 'failed' 'Group selected, member selection cleared after group confirmation.' 'recurring-before.png, confirmed.png, recurring-after.png' 'Recurring people selection'
-        } else {
-            Record 'Keep current member after confirmation' 'UI' 'passed' 'Group and member selection retained.' 'recurring-after.png'
-        }
+        if ($selected.Count -ne 1) { throw 'Selected member lost after confirmation' }
+        Record 'Keep current member after confirmation' 'UI' 'passed' 'All filter retained the selected member after confirmation.' 'confirmed.png'
+        Open-Faces
+        Assert-FaceCounts 3 0 0
+        Save-Screenshot 'confirmed'
+        Select-ReviewedFace 'Synthetic Rowan'
+        Invoke-Control 'Remove associations'
+        Open-Faces
+        Assert-FaceCounts 2 0 1
+        Invoke-Control 'Select all faces'
+        Invoke-Control 'Reject selected faces'
+        Open-Faces
+        Assert-FaceCounts 2 1 0
+        Save-Screenshot 'rejected'
+        Record 'Recurring confirmation counters' 'UI' 'passed' 'Three confirmed, then two confirmed and one awaiting review, then two confirmed and one rejected.' 'confirmed.png, rejected.png'
+        Invoke-Control 'Back to people'
     } finally { Stop-Desktop }
-}
-function Assert-Counts([int]$chosen,[int]$confirmed,[int]$rejected,[int]$remaining) {
-    $expected = "$chosen selected * $confirmed confirmed * $rejected rejected * $remaining remaining on this page*"
-    for ($attempt = 0; $attempt -lt 6; $attempt++) {
-        if (@(Controls | Where-Object { $_.Current.Name -like $expected }).Count -eq 1) { return }
-        Start-Sleep -Milliseconds 250
-    }
-    throw "Missing expected review counts: $expected"
 }
 function Test-EventReview {
     Start-Desktop $diagnosticWorkspace
@@ -249,7 +258,7 @@ function Test-EventReview {
         $other = @(List-Items 'Event photographs')[0]
         $other.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
         Invoke-Control 'Reject selected memberships'
-        Find-Control '1 membership rejected in Third outing. Original files unchanged.' | Out-Null
+        Find-Control (([char]0x2713) + ' 1 membership rejected in Third outing. Original files unchanged.') | Out-Null
         $rejected = @(List-Items 'Event photographs')[0]
         if ($rejected.Current.Name -notlike '*Rejected*') { throw 'Missing rejection' }
         Save-Screenshot 'event-rejected'
@@ -270,34 +279,21 @@ function Test-EventReview {
 function Test-IndividualReview {
     Start-Desktop $diagnosticWorkspace
     try {
-        Invoke-Control 'People'
-        Invoke-Control 'Suggested people'
-        Invoke-Control 'Discover recurring people'
-        Find-Control 'Review / name selected candidate group or face' | Out-Null
-        Start-Sleep -Milliseconds 900
-        $member = @(List-Items 'People photographs')[0]
-        $member.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
-        $expander = Find-Control 'Discover candidate groups' 5 Button
-        $expander.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
+        Open-CandidateGroup
+        (Find-Control 'Discover candidate groups' 5 Button).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
         Invoke-Control 'Refresh people'
-        Start-Sleep -Milliseconds 900
-        $current = @(List-Items 'People photographs')[0]
-        if (!$current.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected) { throw 'Refresh lost selected member' }
-        Invoke-Control 'Review / name selected candidate group or face'
-        Edit 'Person name' 'Synthetic second reviewer'
-        Invoke-Control 'Create person'
-        Find-Control 'Created Synthetic second reviewer. Confirm only the faces you selected.' | Out-Null
-        $face = @(List-Items 'Faces to review' | Where-Object { $_.Current.Name -like '*Rejected*' })[0]
-        $face.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
-        Toggle-ReviewSection 'Correct or manage associations'
-        Check-Control 'Explicitly replace existing human decisions'
-        Invoke-Control 'Confirm selected faces'
-        Assert-Counts 1 3 0 0
+        Start-Sleep -Milliseconds 600
+        $selected = @(List-Items 'People photographs' | Where-Object { $_.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected })
+        if ($selected.Count -ne 1) { throw 'Refresh lost selected member' }
+        Open-Faces
+        Select-ReviewedFace 'Rejected'
+        Edit 'Create a new person' 'Synthetic second reviewer'
+        Invoke-Control 'Confirm and review next'
+        Open-Faces
+        Assert-FaceCounts 3 0 0
+        if (@(Controls | Where-Object { $_.Current.Name -like 'Select face *Synthetic second reviewer' }).Count -ne 1) { throw 'Incorrect individual confirmation' }
         Save-Screenshot 'individual-review'
-        Close-Dialog 'Named people'
-        Start-Sleep -Milliseconds 900
-        $current = @(List-Items 'People photographs')[0]
-        if (!$current.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected) { throw 'Review lost selected member' }
-        Record 'Refresh and individual human confirmation' 'UI' 'passed' 'Refresh retained selection. Created a person and explicitly corrected one rejected face.' 'individual-review.png'
+        Record 'Refresh and individual human confirmation' 'UI' 'passed' 'Refresh retained selection. One explicitly corrected rejection was assigned to the new person.' 'individual-review.png'
+        Invoke-Control 'Back to people'
     } finally { Stop-Desktop }
 }

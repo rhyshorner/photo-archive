@@ -53,7 +53,7 @@ try {
     Invoke-Control 'Return to processing plan'
     Find-Control 'Open Components' 10 Button | Out-Null
     Capture 'missing-component'
-    Select-Preset 'Comprehensive'
+    Select-Preset 'All features'
     Find-Control 'Use available operations' 15 Button | Out-Null
     Capture 'comprehensive'
     Invoke-Control 'Use available operations'
@@ -64,7 +64,7 @@ try {
     Find-Control 'No jobs yet' 5 Text | Out-Null
     Invoke-Control 'New processing plan'
     Choose-Option 'Processing source' ('Holiday photographs ' + [char]0xb7 + ' ' + (Join-Path $evidence 'gallery\archive'))
-    Select-Preset 'Quick scan'
+    Select-Preset 'Minimal'
     Wait-Ready
     Set-Size 920 680
     if ((Find-Control 'Start processing' 4 Button).Current.IsOffscreen) { throw 'Start hidden' }

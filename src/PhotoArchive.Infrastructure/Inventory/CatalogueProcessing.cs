@@ -42,23 +42,41 @@ public sealed partial class SqliteCatalogue
     }
 
     public (long Done, long Total)? ProcessingProgress(ScanJob job)
+        => job.State == JobState.Running ? ProcessingTargetCounts(job) : null;
+
+    public (long Done, long Total)? ProcessingTargetCounts(ScanJob job)
     {
-        // Count committed cursor positions, since a single photograph can produce several counters.
-        var cursor = job.Kind switch
+        // Measure current in-scope candidates against the durable cursor. Reuse and failed attempts both advance it.
+        var (table, cursor, upper) = job.Kind switch
         {
-            JobKind.Binary => "binary",
-            JobKind.Visual => "visual",
-            JobKind.Metadata => "metadata",
-            _ => null
+            JobKind.Binary => ("", "j.binary_cursor", "j.binary_upper"),
+            JobKind.Visual => ("", "j.visual_cursor", "j.visual_upper"),
+            JobKind.Metadata => ("", "j.metadata_cursor", "j.metadata_upper"),
+            JobKind.Description => ("description_jobs", "k.cursor", "k.upper_row"),
+            JobKind.FaceDetection => ("face_jobs", "k.cursor", null),
+            JobKind.FacialEmbeddings => ("facial_jobs", "k.cursor", null),
+            JobKind.Semantic => ("semantic_jobs", "k.cursor", null),
+            JobKind.Ocr => ("ocr_jobs", "k.cursor", null),
+            JobKind.GeographicEnrichment => ("enrichment_jobs", "k.cursor", null),
+            JobKind.SavedPlaces => ("saved_place_jobs", "k.cursor", "k.upper_row"),
+            JobKind.TemporalLocation => ("temporal_jobs", "k.cursor", "k.upper_row"),
+            _ => ("", null, null)
         };
-        if (cursor is null || job.State != JobState.Running) return null;
+        if (cursor is null) return null;
+        var analytical = job.Kind is JobKind.Description or JobKind.FaceDetection or JobKind.FacialEmbeddings or JobKind.Semantic or JobKind.Ocr;
+        var targetJoin = table.Length == 0 ? "" : $"JOIN {table} k ON k.job_id=j.id";
+        // Standalone provider jobs carry their scope in their configuration, not processing_scope.
+        var scopeJoin = table.Length == 0 ? "LEFT JOIN" : "JOIN";
         using var connection = Open();
         using var query = Command(connection, $"""
-            SELECT COUNT(CASE WHEN i.row_id<=j.{cursor}_cursor THEN 1 END),COUNT(*)
+            SELECT COUNT(CASE WHEN i.row_id<={cursor} THEN 1 END),COUNT(*)
             FROM jobs j JOIN sources s ON s.id=j.source_id JOIN occurrences i ON i.source_id=s.id
-            LEFT JOIN processing_scope ps ON ps.job_id=j.id
-            WHERE j.id=@job AND j.state=1 AND i.binding=s.binding AND j.binding=s.binding
-            AND i.last_job>=s.authoritative_job AND i.row_id<=j.{cursor}_upper
+            {targetJoin} {scopeJoin} processing_scope ps ON ps.job_id=j.id
+            LEFT JOIN processing_retry retry ON retry.job_id=j.id
+            WHERE j.id=@job AND i.binding=s.binding AND j.binding=s.binding
+            AND i.last_job>=s.authoritative_job AND ({RetryTargetSql})
+            {(upper is null ? "" : $"AND i.row_id<={upper}")}
+            {(analytical ? $"AND {AnalyticalFileSql}" : "")}
             AND (ps.job_id IS NULL OR i.relative_path=CASE WHEN ps.folder='' THEN i.file_name ELSE ps.folder||'/'||i.file_name END
                 OR ps.recursive=1 AND (ps.folder='' OR substr(i.relative_path,1,length(ps.folder)+1)=ps.folder||'/'))
             """, ("job", job.Id));

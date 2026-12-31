@@ -29,7 +29,7 @@ function Test-ReviewAndPublication {
         Toggle-ReviewSection 'Attribution and rights'
         foreach ($field in $fields.Keys) { Edit $field $fields[$field] }
         Invoke-Control 'Save private changes'
-        Find-Control 'Private changes saved. Your photograph and metadata file are unchanged.' | Out-Null
+        Find-Control (([char]0x2713) + ' Private review saved. Your photograph and XMP are unchanged.') | Out-Null
         Start-Sleep -Milliseconds 500
         Save-Screenshot 'private'
         Invoke-Control 'Save private changes'
@@ -37,7 +37,7 @@ function Test-ReviewAndPublication {
         Check-Control 'Explicitly replace previous human review'
         Edit 'Reviewed title' 'Revised harbour'
         Invoke-Control 'Save private changes'
-        Find-Control 'Private changes saved. Your photograph and metadata file are unchanged.' | Out-Null
+        Find-Control (([char]0x2713) + ' Private review saved. Your photograph and XMP are unchanged.') | Out-Null
     } finally { Stop-Desktop }
     if ((Get-FileHash $original).Hash -ne $before -or (Test-Path "$original.xmp")) { throw 'Private review touched archive' }
     Record 'Private review and explicit replacement' 'UI + SHA256' 'passed' 'Seven fields saved, unchecked replacement refused, original unchanged, no sidecar.' 'private.png, fixture/baseline.json'
@@ -72,7 +72,7 @@ function Test-ReviewAndPublication {
         Record 'XMP preview and approval gate' 'UI + files' 'passed' 'Exact paths, hashes and packet displayed. Unchecked execution disabled.' 'preview.png, preview.txt'
         Check-Control 'I approve this exact plan, backup and destinations'
         Invoke-Control 'Execute approved plan'
-        Find-Control 'Operation completed and verified. Original photograph retained.' 20 | Out-Null
+        Find-Control (([char]0x2713) + ' Operation completed and verified. Original photograph retained.') 20 | Out-Null
         Start-Sleep -Milliseconds 350
         Save-Screenshot 'publication'
         Record 'Create approved XMP companion' 'UI' 'passed' 'Verified completion.' 'publication.png'
@@ -104,7 +104,7 @@ function Test-Recovery {
         if ((Find-Control 'Resume approved operation' 5 Button).Current.IsEnabled) { throw 'Resume enabled without approval' }
         Check-Control 'I approve this exact plan, backup and destinations'
         Invoke-Control 'Resume approved operation'
-        Find-Control 'Original-file operation verified. Catalogue reconciled and reindex queued.' 20 | Out-Null
+        Find-Control (([char]0x2713) + ' Original-file operation verified. Catalogue reconciled and reindex queued.') 20 | Out-Null
         if ((Get-FileHash $image).Hash -ne $baseline.Output) { throw 'Resume hash mismatch' }
         Save-Screenshot 'resumed'
         Record 'Resume interrupted original update' 'UI + simulated fault' 'passed' 'Attention restored on launch. Approval required. Output hash verified.' 'interrupted.png, resumed.png'
@@ -115,7 +115,7 @@ function Test-Recovery {
         if ((Find-Control 'Restore from verified backup' 10 Button).Current.IsEnabled) { throw 'Restore enabled without approval' }
         Check-Control 'I approve restoration of this exact plan'
         Invoke-Control 'Restore from verified backup'
-        Find-Control 'Original verified and restored.' 20 | Out-Null
+        Find-Control (([char]0x2713) + ' Original verified and restored.') 20 | Out-Null
         if ((Get-FileHash $image).Hash -ne $baseline.Original -or (Get-FileHash $backup).Hash -ne $baseline.Original) {
             throw 'Restoration hash mismatch'
         }

@@ -207,6 +207,7 @@ internal sealed partial class JobPanel : UserControl
                 Identified: terminal && activity.Folder is not null ? store.IdentifiedResults(activity.Summary.Id) : default,
                 Groups: terminal && stages.Any(s => s.Kind == JobKind.Binary) ? store.BinaryCounts().Groups : 0,
                 Progress: active is null ? null : store.ProcessingProgress(active),
+                Targets: terminal && activity.Folder is not null ? stages.ToDictionary(s => s.Kind, store.ProcessingTargetCounts) : [],
                 Counts: stages.ToDictionary(s => s.Kind, store.ProcessingResultCount),
                 Details: terminal ? stages.ToDictionary(s => s.Kind, store.ProcessingDetails) : []));
             if (request != version) return;
@@ -237,6 +238,9 @@ internal sealed partial class JobPanel : UserControl
             }
             foreach (var (kind, detail) in evidence.Details)
                 if (detail.Length > 0) labels[kind].Text += "\n" + detail;
+            foreach (var (kind, targets) in evidence.Targets)
+                if (targets is { } count)
+                    labels[kind].Text += $"\nCurrent scope · {count.Done:N0} photographs reached by this operation · {count.Total - count.Done:N0} beyond its saved position.";
             foreach (var (kind, count) in evidence.Counts)
             {
                 if (count is null) continue;

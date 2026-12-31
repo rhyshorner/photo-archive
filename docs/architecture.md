@@ -2,6 +2,8 @@
 
 ## System context and dependency boundaries
 
+Scoped processing counts use the worker's durable catalogue cursor and current source binding. Format-specific stages restrict the denominator to their supported file extensions. Targeted retries also restrict it to the prior stage's affected occurrence revisions. A cursor records how far a worker reached. Revision-linked attempt records supply the individual outcomes. Discovery and group-level operations report their own units.
+
 PhotoArchive is a desktop modular monolith with one local catalogue per workspace. The desktop process owns the UI and coordinates workers. Archive roots remain under user control and can disappear independently. Optional local model runners may be separate processes. External network providers require explicit opt-in and are outside the default trust boundary.
 
 ```mermaid

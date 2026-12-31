@@ -1,4 +1,4 @@
-# PhotoArchive Engineering RC5 user guide
+# PhotoArchive Engineering RC6 user guide
 
 PhotoArchive catalogues photographs in place. Start with expendable copies and an independent backup. Use a new workspace for the trial.
 
@@ -6,7 +6,7 @@ PhotoArchive catalogues photographs in place. Start with expendable copies and a
 
 1. Follow [installation and first-time setup](02-installation.md). In guided setup, add your test folder and decide whether to include subfolders. Check the optional features and review your choices.
 2. Choose **Open photograph gallery** to discover the selected files. If you skipped setup, choose **Add photographs** in **All photographs**.
-3. Open **Process photographs**. Choose your source and **Quick scan**. If ExifTool is missing, choose **Use available operations** and review the reduced plan. Start processing and follow progress in **Jobs**.
+3. Open **Process photographs**. Choose your source and **Minimal**. If ExifTool is missing, choose **Use available operations** and review the reduced plan. Start processing and follow progress in **Jobs**.
 4. In **All photographs**, search by filename, select a photograph and press Enter. Press Esc to go back. Use **Filters** for a narrower search.
 5. Try an album and **Edit photograph details**. Your confirmed changes stay in the private catalogue. **Publish metadata** writes selected values to a separate XMP file, a new JPEG or an eligible original. **Organise files** copies or moves files. Check each plan and backup before approving.
 

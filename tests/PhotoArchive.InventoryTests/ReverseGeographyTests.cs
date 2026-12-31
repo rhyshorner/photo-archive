@@ -157,6 +157,11 @@ public sealed class ReverseGeographyTests(ITestOutputHelper output)
         Assert.False(fixture.Store.ReadEnrichment(changedId, "pack-one")!.Current);
         job = Enqueue(recursive: true); await scanner.RunNextAsync(); Assert.Equal(EnrichmentStatus.Ineligible, fixture.Store.ReadEnrichment(changedId, "pack-one")!.Status);
         job = Enqueue(); fixture.Store.Control(job, JobAction.Cancel); Assert.False(await scanner.RunNextAsync());
+        geocoder.FailLookup = true;
+        job = Enqueue(recursive: true, force: true); Assert.True(await scanner.RunNextAsync());
+        Assert.Equal(JobState.Failed, fixture.Store.Job(job).State);
+        Assert.Equal("GeographicLookupFailed", fixture.Store.Job(job).LastError);
+        geocoder.FailLookup = false;
         job = Enqueue(); geocoder.Identity = "pack-two"; Assert.True(await scanner.RunNextAsync()); Assert.Equal("GeographicPackChanged", fixture.Store.Job(job).LastError);
         job = Enqueue(); geocoder.Available = false; await scanner.RunNextAsync(); Assert.Equal("GeographicPackUnavailable", fixture.Store.Job(job).LastError);
         Assert.Empty(fs.Opened);
@@ -248,11 +253,13 @@ public sealed class ReverseGeographyTests(ITestOutputHelper output)
     {
         public string Identity { get; set; } = "pack-one";
         public bool Available { get; set; } = true;
+        public bool FailLookup { get; set; }
         public int Calls { get; private set; }
         public GeographicPackInfo Availability => new(Available, Available ? Identity : null, "test", 1, "fictional");
         public ReverseGeographicResult Lookup(double latitude, double longitude, CancellationToken cancellation = default)
         {
             Calls++;
+            if (FailLookup) throw new IOException("Synthetic lookup interruption");
             return new(BoundaryCoverage.Covered, BoundaryCoverage.Covered, [new("c", "Synthetic", "XX", "XX", false, false)],
                 [new("r", "Region", "XX", "XX-R", false, false)], [new("p", "Nearby", "Nearby", "XX", "Synthetic", "Region", null, 10)], []);
         }

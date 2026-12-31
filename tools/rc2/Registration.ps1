@@ -45,10 +45,10 @@ function Test-Registration {
         Invoke-Control 'Continue'
         Find-Control 'What would you like to do?' | Out-Null
         Invoke-Control 'Continue'
-        Find-Control 'Set up optional tools' | Out-Null
+        Find-Control 'Check optional tools' | Out-Null
         Wait-Ready 'Continue'
         Invoke-Control 'Continue'
-        Find-Control 'Review your setup' | Out-Null
+        Find-Control 'Review setup' | Out-Null
         Invoke-Control 'Open photograph gallery'
         Find-Control 'synthetic.jpg' 15 ListItem | Out-Null
         Save-Screenshot 'registered'

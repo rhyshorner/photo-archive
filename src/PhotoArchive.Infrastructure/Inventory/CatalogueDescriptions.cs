@@ -7,6 +7,9 @@ namespace PhotoArchive.Infrastructure.Inventory;
 
 public sealed partial class SqliteCatalogue : IDescriptionCatalogue
 {
+    private const string AnalyticalFileSql = """
+        (lower(substr(i.file_name,-4)) IN ('.jpg','.png','.bmp') OR lower(substr(i.file_name,-5))='.jpeg')
+        """;
     public static bool WithinDescriptionScope(string path, DescriptionScope scope)
     {
         var parent = path.Contains('/') ? path[..path.LastIndexOf('/')] : "";
@@ -25,7 +28,7 @@ public sealed partial class SqliteCatalogue : IDescriptionCatalogue
             FROM occurrences i JOIN sources s ON s.id=i.source_id
             LEFT JOIN processing_retry retry ON retry.job_id=@job
             WHERE i.source_id=@source AND i.binding=s.binding AND i.last_job>=s.authoritative_job
-                AND ({RetryTargetSql})
+                AND ({RetryTargetSql}) AND {AnalyticalFileSql}
                 AND i.row_id>@cursor AND i.row_id<=@upper ORDER BY i.row_id
             """, ("source", Id(sourceId)), ("cursor", cursor), ("upper", upper), ("job", job));
         using var reader = command.ExecuteReader();
@@ -33,8 +36,7 @@ public sealed partial class SqliteCatalogue : IDescriptionCatalogue
         while (reader.Read())
         {
             var path = reader.GetString(3);
-            if (WithinDescriptionScope(path, scope) &&
-                new[] { ".jpg", ".jpeg", ".png", ".bmp" }.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase))
+            if (WithinDescriptionScope(path, scope))
             {
                 targets.Add(new(reader.GetInt64(0), Guid.Parse(reader.GetString(1)), reader.GetInt64(2), path,
                     reader.GetInt64(4), reader.GetInt64(5), NullableInt64(reader, 6),

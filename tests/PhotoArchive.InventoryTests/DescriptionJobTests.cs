@@ -89,7 +89,7 @@ public sealed class DescriptionJobTests
         var source = fixture.Service(archives).Register(fixture.Archive, "Synthetic model pipeline");
         fixture.Store.Enqueue(source.Id);
         await fixture.Worker(archives).RunNextAsync();
-        using var provider = new OllamaDescriptionProvider();
+        using var provider = AiRuntimeIntegrationTests.OpenApprovedProvider();
         var model = await provider.InspectAsync("qwen3-vl:4b-instruct-q4_K_M", default);
         Assert.Equal(InferenceStatus.Success, model.Status);
         var job = fixture.Store.EnqueueDescription(source.Id, Scope() with { Model = model.Model! });

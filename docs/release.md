@@ -1,41 +1,35 @@
-# PhotoArchive Engineering RC5 owner acceptance
+# PhotoArchive Engineering RC6 owner acceptance
 
-This is a private Windows x64 evaluation. Use the [user guide](user-guide/README.md) and [Phase 14E results](phase-14e-qualification.md). Keep your catalogue and photographs outside the installation. Use only disposable test copies for this exercise.
+## 1. Open a fresh private trial
 
-## 1. Launch an isolated trial
+Use the Windows x64 installation at `C:\Users\Rhysh\repos\photo-archive\.artifacts\irc6\PhotoArchive-engineering-rc-6\app\PhotoArchive.Desktop.exe` after the engineering qualification record confirms the installed payload. The application requires the .NET 10 x64 Desktop Runtime. The previous RC5 installation and its pre-upgrade catalogue backup form the rollback baseline. [Engineering qualification and remaining gates](phase-15-master-checklist.md#15e-qualification)
 
-The candidate installation path is `C:\Users\Rhysh\repos\photo-archive\.artifacts\irc5\PhotoArchive-engineering-rc-5\app\PhotoArchive.Desktop.exe`. Use a Windows desktop with the trusted .NET 10 x64 runtime. From the repository root in PowerShell, verify the existing install and launch a fresh trial.
+From the repository root, run the following in PowerShell. The checksum comes from the qualification record supplied separately from the package. The installer verifies every package and installed file.
 
 ```powershell
-$package = (Resolve-Path '.artifacts/release/PhotoArchive-win-x64-engineering-rc-5').Path
-$parent = (Resolve-Path '.artifacts/irc5').Path
-$installer = Join-Path $package 'Install-Windows.ps1'
-$expected = '185986BA471138837AD4842FFE76568D5FBC5D371526714E924DA1843FEBDD94'
-if ((Get-FileHash (Join-Path $package 'manifest.json')).Hash -ne $expected) {
-    throw 'Unexpected RC5 manifest'
-}
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File $installer -Destination $parent -VerifyOnly
-if ($LASTEXITCODE -ne 0) { throw 'RC5 verification failed' }
-$exe = Join-Path $parent 'PhotoArchive-engineering-rc-5/app/PhotoArchive.Desktop.exe'
+$package = (Resolve-Path '.artifacts/release/PhotoArchive-win-x64-engineering-rc-6').Path
+$parent = (Resolve-Path '.artifacts/irc6').Path
+$expected = Read-Host 'RC6 manifest SHA-256 from the qualification record'
+if ($expected -notmatch '^[a-fA-F0-9]{64}$' -or (Get-FileHash "$package/manifest.json").Hash -ne $expected) { throw 'Unexpected manifest' }
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$package/Install-Windows.ps1" -Destination $parent -VerifyOnly
+if ($LASTEXITCODE) { throw 'Installation verification failed' }
 $trial = Join-Path $PWD ('.artifacts/owner-acceptance/' + [guid]::NewGuid().ToString('N'))
-New-Item -ItemType Directory -Path $trial | Out-Null
-New-Item -ItemType Directory -Path "$trial/photos","$trial/output","$trial/backup" | Out-Null
-& $exe --workspace "$trial/catalogue"
+New-Item -ItemType Directory -Path "$trial/photos","$trial/backup" | Out-Null
+& "$parent/PhotoArchive-engineering-rc-6/app/PhotoArchive.Desktop.exe" --workspace "$trial/catalogue"
 ```
 
-For a new installation, choose an empty installation parent and run the installer without **-VerifyOnly** first. For evaluation use a few expendable JPEG and PNG copies, including a duplicate, a dated picture, a nested folder and an image without GPS. Put these in the trial's **photos** folder before selecting it. Keep another independent backup. For a second session use the same explicit workspace.
+Put a few approved, expendable copies in **photos** before registering it. Useful examples include a high-resolution phone JPEG, a file with recorded GPS, one without GPS, and a folder whose name matches a person. Keep the trial catalogue, photographs and backup separate. Use the same explicit workspace when reopening. [Offline user guide](user-guide/README.md)
 
 ## 2. Owner judgement
 
-1. Read the welcome screen. Check that the purpose, privacy and folder choices are clear. Leave subfolders off and check the selection in the Windows picker. Review optional features, finish setup and find the first photograph. Try **Finish later** in another fresh workspace.
-2. Open **Components** and choose **Activate saved tools** when Jobs is idle. Open **Process photographs**. Try **Quick scan** and **Recommended**. Check whether you can tell what is unavailable, what will run and which folder it covers. Review any reduced plan before starting. Browse during processing and find the result in **Jobs**.
-3. Find a photograph by filename and try **Filters**, **Duplicates** and **Inspect photograph**. Check that returning from detail keeps the correct selection. Restart and check the workspace and settings.
-4. Try **People**, **Places**, **Events** and **Albums**. Check that suggestions and confirmed facts are easy to distinguish. Use an approved test image for any identity review. Create an album, add and remove a photograph, and verify that the original stays in place.
-5. Use **Edit photograph details** to save a private title. Try closing an unsaved draft. Open **Publish metadata**, select only the intended fields and review the names warning, paths and exact packet. Check that the image remains unchanged after publishing an eligible separate XMP file. Use the trial backup folder.
-6. In **Organise files**, preview a separate copy into **output**. Change the name and confirm that approval clears. For a disposable eligible original on fixed local NTFS, preview a rename, check the backup and approve it only if you want to exercise restoration. Open **Review and recovery**, check the saved operation and approve its supported restoration. Retain the journal and backup.
-7. Try light and dark themes. Use Tab, Shift+Tab, Enter, Space and Esc. Check visible focus, labels, scrolling and action visibility at reduced sizes. Assess whether you can complete each task without help. Repeat with Narrator on a test machine.
+1. Try **Select minimal**, change one feature and use **Finish later**. Reopen the draft. Check whether the saved selection, tool status and point at which processing begins are clear.
+2. Review the scope in **Process photographs**. Run only the operations you approve. For phone images or OCR previously reported unsuccessful, record the operation, outcome and reason. An owner-observed failure requires evidence from the corresponding photograph and operation. Matching totals alone cannot identify it.
+3. Try **Confirmed people** and **All text** with the same name. Check whether each explanation identifies a face decision, filename, folder or other matching text. Try **Visual meaning** if its local model is configured.
+4. In **People**, review two suggested groups for a known person. Confirm only faces you recognise. Inspect an ambiguous face at full size, skip it if uncertain, and check the remaining count. Adjust a cover and reopen the workspace. Record whether grouping and cropping match your expectations.
+5. For geographic processing, record the difference between missing GPS, unsuitable evidence, an unavailable pack and a lookup failure. Evaluate a suggestion against a known location. Keep unsupported locations unknown.
+6. Try returning from the inspector and cancelling a quit request. Record any unclear focus, clipped action or unreadable status, with the theme, window size and scaling. Independent keyboard and assistive-technology acceptance remains open.
 
-Report the step, expected and actual result, exact message, theme, display scale and input method. Exclude personal photographs, names, paths and other private information. Record acceptance or outstanding concerns explicitly.
+Send the requirement identifier, expected result and actual result. Keep names, paths, coordinates, face crops and OCR text private unless you explicitly choose to share them. The qualification record identifies the engineering checks already exercised.
 
 ## 3. Optional technical verification
 
@@ -45,7 +39,7 @@ The installer checked 188 files from implementation commit `0fceef7a9986b8ae6f28
 
 The automated programme covers synthetic registration, gallery navigation, private review, publication, recovery and service-level file operations. See the repository's programme checkpoint for results. To repeat the matrix, run `tools/rc2/Run.ps1` from the repository root with the pinned SDK, local components and an interactive Windows session. The script uses a fresh run and reports physical blockers separately. Compare the package and installed manifest with **-VerifyOnly**. For independent checks use `Get-FileHash -Algorithm SHA256` on trial files before and after operations.
 
-Keep the original workspace backup and each required executable. Schema 27 upgrades to 28 with a pre-upgrade database under **migration-backups**. To roll back, close PhotoArchive, restore the pre-upgrade backup into a separate workspace and use the matching earlier executable. Keep newer work and reconcile any changes separately. To uninstall, close the application and remove only the verified version directory. Retain the package, workspaces, archives, models and recovery evidence.
+Keep the original workspace backup and each required executable. An RC5 schema 28 catalogue upgrades to schema 30 with a pre-upgrade database under **migration-backups**. To roll back, close PhotoArchive, restore the pre-upgrade backup into a separate workspace and use the matching earlier executable. Keep newer work and reconcile any changes separately. To uninstall, close the application and remove only the verified version directory. Retain the package, workspaces, archives, models and recovery evidence.
 
 ## 8. Outstanding physical and accessibility checks
 

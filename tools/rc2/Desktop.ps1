@@ -52,6 +52,7 @@ function Stop-Desktop {
     }
     if (!$desktop.HasExited) {
         $desktop.CloseMainWindow() | Out-Null
+        Confirm-DesktopQuit
         if (!$desktop.WaitForExit(10000)) {
             $desktop.Kill()
             $desktop.WaitForExit()
@@ -62,6 +63,28 @@ function Stop-Desktop {
         $standardError.GetAwaiter().GetResult() | Set-Content -Encoding UTF8 "$evidence\desktop-$($desktop.Id).log"
         throw "Desktop exit $($desktop.ExitCode). See desktop-$($desktop.Id).log"
     }
+}
+function Confirm-DesktopQuit {
+    $limit = [DateTime]::UtcNow.AddSeconds(10)
+    do {
+        if ($desktop.HasExited) { return }
+        $prompt = @(Windows | Where-Object { $_.Current.Name -eq 'Quit PhotoArchive' })
+        if (!$prompt) {
+            $prompt = @(Controls | Where-Object { $_.Current.Name -eq 'Quit PhotoArchive' -and
+                $_.Current.ControlType -eq [Windows.Automation.ControlType]::Window })
+        }
+        if ($prompt.Count -eq 1) {
+            $button = @($prompt[0].FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) |
+                Where-Object { $_.Current.Name -eq 'Quit PhotoArchive' -and
+                    $_.Current.ControlType -eq [Windows.Automation.ControlType]::Button })
+            if ($button.Count -eq 1) {
+                $button[0].GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+                return
+            }
+        }
+        Start-Sleep -Milliseconds 150
+    } while ([DateTime]::UtcNow -lt $limit)
+    throw 'Expected a quit confirmation in the qualification process.'
 }
 function Windows {
     $condition = New-Object Windows.Automation.PropertyCondition(
@@ -86,6 +109,10 @@ function Find-Control([string]$name, [int]$seconds = 10, [string]$kind = '') {
         } catch [System.Runtime.InteropServices.COMException] {
             $matchesFound = @()
         }
+        if ($matchesFound.Count -gt 1) {
+            $available = @($matchesFound | Where-Object { $_.Current.IsEnabled -and !$_.Current.IsOffscreen })
+            if ($available.Count -eq 1) { return $available[0] }
+        }
         if ($matchesFound.Count -eq 1) { return $matchesFound[0] }
         if ($desktop.HasExited) { throw 'Desktop exited' }
         Start-Sleep -Milliseconds 200
@@ -108,7 +135,8 @@ function Select-Control([string]$name, [string]$kind) {
 }
 function List-Items([string]$name) {
     $list = Find-Control $name 10 List
-    $list.FindAll('Children', [Windows.Automation.Condition]::TrueCondition)
+    $list.FindAll('Children', (New-Object Windows.Automation.PropertyCondition(
+        [Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::ListItem)))
 }
 function Check-Control([string]$name) {
     $toggle = (Find-Control $name 10 CheckBox).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)

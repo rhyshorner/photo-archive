@@ -1,9 +1,10 @@
 [CmdletBinding()]
-param([switch]$Development, [ValidatePattern('^[a-f0-9]{32}$')][string]$RunId)
+param([switch]$Development, [ValidatePattern('^[a-f0-9]{32}$')][string]$RunId,
+    [ValidateSet(5,6)][int]$Candidate = 6)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot\..\..").Path
 $artifacts = Join-Path $root '.artifacts'
-$installation = Join-Path $artifacts 'irc5\PhotoArchive-engineering-rc-5'
+$installation = Join-Path $artifacts "irc$Candidate\PhotoArchive-engineering-rc-$Candidate"
 $exe = Join-Path $installation 'app\PhotoArchive.Desktop.exe'
 if ($Development) { $exe = Join-Path $root 'src\PhotoArchive.Desktop\bin\Release\net10.0\PhotoArchive.Desktop.exe' }
 $exif = Join-Path $artifacts 'exiftool\exiftool-13.66_64\exiftool.exe'
@@ -27,7 +28,7 @@ function Record($scenario,$method,$status,$actual,$reference,$defect='') {
 function Add-Outstanding {
     Record 'Capacity-limited volume and cross-volume refusal' 'physical storage' 'blocked' 'Requires two disposable fixed NTFS volumes.' 'docs/release.md section 8'
     Record 'Device interruption and reconnect' 'physical storage' 'blocked' 'Requires spare hardware and controlled interruption.' 'docs/release.md section 8'
-    Record 'Usability, accessibility and final product acceptance' 'human' 'deferred' 'Independent participants, assistive technology and owner judgement outstanding.' 'docs/release.md section 8'
+    Record 'Usability, accessibility and final product acceptance' 'human' 'blocked' 'Independent participants, assistive technology and owner judgement outstanding.' 'docs/release.md section 8'
     Record 'Atomic replacement, expanded original packet, cross-volume and unequal-binding moves' 'programme' 'deferred' 'Existing owner-approved scope limits.' 'docs/programme.md'
 }
 function Save-Report {
@@ -52,14 +53,14 @@ function Check-Installation {
     }
     $manifest = Join-Path $installation 'manifest.json'
     $digest = (Get-FileHash -LiteralPath $manifest).Hash
-    $package = Join-Path $artifacts 'release\PhotoArchive-win-x64-engineering-rc-5\manifest.json'
+    $package = Join-Path $artifacts "release\PhotoArchive-win-x64-engineering-rc-$Candidate\manifest.json"
     $data = Get-Content -Raw -Encoding UTF8 $manifest | ConvertFrom-Json
-    if ($digest -ne (Get-FileHash -LiteralPath $package).Hash -or $data.Version -ne 'engineering-rc-5' -or $data.SourceDirty) { throw 'Wrong RC5 manifest' }
+    if ($digest -ne (Get-FileHash -LiteralPath $package).Hash -or $data.Version -ne "engineering-rc-$Candidate" -or $data.SourceDirty) { throw "Wrong RC$Candidate manifest" }
     foreach ($file in $data.Files) {
         $path = Join-Path $installation $file.Path
         if ((Get-FileHash -LiteralPath $path).Hash -ne $file.SHA256) { throw 'Installed payload mismatch' }
     }
-    Record 'RC3 installed payload matches manifest' 'SHA256' 'passed' "RC5, $($data.Files.Count) files matched" 'manifest.json'
+    Record 'RC3 installed payload matches manifest' 'SHA256' 'passed' "RC$Candidate, $($data.Files.Count) files matched" 'manifest.json'
     Copy-Item -LiteralPath $manifest -Destination $evidence
 }
 function Measure-Repository {
@@ -107,12 +108,13 @@ try {
     . "$PSScriptRoot\Registration.ps1"
     . "$PSScriptRoot\GalleryControls.ps1"
     . "$PSScriptRoot\Processing.ps1"
+    . "$PSScriptRoot\Phase15.ps1"
     Check-Installation
     $cache = Join-Path $artifacts 'packages'
     dotnet build $project -c Release -p:RestoreLockedMode=true -p:NuGetAudit=false "-p:RestoreSources=$cache" "-p:RestorePackagesPath=$cache" -p:UseSharedCompilation=false -v:q
     if ($LASTEXITCODE) { throw 'Build failed' }
     Run-Tests $checks 'service'
-    Run-Tests @('Prepare_desktop_fixture','Prepare_diagnostic_desktop_fixture','Prepare_interrupted_desktop_fixture','Prepare_mixed_job_feedback') 'setup'
+    Run-Tests @('Prepare_desktop_fixture','Prepare_diagnostic_desktop_fixture','Prepare_interrupted_desktop_fixture','Prepare_mixed_job_feedback','Prepare_two_group_review_fixture') 'setup'
     try { . "$PSScriptRoot\Desktop.ps1" } catch { Record 'Desktop automation' 'UI' 'blocked' $_.Exception.Message 'setup.trx' }
     if (Get-Command Start-Desktop -ErrorAction SilentlyContinue) {
         Run-Journey 'Registration' { Test-Registration }
@@ -127,9 +129,12 @@ try {
         Run-Journey 'Individual identity review' { Test-IndividualReview }
         Run-Journey 'Processing and settings' { Test-Feedback }
         Run-Journey 'Completed processing workflow' { Test-CompletedWorkflow }
+        Run-Journey 'Setup resume' { Test-SetupDraft }
+        Run-Journey 'Multiple candidate groups' { Test-MultipleGroups }
     }
     Run-Tests @('Verify_installed_catalogue_after_publication','Verify_installed_registration_and_discovery') 'catalogue'
     Run-Tests @('Verify_installed_schema_upgrade_and_rollback_snapshot') 'migration'
+    Run-Journey 'RC5 rollback' { Test-RollbackCopy }
     Check-DiagnosticHashes
     Add-Outstanding
 } finally {

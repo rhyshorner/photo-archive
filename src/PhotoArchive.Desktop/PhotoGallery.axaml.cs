@@ -103,6 +103,8 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
         PageSize.ItemsSource = new[] { 30, 60, 100 };
         PageSize.SelectedItem = WorkspacePreferences.Active.PhotosPerPage;
         if (PageSize.SelectedIndex < 0) PageSize.SelectedIndex = 0;
+        var savedSort = WorkspacePreferences.Active.GallerySort;
+        Sort.SelectedIndex = (int)(Enum.IsDefined(savedSort) ? savedSort : PhotoSort.CaptureDateDescending);
         Availability.ItemsSource = new[] { "Any availability", "Available", "Missing", "Source unavailable", "Previous folder binding" };
         Metadata.ItemsSource = new[] { "Any metadata status" }.Concat(Enum.GetNames<MetadataStatus>()).ToArray();
         ReviewStatus.ItemsSource = new[] { "Any review status" }.Concat(Enum.GetNames<DescriptionReviewState>()).ToArray();
@@ -112,9 +114,10 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
             if (searching) request?.Cancel();
             UpdateMode();
         };
-        SearchText.TextChanged += (_, _) =>
+        // Avalonia can deliver TextChanged after the reset has already submitted a new query.
+        SearchText.PropertyChanged += (_, change) =>
         {
-            if (searching) request?.Cancel();
+            if (change.Property == TextBox.TextProperty && searching) request?.Cancel();
         };
         SearchText.KeyDown += async (_, e) =>
         {
@@ -125,7 +128,11 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
         Search.Click += async (_, _) => await LoadAsync();
         Sort.SelectionChanged += async (_, _) =>
         {
-            if (last is not null && similarity is null) await LoadAsync();
+            if (last is null || similarity is not null || Sort.SelectedIndex < 0) return;
+            var sort = (PhotoSort)Sort.SelectedIndex;
+            try { WorkspacePreferences.Save(main.Model.Workspace, WorkspacePreferences.Active with { GallerySort = sort }); }
+            catch (Exception ex) when (IsReadError(ex)) { Summary.Text = "Could not save sort order. Check workspace access."; return; }
+            await LoadAsync();
         };
         PageSize.SelectionChanged += async (_, _) =>
         {
@@ -561,7 +568,7 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
                 : "Check Jobs for scan progress or choose a folder to process.";
             var end = query.Offset + visible.Length;
             var result = visible.Length == 0 ? "0 photographs"
-                : $"Showing {query.Offset + 1:N0}–{end:N0} of {page.Total:N0} photographs";
+                : $"Showing {query.Offset + 1:N0}–{end:N0} of {ProcessingFeedback.Photographs(page.Total)}";
             if (page.More && !hasNext) result += " · Narrow filters to continue";
             if (semantic is not null && page.Total > 100) result += " · Best 100 ranked";
             ToolTip.SetTip(Summary, explanation);

@@ -113,6 +113,7 @@ public sealed class ProcessingWorkflowTests
         Assert.Equal((0L, 1L), store.ProcessingProgress(store.Job(lease.JobId)));
         Assert.True(store.Fail(lease, "BinaryReadFailure"));
         Assert.Null(store.ProcessingProgress(store.Job(lease.JobId)));
+        Assert.Equal((0L, 1L), store.ProcessingTargetCounts(store.Job(lease.JobId)));
         using var reopened = new SqliteCatalogue(fixture.Catalogue, fixture.Clock);
         var job = Assert.Single(reopened.ProcessingActivities());
         Assert.Equal("Awaiting attention", job.Outcome);
@@ -154,7 +155,7 @@ public sealed class ProcessingWorkflowTests
         var source = fixture.Service(files).Register(fixture.Archive, "Workflow synthetic");
         fixture.Store.Enqueue(source.Id);
         await fixture.Worker(files).RunNextAsync();
-        using var provider = new OllamaDescriptionProvider();
+        using var provider = AiRuntimeIntegrationTests.OpenApprovedProvider();
         var model = real ? (await provider.InspectAsync("qwen3-vl:4b-instruct-q4_K_M", default)).Model! :
             new LocalModel("unused", "1", "ollama", "unused", "unused:unused", new string('0',64), null, 0, true);
         var scope = new DescriptionScope("selected", recursive, false, model, new());
@@ -187,6 +188,8 @@ public sealed class ProcessingWorkflowTests
         Assert.Equal(expected, inventory.Count(item => item.VisualState == VisualStatus.Complete));
         Assert.Equal(expected, inventory.Count(item => fixture.Store.ReadMetadata(item.Id) is not null));
         if (real) Assert.Equal(expected, inventory.Count(item => fixture.Store.ReadDescription(item.Id) is not null));
+        foreach (var stage in fixture.Store.ProcessingJobs(job).Where(s => s.Kind != JobKind.Inventory))
+            Assert.Equal(((long)expected, (long)expected), fixture.Store.ProcessingTargetCounts(stage));
         Assert.Equal(before, DiscoveryTests.Snapshot(fixture.Archive));
         Assert.Equal(1, fixture.Store.ProcessingResultCount(fixture.Store.ProcessingJobs(job).Single(s => s.Kind == JobKind.Binary)));
         job = fixture.Store.EnqueueProcessing(source.Id, scope, false, true, false, false, discover: false);
