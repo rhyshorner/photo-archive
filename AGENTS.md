@@ -25,6 +25,13 @@ Documentation and reporting
 The objective is working, maintainable functionality delivered efficiently. Comprehensive hardening, optimisation, documentation and production-readiness validation can be undertaken separately when explicitly requested.
 Once the requested functionality is implemented and sufficiently verified, stop. Do not continue searching for additional improvements.
 
+## Issue-driven work
+
+- Follow [findings management](docs/findings-management.md). Capture even minor findings in GitHub Issues. Confirm the saved issue number and link before proceeding to the next manual finding. Report failed saves as unsaved and retain the observation privately.
+- Read the referenced issue and acceptance criteria first. Carry its number through implementation, verification, authorised commits and the completion report. Inspect relevant code and tests, correct the root cause and use targeted checks proportionate to risk.
+- Report evidence and remaining limitations separately from owner acceptance. Leave owner checks open until the owner records a decision. Use neutral references such as `Refs #123` while acceptance remains pending. Avoid automatic closing keywords in commits and pull requests.
+- Keep public evidence synthetic and non-identifying. Retain private evidence locally and cite only an opaque reference.
+
 ## Architectural principles
 
 - Keep PhotoArchive local-first. Design the SQLite catalogue as an index of portable descriptions and an owner of private and operational state. Keep those two retention classes explicit.

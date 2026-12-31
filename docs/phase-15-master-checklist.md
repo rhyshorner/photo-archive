@@ -1,5 +1,7 @@
 # PhotoArchive Phase 15 master checklist
 
+This is the historical engineering and qualification baseline. Use the [findings workflow](findings-management.md) and [open requirement mapping](phase-15-issue-mapping.md) for migration. Add issue links beside the original IDs as they are migrated. Track subsequent work and decisions in GitHub Issues.
+
 Owner acceptance corrections and refinements for Engineering RC6. The 412 entries below consolidate the supplied master checklist and the Phase 15 brief. The earlier 136 and 60 item counts describe overlapping material. The owner export and brief contain no individual OA identifiers. The [historical owner notes](user-guide/usability-observations.md) and [RC5 qualification](phase-14e-qualification.md) provide context. The 15A–15E identifiers follow the supplied checklist order and remain stable when status changes.
 
 | Stage | Entries | Authority |
