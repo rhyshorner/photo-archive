@@ -103,7 +103,8 @@ public sealed class VisualWorker(IInventoryStore inventory, IVisualStore store, 
             binary = stamp == target.File.PriorStamp ? target.Binary : null;
             if (!target.File.Force && target.PriorIsCompatible && stamp == target.VisualStamp &&
                 (binary is null || target.PriorBinary is not null && binary.AsSpan().SequenceEqual(target.PriorBinary)) &&
-                target.PriorStatus is VisualStatus.Complete or VisualStatus.Unsupported or VisualStatus.Malformed or VisualStatus.Deferred)
+                (target.PriorStatus == VisualStatus.Complete ||
+                 !target.Retry && target.PriorStatus is VisualStatus.Unsupported or VisualStatus.Malformed or VisualStatus.Deferred))
             {
                 return new VisualResult(target, new VisualEvidence(target.PriorStatus.Value, null, null), stamp, Unchanged: true);
             }

@@ -13,7 +13,10 @@ public sealed record VisualPolicy(string Decoder, int MaxPixels, int MaxEdge, lo
     public string Key => FormattableString.Invariant($"{Decoder}|RGBA8-sRGB-v{CanonicalVersion}|SHA256-v1|dHash64-v{PerceptualVersion}|{MaxPixels}/{MaxEdge}/{MaxEncodedBytes}");
 }
 
-public sealed record DecodedImage(int Width, int Height, int Orientation, byte[] Rgba, string Format);
+public sealed record DecodedImage(int Width, int Height, int Orientation, byte[] Rgba, string Format)
+{
+    public const string ScaledJpeg = "JPEG-scaled-v1";
+}
 public sealed class DecodeException(VisualStatus status, string category) : IOException(category)
 {
     public VisualStatus Status { get; } = status;
@@ -39,7 +42,7 @@ public interface IVisualFiles
 public sealed record VisualFingerprint(int Width, int Height, byte[] Digest, ulong? Perceptual, string Format);
 public sealed record VisualEvidence(VisualStatus Status, VisualFingerprint? Fingerprint, string? Issue);
 public sealed record VisualTarget(BinaryTarget File, byte[]? Binary, BinaryStamp? VisualStamp,
-    VisualStatus? PriorStatus, byte[]? PriorBinary, bool PriorIsCompatible);
+    VisualStatus? PriorStatus, byte[]? PriorBinary, bool PriorIsCompatible, bool Retry = false);
 public sealed record VisualResult(VisualTarget Target, VisualEvidence Evidence, BinaryStamp? Stamp = null,
     byte[]? Binary = null, bool Unchanged = false, bool Shared = false);
 

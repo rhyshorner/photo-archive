@@ -23,7 +23,14 @@ public sealed class GeographicEnrichmentWorker(SqliteCatalogue store, IOfflineRe
             {
                 if (!scope.Force) result = store.ReusableEnrichment(key);
                 reused = result is not null;
-                result ??= geocoder.Lookup(geography.Projection, cancellation);
+                try
+                {
+                    result ??= geocoder.Lookup(geography.Projection, cancellation);
+                }
+                catch (Exception ex) when (ex is IOException or InvalidDataException or Microsoft.Data.Sqlite.SqliteException)
+                {
+                    throw new ArchiveReadException("GeographicLookupFailed");
+                }
             }
             cancellation.ThrowIfCancellationRequested();
             if (geocoder.Availability.Identity != pack.Identity) throw new ArchiveReadException("GeographicPackChanged");

@@ -13,7 +13,7 @@ public sealed class SemanticWorker(SqliteCatalogue store, WindowsArchiveFileSyst
     public async Task ProcessAsync(ScanLease lease, CancellationToken cancellation)
     {
         if (provider is null) throw new ArchiveReadException("SemanticModelUnavailable");
-        var decoder = new SkiaImageDecoder(store.VisualPolicy);
+        var decoder = SkiaImageDecoder.ForAnalysis(store.VisualPolicy);
         while (true)
         {
             cancellation.ThrowIfCancellationRequested();

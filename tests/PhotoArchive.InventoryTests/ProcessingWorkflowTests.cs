@@ -77,7 +77,19 @@ public sealed class ProcessingWorkflowTests
         Assert.Equal((4L, 2L, 0L), store.IdentifiedResults(job));
         Assert.Equal((6L, 0L, 0L), store.CurrentScope(store.ProcessingActivities().First()));
         Assert.Equal(1, store.MalformedVisualInputs(store.ProcessingJobs(job).Single(s => s.Kind == JobKind.Visual).Id));
-        Assert.Equal(2, store.SearchPhotos(new(AffectedWorkflow: job)).Items.Count);
+        var affected = store.SearchPhotos(new(AffectedWorkflow: job)).Items;
+        Assert.Equal(2, affected.Count);
+        Assert.All(affected, hit => Assert.False(string.IsNullOrEmpty(hit.ProcessingIssue)));
+        var retry = store.EnqueueProcessing(source.Id, scope, false, false, true, false, discover: false, retryWorkflow: job);
+        using (var reopened = new SqliteCatalogue(fixture.Catalogue, fixture.Clock))
+        {
+            var retryWorker = new ScanWorker(reopened, files, fixture.Clock,
+                visual: new VisualWorker(reopened, reopened, files, reads, SkiaImageDecoder.ForAnalysis(reopened.VisualPolicy)));
+            while (await retryWorker.RunNextAsync()) { }
+            var result = reopened.Job(retry);
+            Assert.Equal((0L, 0L, 1L, 1L), (result.Candidates, result.Skipped, result.Errors, result.Unsupported));
+            Assert.Equal(2, reopened.SearchPhotos(new(AffectedWorkflow: retry)).Items.Count);
+        }
         Assert.Equal(before, DiscoveryTests.Snapshot(fixture.Archive));
     }
 

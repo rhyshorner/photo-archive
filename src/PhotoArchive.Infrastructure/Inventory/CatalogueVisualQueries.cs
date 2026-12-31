@@ -34,6 +34,7 @@ public sealed partial class SqliteCatalogue
         }
         using var groups = Command(transaction, """
             SELECT COUNT(*) FROM (SELECT visual_digest FROM visual_members WHERE protocol=@protocol AND availability=0
+                AND visual_digest IS NOT NULL
                 AND (@source IS NULL OR source_id=@source) GROUP BY visual_digest HAVING COUNT(*)>=2)
             """, ("protocol", VisualPolicy.Key), ("source", source is Guid groupSource ? Id(groupSource) : null));
         return counts with { Groups = (long)groups.ExecuteScalar()! };
@@ -44,7 +45,7 @@ public sealed partial class SqliteCatalogue
         using var connection = Open();
         using var command = Command(connection, """
             SELECT visual_digest,width,height,COUNT(*) FROM visual_members
-            WHERE protocol=@protocol
+            WHERE protocol=@protocol AND visual_digest IS NOT NULL
             GROUP BY visual_digest
             HAVING COUNT(*)>=2 AND COUNT(*) FILTER(WHERE (@source IS NULL OR source_id=@source)
                 AND (@availability IS NULL OR availability=@availability))>0
@@ -119,7 +120,7 @@ public sealed partial class SqliteCatalogue
         {
             members.Add(new VisualMember(Guid.Parse(reader.GetString(0)), reader.GetString(1), reader.GetString(2),
                 reader.GetString(3), (FileAvailability)reader.GetInt32(4), reader.GetInt32(5), reader.GetInt32(6),
-                Hex(reader, 7)!, Hex(reader, 8), reader.GetString(9), ReadPerceptual(reader, 10),
+                Hex(reader, 7) ?? "", Hex(reader, 8), reader.GetString(9), ReadPerceptual(reader, 10),
                 scores ? reader.GetInt32(11) : null));
         }
         return PageOf(members);

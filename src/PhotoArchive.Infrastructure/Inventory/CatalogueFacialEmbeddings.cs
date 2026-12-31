@@ -42,13 +42,25 @@ public sealed partial class SqliteCatalogue : IFacialSimilarityStore
                     ("occurrence", Id(target.OccurrenceId)), ("revision", target.Revision), ("profile", profile.Key), ("detection", detectionRun), ("status", (int)status), ("results", JsonSerializer.Serialize(faces)));
                 if (existing.ExecuteScalar() is not null)
                 {
-                    using var reuse = Command(transaction, "UPDATE facial_jobs SET cursor=@row WHERE job_id=@job;UPDATE jobs SET skipped=skipped+1,visual_unsupported=visual_unsupported+@warning,partial=MAX(partial,@warning) WHERE id=@job", ("row", target.Row), ("job", lease.JobId), ("warning", faces.Any(f => f.Status == FacialStatus.Unsuitable) ? 1 : 0)); reuse.ExecuteNonQuery(); return;
+                    using var reuse = Command(transaction, "UPDATE facial_jobs SET cursor=@row WHERE job_id=@job;UPDATE jobs SET skipped=skipped+1,partial=MAX(partial,@warning) WHERE id=@job", ("row", target.Row), ("job", lease.JobId), ("warning", faces.Any(f => f.Status == FacialStatus.Unsuitable) ? 1 : 0)); reuse.ExecuteNonQuery(); return;
                 }
             }
             using var add=Command(transaction,"INSERT INTO facial_runs(job_id,occurrence_id,revision,detection_run,profile,status,results,issue,created_at) VALUES(@job,@occurrence,@revision,@detection,@profile,@status,@results,@issue,@now) RETURNING id",("job",lease.JobId),("occurrence",Id(target.OccurrenceId)),("revision",target.Revision),("detection",detectionRun==0?null:(object)detectionRun),("profile",profile.Key),("status",(int)status),("results",JsonSerializer.Serialize(faces)),("issue",issue),("now",Now()));var run=(long)add.ExecuteScalar()!;
             foreach(var face in faces){using var vector=Command(transaction,"INSERT INTO facial_vectors(run_id,face_id,input_identity,status,dimensions,representation,vector) SELECT @run,id,@input,@status,@dimensions,@representation,@vector FROM face_detections WHERE run_id=@detection AND detection_id=@face",("run",run),("input",face.InputIdentity),("status",(int)face.Status),("dimensions",profile.Dimensions),("representation",profile.Representation),("vector",face.Vector is null?null:SemanticVectors.Encode(face.Vector)),("detection",detectionRun),("face",face.DetectionId));if(vector.ExecuteNonQuery()!=1)throw new ArchiveReadException("FacialDetectionsChanged",true);}
-            var failed=status==FacialStatus.Failed||faces.Any(f=>f.Status==FacialStatus.Failed);var warning=status is FacialStatus.Unsupported or FacialStatus.Unsuitable or FacialStatus.MissingDetections||faces.Any(f=>f.Status==FacialStatus.Unsuitable);
-            using var update=Command(transaction,"INSERT INTO facial_current VALUES(@occurrence,@run) ON CONFLICT(occurrence_id) DO UPDATE SET run_id=excluded.run_id;UPDATE facial_jobs SET cursor=@row WHERE job_id=@job;UPDATE jobs SET candidates=candidates+@success,skipped=skipped+@reused,errors=errors+@failed,visual_unsupported=visual_unsupported+@warning,partial=MAX(partial,@failed,@warning),last_error=CASE WHEN @failed+@warning>0 THEN @issue ELSE last_error END WHERE id=@job",("occurrence",Id(target.OccurrenceId)),("run",run),("row",target.Row),("job",lease.JobId),("success",!failed&&(status is FacialStatus.Complete or FacialStatus.NoFaces)&&(faces.Count==0||reused!=faces.Count)?1:0),("reused",reused>0&&reused==faces.Count?1:0),("failed",failed?1:0),("warning",warning?1:0),("issue",issue));update.ExecuteNonQuery();
+            var failed = status == FacialStatus.Failed || faces.Any(f => f.Status == FacialStatus.Failed);
+            var excluded = !failed && (status is FacialStatus.Unsupported or FacialStatus.Unsuitable or FacialStatus.MissingDetections);
+            var warning = excluded || faces.Any(f => f.Status == FacialStatus.Unsuitable);
+            var cached = !failed && !excluded && reused > 0 && reused == faces.Count;
+            using var update = Command(transaction, """
+                INSERT INTO facial_current VALUES(@occurrence,@run) ON CONFLICT(occurrence_id) DO UPDATE SET run_id=excluded.run_id;
+                UPDATE facial_jobs SET cursor=@row WHERE job_id=@job;
+                UPDATE jobs SET candidates=candidates+@success,skipped=skipped+@reused,errors=errors+@failed,
+                    visual_unsupported=visual_unsupported+@excluded,partial=MAX(partial,@failed,@warning),
+                    last_error=CASE WHEN @failed+@warning>0 THEN @issue ELSE last_error END WHERE id=@job
+                """, ("occurrence", Id(target.OccurrenceId)), ("run", run), ("row", target.Row), ("job", lease.JobId),
+                ("success", !failed && !excluded && !cached ? 1 : 0), ("reused", cached ? 1 : 0),
+                ("failed", failed ? 1 : 0), ("excluded", excluded ? 1 : 0), ("warning", warning ? 1 : 0), ("issue", issue));
+            update.ExecuteNonQuery();
         });
     }
     public FacialRecord? ReadFacial(Guid occurrence)

@@ -1,5 +1,13 @@
 # PhotoArchive programme checkpoint
 
+## Phase 15A · Owner acceptance corrections · 31 December 2026
+
+The [Phase 15 master checklist](phase-15-master-checklist.md) tracks 412 requirements. The RC5 baseline was clean on `main` at `9ef15ba`, including qualifying implementation `0fceef7`. Phase 15A covers image compatibility, analytical coverage, retry, geographic diagnostics and face statistics. The [evidence and limitations](phase-15-master-checklist.md#15a-evidence) record 45 verified checks and 10 unresolved findings out of 55. The owner’s 1,245-photograph workspace was excluded from testing.
+
+Bounded JPEG analysis supports the synthetic 50-megapixel case. Schema 29 separates reduced fingerprints from exact matches and records the prior operation for targeted retry. Release built with zero warnings and errors. Three architecture tests, focused regression retests and local provider checks passed. The [development desktop](../src/PhotoArchive.Desktop/bin/Release/net10.0/PhotoArchive.Desktop.exe) remains available. RC2–RC5 manifests matched after scoped cleanup.
+
+Phase 15B covers setup, components and local AI. Phase 15C covers people and identity review. Phase 15D covers search, processing, navigation and accessibility. Phase 15E covers RC6 qualification and preparation for a fresh manual owner trial. These stages remain pending. RC5 remains the qualified private evaluation release.
+
 ## Phase 14E · Integrated qualification and Engineering RC5 · 30 December 2026
 
 **Qualified for private Windows x64 engineering use within the tested profiles.** The [consolidated qualification report](phase-14e-qualification.md) records the 83 executable passes, three architecture passes, all 31 usability retests, nine installed journeys and remaining gates. The 87-row local matrix is in `.artifacts/maintenance/rc5/matrix.csv`. The installed Albums visual-search check passed on isolated retry. Local description inference was unavailable. Physical storage checks, independent usability and assistive technology, other display scales and the established original-operation deferrals remain open.

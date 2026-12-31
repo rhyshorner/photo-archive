@@ -11,6 +11,11 @@ public sealed class SkiaImageDecoder(VisualPolicy policy) : IImageDecoder
     private const int MaxCameraEdge = 10_000;
     private int scaledEdge;
     private bool browsing;
+    private bool analysis;
+
+    // Keep the full-pixel profile for images it already supports. Only the
+    // additional camera path uses a reduced representation.
+    public static SkiaImageDecoder ForAnalysis(VisualPolicy policy) => new(policy) { analysis = true };
 
     public static SkiaImageDecoder ForBrowsing(VisualPolicy policy, int maximumEdge)
     {
@@ -19,7 +24,7 @@ public sealed class SkiaImageDecoder(VisualPolicy policy) : IImageDecoder
         return new(policy) { browsing = true, scaledEdge = maximumEdge * 2 };
     }
 
-    public static SkiaImageDecoder ForOcr(VisualPolicy policy) => new(policy) { scaledEdge = 2048 };
+    public static SkiaImageDecoder ForOcr(VisualPolicy policy) => new(policy) { analysis = true, scaledEdge = 2048 };
 
     public static VisualPolicy DefaultPolicy => new("SkiaSharp-3.119.4-JPEG-v2",
         Limit("PHOTOARCHIVE_VISUAL_MAX_PIXELS", 16_000_000, 1, 24_000_000),
@@ -43,12 +48,15 @@ public sealed class SkiaImageDecoder(VisualPolicy policy) : IImageDecoder
             input.ReadExactly(bytes.AsSpan(offset, take));
             offset += take;
         }
-        var (format, width, height) = Inspect(bytes, cancellation, browsing);
+        var (format, width, height) = Inspect(bytes, cancellation, browsing, analysis);
         if (width < 1 || height < 1)
         {
             throw Malformed();
         }
-        var canScale = scaledEdge > 0 && format == "JPEG" && Math.Max(width, height) > scaledEdge;
+        var exceedsPixels = (long)width * height > Policy.MaxPixels;
+        var targetEdge = analysis && scaledEdge == 0 && exceedsPixels ? 4096 : scaledEdge;
+        var canScale = targetEdge > 0 && format == "JPEG" && Math.Max(width, height) > targetEdge;
+        if (analysis && (width > Policy.MaxEdge || height > Policy.MaxEdge)) throw Deferred();
         if (canScale ? width > MaxCameraEdge || height > MaxCameraEdge || (long)width * height > MaxCameraPixels :
             width > Policy.MaxEdge || height > Policy.MaxEdge || (long)width * height > Policy.MaxPixels)
         {
@@ -65,13 +73,15 @@ public sealed class SkiaImageDecoder(VisualPolicy policy) : IImageDecoder
         }
         if (canScale)
         {
-            var dimensions = codec.GetScaledDimensions((float)scaledEdge / Math.Max(width, height));
+            var dimensions = codec.GetScaledDimensions((float)targetEdge / Math.Max(width, height));
             if (dimensions.Width < 1 || dimensions.Height < 1 || dimensions.Width > Policy.MaxEdge ||
                 dimensions.Height > Policy.MaxEdge || (long)dimensions.Width * dimensions.Height > Policy.MaxPixels ||
                 // JPEG codecs may bottom out at 1/8 size even for a small thumbnail.
-                Math.Max(dimensions.Width, dimensions.Height) > Math.Max(1536, scaledEdge * 2) ||
-                (dimensions.Width == width && dimensions.Height == height && (long)width * height > 16_000_000))
+                Math.Max(dimensions.Width, dimensions.Height) > Math.Max(1536, targetEdge * 2) ||
+                (analysis && scaledEdge == 0 && (long)dimensions.Width * dimensions.Height > 16_000_000) ||
+                (dimensions.Width == width && dimensions.Height == height && exceedsPixels))
                 throw Deferred();
+            if (analysis && scaledEdge == 0) format = DecodedImage.ScaledJpeg;
             width = dimensions.Width;
             height = dimensions.Height;
         }
@@ -86,7 +96,7 @@ public sealed class SkiaImageDecoder(VisualPolicy policy) : IImageDecoder
         return new DecodedImage(width, height, (int)codec.EncodedOrigin, pixels, format);
     }
 
-    private static (string Format, int Width, int Height) Inspect(ReadOnlySpan<byte> bytes, CancellationToken cancellation, bool browsing)
+    private static (string Format, int Width, int Height) Inspect(ReadOnlySpan<byte> bytes, CancellationToken cancellation, bool browsing, bool analysis)
     {
         if (bytes.StartsWith(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }))
         {
@@ -94,7 +104,7 @@ public sealed class SkiaImageDecoder(VisualPolicy policy) : IImageDecoder
         }
         if (bytes.Length >= 2 && bytes[0] == 255 && bytes[1] == 216)
         {
-            return Jpeg(bytes, cancellation, browsing);
+            return Jpeg(bytes, cancellation, browsing, analysis);
         }
         if (bytes.StartsWith("BM"u8))
         {
@@ -184,13 +194,14 @@ public sealed class SkiaImageDecoder(VisualPolicy policy) : IImageDecoder
         return ~crc == expected;
     }
 
-    private static (string, int, int) Jpeg(ReadOnlySpan<byte> bytes, CancellationToken cancellation, bool browsing)
+    private static (string, int, int) Jpeg(ReadOnlySpan<byte> bytes, CancellationToken cancellation, bool browsing, bool analysis)
     {
         var width = 0;
         var height = 0;
         var scanned = false;
         List<byte[]>? profile = null;
         var profileParts = 0;
+        var motionOffset = 0;
         for (var offset = 2; offset < bytes.Length - 1;)
         {
             cancellation.ThrowIfCancellationRequested();
@@ -213,11 +224,22 @@ public sealed class SkiaImageDecoder(VisualPolicy policy) : IImageDecoder
                 if (profile is not null)
                 {
                     if (profile.Count != profileParts) throw Malformed();
-                    using var icc = SKColorSpaceIccProfile.Create(profile.SelectMany(part => part).ToArray()) ?? throw Malformed();
+                    var dataBytes = profile.SelectMany(part => part).ToArray();
+                    if (analysis && (dataBytes.Length < 132 || BinaryPrimitives.ReadUInt32BigEndian(dataBytes) != dataBytes.Length ||
+                        !dataBytes.AsSpan(16, 4).SequenceEqual("RGB "u8) || !dataBytes.AsSpan(36, 4).SequenceEqual("acsp"u8)))
+                        throw Unsupported("UnqualifiedRenderingMetadata");
+                    using var icc = SKColorSpaceIccProfile.Create(dataBytes) ?? throw Malformed();
                     using var colour = SKColorSpace.CreateIcc(icc) ?? throw Malformed();
                 }
                 var trailer = bytes[offset..];
-                if (trailer.Length > 4096 || trailer.IndexOf(new byte[] { 255, 216 }) >= 0)
+                if (analysis && motionOffset != 0)
+                {
+                    if (trailer.Length != motionOffset || !MotionVideo(trailer, cancellation))
+                        throw Unsupported("UnqualifiedJpegTrailer");
+                }
+                else if (trailer.Length > 4096 || trailer.IndexOf(new byte[] { 255, 216 }) >= 0 ||
+                    analysis && trailer.Length != 0 && trailer.IndexOfAnyExcept((byte)0, (byte)255) >= 0 &&
+                    trailer.IndexOfAnyExcept(trailer[0]) >= 0)
                     throw Unsupported("UnqualifiedJpegTrailer");
                 return ("JPEG", width, height);
             }
@@ -250,7 +272,7 @@ public sealed class SkiaImageDecoder(VisualPolicy policy) : IImageDecoder
             }
             if (marker == 0xe2 && data.StartsWith("ICC_PROFILE\0"u8))
             {
-                if (!browsing) throw Unsupported("UnqualifiedRenderingMetadata");
+                if (!browsing && !analysis) throw Unsupported("UnqualifiedRenderingMetadata");
                 if (data.Length <= 14 || scanned || data[13] is 0 or > 16) throw Malformed();
                 profile ??= [];
                 if (profile.Count == 0) profileParts = data[13];
@@ -259,7 +281,20 @@ public sealed class SkiaImageDecoder(VisualPolicy policy) : IImageDecoder
             }
             if (marker == 0xe2 && data.StartsWith("MPF\0"u8))
             {
-                throw Unsupported("UnqualifiedRenderingMetadata");
+                throw Unsupported("UnqualifiedJpegAdditionalImage");
+            }
+            if (analysis && marker == 0xe1 && data.StartsWith("http://ns.adobe.com/xap/1.0/\0"u8))
+            {
+                var offsetTag = "GCamera:MicroVideoOffset=\""u8;
+                var index = data.IndexOf(offsetTag);
+                if (index >= 0)
+                {
+                    var value = data[(index + offsetTag.Length)..];
+                    var end = value.IndexOf((byte)'"');
+                    if (motionOffset != 0 || end is < 1 or > 9 || value[(end + 1)..].IndexOf(offsetTag) >= 0 ||
+                        !int.TryParse(value[..end], System.Globalization.NumberStyles.None, null, out motionOffset) || motionOffset <= 0)
+                        throw Malformed();
+                }
             }
             if (marker == 0xe1 && data.StartsWith("Exif\0\0"u8))
             {
@@ -273,6 +308,30 @@ public sealed class SkiaImageDecoder(VisualPolicy policy) : IImageDecoder
             }
         }
         throw Malformed();
+    }
+
+    // Inspect the declared video envelope only. Never decode or allocate the
+    // appended stream. Reject unknown, truncated or duplicate top-level boxes.
+    private static bool MotionVideo(ReadOnlySpan<byte> video, CancellationToken cancellation)
+    {
+        var movie = false;
+        var media = false;
+        for (var index = 0; index < 32 && video.Length >= 8; index++)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var size = BinaryPrimitives.ReadUInt32BigEndian(video);
+            if (size < 8 || size > video.Length) return false;
+            var type = video.Slice(4, 4);
+            if (index == 0)
+            {
+                if (!type.SequenceEqual("ftyp"u8) || size < 16 || (size & 3) != 0) return false;
+            }
+            else if (type.SequenceEqual("moov"u8) && !movie && size > 8) movie = true;
+            else if (type.SequenceEqual("mdat"u8) && !media && size > 8) media = true;
+            else if (!type.SequenceEqual("free"u8)) return false;
+            video = video[(int)size..];
+        }
+        return video.IsEmpty && movie && media;
     }
 
     private static void InspectExifColour(ReadOnlySpan<byte> tiff)

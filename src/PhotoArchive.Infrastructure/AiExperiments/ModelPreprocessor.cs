@@ -9,8 +9,9 @@ public sealed class ModelPreprocessor(IImageDecoder decoder, int maximumEdge = M
 {
     public const int MaxEdge = 1024;
     public const int MaxInputBytes = 5 * 1024 * 1024;
-    public string Representation(int maxEdge) =>
-        FormattableString.Invariant($"photo-input-v1/{decoder.Policy.Decoder}/png-srgb-box-gray127/{maxEdge}");
+    public string Representation(int maxEdge, bool scaled = false) =>
+        FormattableString.Invariant($"photo-input-v1/{decoder.Policy.Decoder}/png-srgb-box-gray127/{maxEdge}") +
+        (scaled ? "/" + DecodedImage.ScaledJpeg : "");
 
     public ModelInput Prepare(Stream readOnlyInput, int maxEdge, CancellationToken cancellation)
     {
@@ -47,7 +48,7 @@ public sealed class ModelPreprocessor(IImageDecoder decoder, int maximumEdge = M
             throw new DecodeException(VisualStatus.Deferred, "ModelInputResourceLimit");
         cancellation.ThrowIfCancellationRequested();
         var bytes = data.ToArray();
-        return new(bytes, Representation(maxEdge),
+        return new(bytes, Representation(maxEdge, image.Format == DecodedImage.ScaledJpeg),
             DescriptionContract.HashInput(bytes), width, height);
     }
 

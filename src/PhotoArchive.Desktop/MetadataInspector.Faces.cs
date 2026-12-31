@@ -63,7 +63,7 @@ internal sealed partial class MetadataInspector
                     if(probe.Availability!=SourceAvailability.Available||probe.Evidence is null)throw new ArchiveReadException("FacePreviewUnavailable");
                     using var handle=new WindowsBinaryFiles(files).OpenVisual(probe.Evidence,target.Path);var stamp=handle.Observe();
                     if(stamp.Size!=target.Size||stamp.ModifiedTicks!=target.Modified||stamp.CreatedTicks!=target.Created||stamp.Attributes!=target.Attributes)throw new ArchiveReadException("FacePreviewChanged");
-                    var decoder=new SkiaImageDecoder(store.VisualPolicy);var result=new ModelPreprocessor(decoder).Prepare(handle.Decode(decoder,cancel.Token),1024,cancel.Token).Png.ToArray();
+                    var decoder=SkiaImageDecoder.ForAnalysis(store.VisualPolicy);var result=new ModelPreprocessor(decoder).Prepare(handle.Decode(decoder,cancel.Token),1024,cancel.Token).Png.ToArray();
                     if(handle.Observe()!=stamp||!handle.StillBound())throw new ArchiveReadException("FacePreviewChanged");return result;
                 },cancel.Token);
                 if(cancel.IsCancellationRequested)return;using var stream=new MemoryStream(pixels);photograph=new(stream);FacePhotograph.Photograph=photograph;FacePhotograph.Faces=record.Result.Faces;FacePhotograph.InvalidateVisual();

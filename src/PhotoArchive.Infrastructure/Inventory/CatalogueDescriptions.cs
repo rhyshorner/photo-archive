@@ -17,15 +17,17 @@ public sealed partial class SqliteCatalogue : IDescriptionCatalogue
     public long DescriptionCount(Guid sourceId, DescriptionScope scope) => DescriptionTargets(sourceId, scope).Count;
 
     private List<BinaryTarget> DescriptionTargets(Guid sourceId, DescriptionScope scope, long cursor = 0, long upper = long.MaxValue,
-        bool firstOnly = false)
+        bool firstOnly = false, long? job = null)
     {
         using var connection = Open();
-        using var command = Command(connection, """
+        using var command = Command(connection, $"""
             SELECT i.row_id,i.id,i.revision,i.relative_path,i.size,i.modified_ticks,i.created_ticks,i.attributes
             FROM occurrences i JOIN sources s ON s.id=i.source_id
+            LEFT JOIN processing_retry retry ON retry.job_id=@job
             WHERE i.source_id=@source AND i.binding=s.binding AND i.last_job>=s.authoritative_job
+                AND ({RetryTargetSql})
                 AND i.row_id>@cursor AND i.row_id<=@upper ORDER BY i.row_id
-            """, ("source", Id(sourceId)), ("cursor", cursor), ("upper", upper));
+            """, ("source", Id(sourceId)), ("cursor", cursor), ("upper", upper), ("job", job));
         using var reader = command.ExecuteReader();
         var targets = new List<BinaryTarget>();
         while (reader.Read())
@@ -78,7 +80,7 @@ public sealed partial class SqliteCatalogue : IDescriptionCatalogue
         if (!reader.Read())
             throw new InventoryPolicyException("Description job configuration is missing.");
         var scope = JsonSerializer.Deserialize<DescriptionScope>(reader.GetString(0))!;
-        return (scope, DescriptionTargets(lease.Source.Id, scope, reader.GetInt64(1), reader.GetInt64(2), firstOnly: true).FirstOrDefault());
+        return (scope, DescriptionTargets(lease.Source.Id, scope, reader.GetInt64(1), reader.GetInt64(2), firstOnly: true, job: lease.JobId).FirstOrDefault());
     }
 
     public DescriptionResult? ReusableDescription(string key)
@@ -100,20 +102,38 @@ public sealed partial class SqliteCatalogue : IDescriptionCatalogue
         using var verify = CreateTargetValidator(transaction, lease);
         if (!ValidateBinaryTarget(verify, target))
             throw new ArchiveReadException("DescriptionInputChanged", true);
+        if (reused && !target.Force)
+        {
+            using var existing = Command(transaction, """
+                SELECT 1 FROM description_suggestions WHERE id=(SELECT MAX(id) FROM description_suggestions WHERE occurrence_id=@id)
+                    AND revision=@revision AND input_key=@key AND suspicious=0 AND output IS NOT NULL
+                """, ("id", Id(target.OccurrenceId)), ("revision", target.Revision), ("key", key));
+            if (existing.ExecuteScalar() is not null)
+            {
+                using var skip = Command(transaction, """
+                    UPDATE description_jobs SET cursor=@row WHERE job_id=@job;
+                    UPDATE jobs SET skipped=skipped+1 WHERE id=@job;
+                    """, ("job", lease.JobId), ("row", target.Row));
+                skip.ExecuteNonQuery();
+                return;
+            }
+        }
         // Validated candidates remain separate from imported/confirmed assertions and retain their revision.
         using var insert = Command(transaction, """
             INSERT INTO description_suggestions(job_id,occurrence_id,revision,input_key,provenance,status,output,suspicious,created_at)
             VALUES(@job,@occurrence,@revision,@key,@provenance,@status,@output,@suspicious,@now);
             UPDATE description_jobs SET cursor=@row WHERE job_id=@job;
             UPDATE jobs SET candidates=candidates+@success,skipped=skipped+@reused,errors=errors+@failed,
-                partial=MAX(partial,@failed),last_error=CASE WHEN @failed=1 THEN @issue ELSE last_error END WHERE id=@job;
+                visual_unsupported=visual_unsupported+@unsupported,partial=MAX(partial,@failed,@unsupported),
+                last_error=CASE WHEN @failed+@unsupported>0 THEN @issue ELSE last_error END WHERE id=@job;
             """, ("job", lease.JobId), ("occurrence", Id(target.OccurrenceId)), ("revision", target.Revision),
             ("key", key), ("provenance", provenance), ("status", result.Status.ToString()),
             ("output", result.Description is null ? null : result.ExperimentalOutput), ("suspicious", suspicious),
             ("now", now), ("row", target.Row),
             ("success", result.Description is not null && !suspicious && !reused ? 1 : 0), ("reused", reused ? 1 : 0),
             ("issue", suspicious ? "SuspiciousOutput" : result.Status == InferenceStatus.UnsupportedInput ? provenance : result.Status.ToString()),
-            ("failed", result.Description is null || suspicious ? 1 : 0));
+            ("unsupported", result.Status == InferenceStatus.UnsupportedInput ? 1 : 0),
+            ("failed", result.Status != InferenceStatus.UnsupportedInput && (result.Description is null || suspicious) ? 1 : 0));
         insert.ExecuteNonQuery();
     });
 

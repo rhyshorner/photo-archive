@@ -110,7 +110,7 @@ internal sealed class SemanticSearchWindow : Window
                     if (probe.Availability != SourceAvailability.Available || probe.Evidence is null)
                         throw new ArchiveReadException("PreviewSourceUnavailable");
                     using var handle = new WindowsBinaryFiles(files).OpenVisual(probe.Evidence, hit.Match.Folder);
-                    var decoder = new SkiaImageDecoder(store.VisualPolicy);
+                    var decoder = SkiaImageDecoder.ForAnalysis(store.VisualPolicy);
                     return new ModelPreprocessor(decoder).Prepare(handle.Decode(decoder, default), 512, default).Png.ToArray();
                 });
                 if (sequence != previewSequence) return;

@@ -23,7 +23,8 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
         public double Width { get; private set; } = width;
         public double Height => Math.Round((Width - 12) * 0.73);
         public string PreviewName => $"Preview: {Photo.Name}";
-        public string Tooltip => $"{Photo.Name}\n{Photo.Source} · {Photo.Path}";
+        public string Tooltip => $"{Photo.Name}\n{Photo.Source} · {Photo.Path}" +
+            (Photo.ProcessingIssue is { } issue ? "\n" + issue : "");
         public string Caption => Photo.Availability == FileAvailability.Present
             ? DateLabel(Photo.CaptureDate) : AvailabilityLabel(Photo.Availability);
         public string PreviewStatus { get; private set; } = photo.Availability == FileAvailability.Present

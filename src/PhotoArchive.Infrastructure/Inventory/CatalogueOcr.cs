@@ -16,7 +16,7 @@ public sealed partial class SqliteCatalogue : IOcrCatalogue
         if (!reader.Read()) throw new ArchiveReadException("OcrConfigurationMissing");
         var scope = JsonSerializer.Deserialize<DescriptionScope>(reader.GetString(0))!;
         var profile = JsonSerializer.Deserialize<OcrProfile>(reader.GetString(1))!;
-        return (scope, profile, DescriptionTargets(lease.Source.Id, scope, reader.GetInt64(2), firstOnly: true).FirstOrDefault());
+        return (scope, profile, DescriptionTargets(lease.Source.Id, scope, reader.GetInt64(2), firstOnly: true, job: lease.JobId).FirstOrDefault());
     }
 
     public OcrResult? ReusableOcr(OcrProfile profile, string inputIdentity)
@@ -41,6 +41,24 @@ public sealed partial class SqliteCatalogue : IOcrCatalogue
             if (row >= target.Row) return;
             using var verify = CreateTargetValidator(transaction, lease);
             if (!ValidateBinaryTarget(verify, target)) throw new ArchiveReadException("OcrInputChanged", true);
+            if (reused && !target.Force)
+            {
+                using var existing = Command(transaction, """
+                    SELECT 1 FROM ocr_current c JOIN ocr_runs r ON r.id=c.run_id
+                    WHERE c.occurrence_id=@id AND r.revision=@revision AND r.profile=@profile
+                        AND r.input_identity=@input AND r.status IN (0,1)
+                    """, ("id", Id(target.OccurrenceId)), ("revision", target.Revision),
+                    ("profile", profile.Key), ("input", inputIdentity));
+                if (existing.ExecuteScalar() is not null)
+                {
+                    using var skip = Command(transaction, """
+                        UPDATE ocr_jobs SET cursor=@row WHERE job_id=@job;
+                        UPDATE jobs SET skipped=skipped+1 WHERE id=@job;
+                        """, ("job", lease.JobId), ("row", target.Row));
+                    skip.ExecuteNonQuery();
+                    return;
+                }
+            }
             using var insert = Command(transaction, """
                 INSERT INTO ocr_runs(job_id,occurrence_id,revision,profile,input_identity,result,status)
                 VALUES(@job,@occurrence,@revision,@profile,@input,@result,@status) RETURNING id
@@ -52,10 +70,12 @@ public sealed partial class SqliteCatalogue : IOcrCatalogue
                 INSERT INTO ocr_text(rowid,text) VALUES(@run,@text);
                 UPDATE ocr_jobs SET cursor=@row WHERE job_id=@job;
                 UPDATE jobs SET candidates=candidates+@success,skipped=skipped+@reused,errors=errors+@failed,
-                    partial=MAX(partial,@failed),last_error=CASE WHEN @failed=1 THEN @issue ELSE last_error END WHERE id=@job;
+                    visual_unsupported=visual_unsupported+@unsupported,partial=MAX(partial,@failed,@unsupported),
+                    last_error=CASE WHEN @failed+@unsupported>0 THEN @issue ELSE last_error END WHERE id=@job;
                 """, ("occurrence", Id(target.OccurrenceId)), ("run", run), ("text", result.Text), ("row", target.Row), ("job", lease.JobId),
                 ("success", result.Status is OcrStatus.Complete or OcrStatus.NoText && !reused ? 1 : 0),
-                ("reused", reused ? 1 : 0), ("failed", result.Status is OcrStatus.Failed or OcrStatus.Unsupported ? 1 : 0),
+                ("reused", reused ? 1 : 0), ("failed", result.Status == OcrStatus.Failed ? 1 : 0),
+                ("unsupported", result.Status == OcrStatus.Unsupported ? 1 : 0),
                 ("issue", result.Issue));
             current.ExecuteNonQuery();
         });

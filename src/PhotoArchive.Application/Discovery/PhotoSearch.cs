@@ -14,6 +14,7 @@ public sealed record PhotoQuery(string Text = "", string Path = "", string Ocr =
     MetadataStatus? Metadata = null, PhotoSort Sort = PhotoSort.Catalogue, int Offset = 0, int Size = 50,
     DescriptionReviewState? Review = null, Guid? Album = null, LocationScope? Location = null, string? Pack = null, long? AffectedWorkflow = null);
 public sealed record PhotoHit(long Row, Guid Id, Guid SourceId, string Source, string Name, string Path, long Revision,
-    FileAvailability Availability, string? CaptureDate, MetadataStatus Metadata, double? Score = null);
+    FileAvailability Availability, string? CaptureDate, MetadataStatus Metadata, double? Score = null,
+    string? ProcessingIssue = null);
 public sealed record PhotoPage(IReadOnlyList<PhotoHit> Items, bool More);
 public sealed record SemanticQuery(EmbeddingSpace Space, float[] Vector, Guid? Exclude = null);

@@ -121,7 +121,8 @@ public sealed partial class SqliteCatalogue
                 COUNT(CASE WHEN v.status=1 AND v.revision=i.revision AND v.size=i.size AND v.protocol=@protocol THEN 1 END),
                 EXISTS(SELECT 1 FROM jobs WHERE source_id=@source AND state<4),
                 COUNT(CASE WHEN ({FaceCurrentSql}) AND fr.status IN(0,1) THEN 1 END),
-                COUNT(CASE WHEN ({FacialCurrentSql}) AND er.status IN(0,1,2) THEN 1 END),
+                COUNT(CASE WHEN ({FacialCurrentSql}) AND er.status IN(0,1)
+                    AND NOT EXISTS(SELECT 1 FROM facial_vectors f WHERE f.run_id=er.id AND f.status=4) THEN 1 END),
                 COUNT(CASE WHEN o.revision=i.revision AND o.profile=@ocr AND o.status IN(0,1) THEN 1 END),
                 COUNT(CASE WHEN sr.revision=i.revision AND sr.space=@semantic THEN 1 END),
                 EXISTS(SELECT 1 FROM saved_places WHERE archived=0)
@@ -150,18 +151,29 @@ public sealed partial class SqliteCatalogue
 
     // Only include attempts that retain both a job identity and a photograph revision.
     // Metadata and some upstream skips have counters only. Never infer identities from them.
-    private const string WorkflowResults = """
-        WITH stages AS (SELECT job_id FROM processing_scope WHERE workflow=@workflow),
-        attempts AS (
-            SELECT occurrence_id,revision,status<>1 AS issue FROM binary_attempts WHERE job_id IN stages
-            UNION ALL SELECT occurrence_id,revision,status<>1 FROM visual_runs WHERE job_id IN stages
-            UNION ALL SELECT occurrence_id,revision,status>=2 FROM ocr_runs WHERE job_id IN stages
-            UNION ALL SELECT occurrence_id,revision,status>=2 FROM face_runs WHERE job_id IN stages
-            UNION ALL SELECT occurrence_id,revision,status>=2 FROM facial_runs WHERE job_id IN stages
-            UNION ALL SELECT occurrence_id,revision,output IS NULL OR suspicious FROM description_suggestions WHERE job_id IN stages
-            UNION ALL SELECT occurrence_id,revision,0 FROM semantic_runs WHERE job_id IN stages
-        )
-        SELECT occurrence_id,revision,MAX(issue) affected,MIN(issue) only_issues FROM attempts GROUP BY occurrence_id,revision
+    private const string ProcessingAttempts = """
+        SELECT job_id,occurrence_id,revision,status<>1 AS issue,issue AS reason FROM binary_attempts
+        UNION ALL SELECT job_id,occurrence_id,revision,status<>1,issue FROM visual_runs
+        UNION ALL SELECT job_id,occurrence_id,revision,status>=2,json_extract(result,'$.Issue') FROM ocr_runs
+        UNION ALL SELECT job_id,occurrence_id,revision,status>=2,json_extract(result,'$.Issue') FROM face_runs
+        UNION ALL SELECT job_id,occurrence_id,revision,status>=2 OR EXISTS(
+            SELECT 1 FROM facial_vectors WHERE run_id=facial_runs.id AND status<>0),issue FROM facial_runs
+        UNION ALL SELECT job_id,occurrence_id,revision,output IS NULL OR suspicious,
+            CASE WHEN suspicious THEN 'SuspiciousOutput' WHEN status='UnsupportedInput' THEN provenance ELSE status END
+            FROM description_suggestions
+        UNION ALL SELECT job_id,occurrence_id,revision,0,NULL FROM semantic_runs
+        UNION ALL SELECT job_id,occurrence_id,revision,1,issue FROM semantic_failures
+        """;
+
+    private const string WorkflowResults = $"""
+        SELECT occurrence_id,revision,MAX(issue) affected,MIN(issue) only_issues
+        FROM ({ProcessingAttempts}) WHERE job_id IN (SELECT job_id FROM processing_scope WHERE workflow=@workflow)
+        GROUP BY occurrence_id,revision
+        """;
+
+    private const string RetryTargetSql = $"""
+        retry.prior_job IS NULL OR (i.id,i.revision) IN (
+            SELECT occurrence_id,revision FROM ({ProcessingAttempts}) WHERE job_id=retry.prior_job AND issue=1)
         """;
 
     public (long Successful, long Mixed, long Issues) IdentifiedResults(long workflow)
@@ -202,6 +214,69 @@ public sealed partial class SqliteCatalogue
         return (long)query.ExecuteScalar()!;
     }
 
+    public string ProcessingDetails(ScanJob job)
+    {
+        if (job.State < JobState.Completed) return "";
+        var sql = job.Kind switch
+        {
+            JobKind.FacialEmbeddings => """
+                SELECT COUNT(*) FILTER(WHERE r.status=3),COUNT(*) FILTER(WHERE r.status=5),
+                    COUNT(v.id),COUNT(v.id) FILTER(WHERE v.status=0),
+                    COUNT(v.id) FILTER(WHERE v.status=2),COUNT(v.id) FILTER(WHERE v.status=4)
+                FROM facial_runs r LEFT JOIN facial_vectors v ON v.run_id=r.id WHERE r.job_id=@job
+                """,
+            JobKind.RecurringPeople => """
+                SELECT SUM(g.faces) FROM people_groups g JOIN people_runs r ON r.id=g.run_id WHERE r.job_id=@job
+                """,
+            JobKind.GeographicEnrichment => $"""
+                SELECT COUNT(*) FILTER(WHERE r.status=0),
+                    COUNT(*) FILTER(WHERE r.status=1 AND r.metadata_run IS NULL),
+                    COUNT(*) FILTER(WHERE r.status=1 AND r.observed=({EnrichmentObservation}) AND g.state=0 AND m.status IN (1,2)),
+                    COUNT(*) FILTER(WHERE r.status=1 AND r.metadata_run IS NOT NULL AND r.observed=({EnrichmentObservation}) AND g.state=3),
+                    COUNT(*) FILTER(WHERE r.status=1 AND r.metadata_run IS NOT NULL AND r.observed=({EnrichmentObservation}) AND g.state IN (1,2,4)),
+                    COUNT(*) FILTER(WHERE r.status=1)
+                FROM enrichment_runs r LEFT JOIN geographic_current g ON g.occurrence_id=r.occurrence_id
+                LEFT JOIN metadata_current m ON m.occurrence_id=r.occurrence_id WHERE r.job_id=@job
+                """,
+            JobKind.TemporalLocation => """
+                SELECT COUNT(*) FILTER(WHERE json_extract(record_json,'$.Result.Outcome')=1),
+                    COUNT(*) FILTER(WHERE json_extract(record_json,'$.Result.Outcome')=2),
+                    COUNT(*) FILTER(WHERE json_extract(record_json,'$.Result.Outcome')=3)
+                FROM temporal_runs WHERE job_id=@job
+                """,
+            _ => null
+        };
+        using var connection = Open();
+        if (sql is null)
+        {
+            if (job.Errors + job.Unsupported == 0 && !job.Partial) return "";
+            using var issues = Command(connection, $"""
+                SELECT reason,COUNT(*) FROM ({ProcessingAttempts}) WHERE job_id=@job AND issue=1
+                GROUP BY reason ORDER BY COUNT(*) DESC LIMIT 8
+                """, ("job", job.Id));
+            using var rows = issues.ExecuteReader();
+            var reasons = new List<string>();
+            while (rows.Read())
+                reasons.Add($"{rows.GetInt64(1):N0} · {ProcessingFeedback.Explain(Text(rows, 0) ?? "ProcessingFailure")}");
+            return string.Join("\n", reasons);
+        }
+        using var command = Command(connection, sql, ("job", job.Id));
+        using var row = command.ExecuteReader();
+        if (!row.Read() || row.IsDBNull(0)) return "";
+        long Count(int index) => row.GetInt64(index);
+        return job.Kind switch
+        {
+            JobKind.FacialEmbeddings => $"{Count(0):N0} photographs without compatible detections · {Count(1):N0} unsupported inputs\n" +
+                $"{Count(2):N0} face instances checked · {Count(2) - Count(4):N0} eligible · {Count(3):N0} embeddings · " +
+                $"{Count(4):N0} unsuitable · {Count(5):N0} failed. Face counts cover recorded attempts.",
+            JobKind.RecurringPeople => $"{Count(0):N0} grouped face instances",
+            JobKind.GeographicEnrichment => $"{Count(0):N0} valid GPS lookups including reuse · {Count(1):N0} awaiting metadata · " +
+                $"{Count(2):N0} without GPS · {Count(3):N0} conflicting · {Count(4):N0} unsupported or incomplete · " +
+                $"{Count(5) - Count(1) - Count(2) - Count(3) - Count(4):N0} with unavailable or changed evidence",
+            _ => $"{Count(0):N0} with insufficient nearby evidence · {Count(1):N0} conflicting · {Count(2):N0} ineligible"
+        };
+    }
+
     public string ProcessingIssues(long job)
     {
         using var connection = Open();
@@ -234,7 +309,7 @@ public sealed partial class SqliteCatalogue
         bool geography = false, string? geographicPackIdentity = null, bool savedPlaces = false,
         bool temporalLocation = false, PhotoArchive.Application.Geography.TemporalLocationPolicy? temporalPolicy = null,
         bool faces = false, PhotoArchive.Application.Faces.FaceProfile? faceProfile = null, bool facial = false, PhotoArchive.Application.Faces.FacialProfile? facialProfile = null, bool people = false,
-        bool events = false, int? expectedBinding = null)
+        bool events = false, int? expectedBinding = null, long? retryWorkflow = null)
         => Write(transaction =>
     {
         if (geography && string.IsNullOrWhiteSpace(geographicPackIdentity))
@@ -252,6 +327,17 @@ public sealed partial class SqliteCatalogue
         if (expectedBinding is not null && (source.Binding != expectedBinding || source.Availability != SourceAvailability.Available))
             throw new InventoryPolicyException("The folder changed or is offline. Check Folders before processing.");
         ArchivePaths.Resolve(source.BoundPath, scope.Folder);
+        if (retryWorkflow.HasValue)
+        {
+            using var prior = Command(transaction, """
+                SELECT 1 FROM processing_scope ps JOIN jobs j ON j.id=ps.job_id
+                WHERE ps.workflow=@prior AND j.source_id=@source AND j.binding=@binding
+                    AND ps.folder=@folder AND ps.recursive=@recursive AND j.state>=4
+                """, ("prior", retryWorkflow), ("source", Id(sourceId)), ("binding", source.Binding),
+                ("folder", scope.Folder), ("recursive", scope.Recursive));
+            if (scope.Force || prior.ExecuteScalar() is null)
+                throw new InventoryPolicyException("The original retry scope is no longer available.");
+        }
         using var active = Command(transaction, "SELECT 1 FROM jobs WHERE source_id=@source AND state<4", ("source", Id(sourceId)));
         if (active.ExecuteScalar() is not null)
             throw new InventoryPolicyException("Finish or cancel active jobs for this source before starting a folder workflow.");
@@ -276,6 +362,17 @@ public sealed partial class SqliteCatalogue
             using var addScope = Command(transaction, "INSERT INTO processing_scope VALUES(@id,@workflow,@folder,@recursive)",
                 ("id", id), ("workflow", workflow), ("folder", scope.Folder), ("recursive", scope.Recursive));
             addScope.ExecuteNonQuery();
+            if (retryWorkflow.HasValue && (kind is JobKind.Visual or JobKind.Description or JobKind.Semantic
+                or JobKind.Ocr or JobKind.FaceDetection or JobKind.FacialEmbeddings))
+            {
+                using var retry = Command(transaction, $"""
+                    INSERT INTO processing_retry(job_id,prior_job)
+                    SELECT @id,j.id FROM jobs j JOIN processing_scope ps ON ps.job_id=j.id
+                    WHERE ps.workflow=@prior AND j.kind=@kind AND j.state=4
+                        AND EXISTS(SELECT 1 FROM ({ProcessingAttempts}) WHERE job_id=j.id AND issue=1)
+                    """, ("id", id), ("prior", retryWorkflow), ("kind", (int)kind));
+                retry.ExecuteNonQuery();
+            }
             if (kind == JobKind.Inventory)
             {
                 using var directory = Command(transaction, "INSERT INTO directories VALUES(@id,@key,@folder,NULL,0)",

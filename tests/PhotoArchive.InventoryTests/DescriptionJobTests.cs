@@ -171,6 +171,11 @@ public sealed class DescriptionJobTests
         await worker.RunNextAsync();
         Assert.Equal(1, provider.Calls);
         Assert.Equal(2, fixture.Store.Job(job).Skipped);
+        var first = fixture.Store.GetInventory(new InventoryFilter()).Items.Single(i => i.RelativePath == "selected/one.png");
+        var prior = fixture.Store.ReadDescription(first.Id)!.Id;
+        fixture.Store.EnqueueDescription(source.Id, Scope());
+        await worker.RunNextAsync();
+        Assert.Equal(prior, fixture.Store.ReadDescription(first.Id)!.Id);
         var item = fixture.Store.GetInventory(new InventoryFilter()).Items.Single(i => i.RelativePath == "selected/one.png");
         var suggestion = fixture.Store.ReadDescription(item.Id);
         Assert.NotNull(suggestion);

@@ -16,7 +16,7 @@ public sealed partial class SqliteCatalogue
         if (!reader.Read()) throw new ArchiveReadException("FaceConfigurationMissing");
         var scope = JsonSerializer.Deserialize<DescriptionScope>(reader.GetString(0))!;
         var profile = JsonSerializer.Deserialize<FaceProfile>(reader.GetString(1))!;
-        return (scope, profile, DescriptionTargets(lease.Source.Id, scope, reader.GetInt64(2), firstOnly: true).FirstOrDefault());
+        return (scope, profile, DescriptionTargets(lease.Source.Id, scope, reader.GetInt64(2), firstOnly: true, job: lease.JobId).FirstOrDefault());
     }
 
     public FaceResult? ReusableFace(FaceProfile profile, string inputIdentity)

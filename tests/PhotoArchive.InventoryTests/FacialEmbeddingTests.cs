@@ -64,7 +64,8 @@ public sealed class FacialEmbeddingTests
     public async Task Explicit_dependencies_scope_reuse_force_history_staleness_and_original_integrity()
     {
         using var f=new Fixture();var(files,source)=Seed(f);var provider=new Provider();var hashes=Directory.GetFiles(f.Archive,"*",SearchOption.AllDirectories).ToDictionary(p=>p,GeographicPackFiles.Hash);
-        Queue(f,source,provider);while(await Worker(f,files,provider).RunNextAsync()){}Assert.Equal(0,provider.Calls);Assert.All(f.Store.GetInventory(new(Facial:FacialStatus.MissingDetections)).Items,i=>Assert.Equal(FaceStatus.Pending,i.FaceState));
+        var excluded = Queue(f,source,provider);while(await Worker(f,files,provider).RunNextAsync()){}Assert.Equal(0,provider.Calls);Assert.All(f.Store.GetInventory(new(Facial:FacialStatus.MissingDetections)).Items,i=>Assert.Equal(FaceStatus.Pending,i.FaceState));
+        Assert.Contains("3 photographs without compatible detections", f.Store.ProcessingDetails(f.Store.Job(excluded)));
         Queue(f,source,provider,detect:true);while(await Worker(f,files,provider).RunNextAsync()){}Assert.Equal(1,provider.Calls);var rows=f.Store.GetInventory(new()).Items;var one=rows.Single(r=>r.FileName=="one.png");var copy=rows.Single(r=>r.FileName=="copy.png");Assert.Equal(FacialStatus.Complete,one.FacialState);Assert.Equal(FacialStatus.NoFaces,rows.Single(r=>r.FileName=="none.png").FacialState);Assert.Equal(FacialStatus.Pending,rows.Single(r=>r.FileName=="hidden.png").FacialState);
         var face=f.Store.ReadFace(one.Id)!;var reference=f.Store.FacialReference(one.Id,face.Result.Faces[0].Id)!.Value;var matches=await new FacialSimilarity(f.Store).FindAsync(reference);Assert.Single(matches);Assert.Equal(copy.Id,matches[0].Occurrence);
         var original=f.Store.ReadFacial(one.Id)!;Assert.True(original.Current);Assert.Null(original.Faces[0].Vector);Queue(f,source,provider);while(await Worker(f,files,provider).RunNextAsync()){}Assert.Equal(1,provider.Calls);
@@ -101,8 +102,15 @@ public sealed class FacialEmbeddingTests
     [Fact]
     public async Task Mixed_suitable_unsuitable_and_malformed_outputs_keep_distinct_private_outcomes()
     {
-        using var f=new Fixture();var(files,source)=Seed(f);var p=new Provider();Queue(f,source,p,detect:true);
+        using var f=new Fixture();var(files,source)=Seed(f);var p=new Provider();var workflow = Queue(f,source,p,detect:true);
         var detector=new FaceTests.Detector(multiple:true);var worker=new ScanWorker(f.Store,files,f.Clock,faces:new FaceWorker(f.Store,files,new WindowsBinaryFiles(files),detector),facial:new FacialWorker(f.Store,files,new WindowsBinaryFiles(files),p));while(await worker.RunNextAsync()){}
+        var comparison = f.Store.ProcessingJobs(workflow).Single(stage => stage.Kind == JobKind.FacialEmbeddings);
+        Assert.Equal((3L, 0L, 0L, 0L), (comparison.Candidates, comparison.Skipped, comparison.Unsupported, comparison.Errors));
+        var details = f.Store.ProcessingDetails(comparison);
+        Assert.Contains("4 face instances checked", details);
+        Assert.Contains("2 embeddings", details);
+        Assert.Contains("2 unsuitable", details);
+        Assert.Equal(2, f.Store.SearchPhotos(new(AffectedWorkflow: workflow)).Items.Count);
         var row=f.Store.GetInventory(new(Facial:FacialStatus.Complete)).Items[0];var record=f.Store.ReadFacial(row.Id)!;Assert.Contains(record.Faces,r=>r.Status==FacialStatus.Complete);Assert.Contains(record.Faces,r=>r.Status==FacialStatus.Unsuitable);Assert.All(record.Faces,r=>Assert.Null(r.Vector));
         var broken=new Provider([float.NaN,0]);var job=Queue(f,source,broken,force:true);while(await Worker(f,files,broken).RunNextAsync()){}Assert.Equal(2,f.Store.Job(job).Errors);Assert.Equal(FacialStatus.Failed,f.Store.ReadFacial(row.Id)!.Status);Assert.DoesNotContain(f.Store.ReadFacial(row.Id)!.Faces,r=>r.Status==FacialStatus.Complete);
     }

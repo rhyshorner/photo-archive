@@ -119,9 +119,9 @@ public sealed class CatalogueTests
         command.ExecuteNonQuery();
         using var reopened = new SqliteCatalogue(fixture.Catalogue, fixture.Clock);
         command.CommandText = "PRAGMA user_version";
-        Assert.Equal(28L, command.ExecuteScalar());
+        Assert.Equal(29L, command.ExecuteScalar());
         Assert.Equal("Persisted", reopened.Source(source.Id).Name);
-        var backupPath = Assert.Single(Directory.GetFiles(Path.Combine(fixture.Catalogue, "migration-backups"), "catalogue-schema-1-before-28-*.sqlite"));
+        var backupPath = Assert.Single(Directory.GetFiles(Path.Combine(fixture.Catalogue, "migration-backups"), "catalogue-schema-1-before-29-*.sqlite"));
         using (var backup = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = backupPath, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString()))
         {
             backup.Open(); using var check = backup.CreateCommand(); check.CommandText = "PRAGMA user_version"; Assert.Equal(1L, check.ExecuteScalar());

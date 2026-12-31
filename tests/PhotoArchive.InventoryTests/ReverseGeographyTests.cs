@@ -109,6 +109,7 @@ public sealed class ReverseGeographyTests(ITestOutputHelper output)
             discover: false, geography: true, geographicPackIdentity: geocoder.Availability.Identity);
         var job = Enqueue(); Assert.True(await scanner.RunNextAsync()); Assert.Equal(JobState.Completed, fixture.Store.Job(job).State);
         Assert.Equal(5, fixture.Store.Job(job).Candidates); Assert.Empty(fs.Opened);
+        Assert.Contains("5 valid GPS lookups", fixture.Store.ProcessingDetails(fixture.Store.Job(job)));
         var match = Assert.Single(fixture.Store.SearchGeographicNames(new(GeographicNameKind.Country, "Synthetic", Source: source.Id, Folder: "selected", Size: 1), "pack-one").Items);
         Assert.Equal(GeographicNameKind.Country, match.Kind);
         var evidence = fixture.Store.ReadEnrichment(match.Occurrence, "pack-one")!;

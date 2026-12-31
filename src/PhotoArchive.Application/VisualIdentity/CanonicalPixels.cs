@@ -23,7 +23,9 @@ public static class CanonicalPixels
         var width = transposed ? image.Height : image.Width;
         var height = transposed ? image.Width : image.Height;
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        hash.AppendData("PhotoArchive RGBA8 sRGB straight v1\0"u8);
+        hash.AppendData(image.Format == DecodedImage.ScaledJpeg
+            ? "PhotoArchive JPEG-scaled-v1 RGBA8 sRGB straight\0"u8
+            : "PhotoArchive RGBA8 sRGB straight v1\0"u8);
         Span<byte> dimensions = stackalloc byte[8];
         BinaryPrimitives.WriteInt32BigEndian(dimensions, width);
         BinaryPrimitives.WriteInt32BigEndian(dimensions[4..], height);

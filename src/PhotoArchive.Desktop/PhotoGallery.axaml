@@ -85,6 +85,8 @@
                     </Grid>
                   </Border>
                   <TextBlock Text="{Binding Caption}" TextTrimming="CharacterEllipsis" Classes="muted" Margin="3,0" />
+                  <TextBlock Text="{Binding Photo.ProcessingIssue}" IsVisible="{Binding Photo.ProcessingIssue, Converter={x:Static ObjectConverters.IsNotNull}}"
+                             TextWrapping="Wrap" Classes="muted" Margin="3,0" />
                 </StackPanel>
               </Border>
             </DataTemplate>

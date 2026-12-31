@@ -11,7 +11,7 @@ public sealed class FacialWorker(SqliteCatalogue store,WindowsArchiveFileSystem 
 {
     public async Task ProcessAsync(ScanLease lease,CancellationToken cancellation)
     {
-        if(provider is null)throw new ArchiveReadException("FacialProviderUnavailable");var decoder=new SkiaImageDecoder(store.VisualPolicy);
+        if(provider is null)throw new ArchiveReadException("FacialProviderUnavailable");var decoder=SkiaImageDecoder.ForAnalysis(store.VisualPolicy);
         while(true){
             cancellation.ThrowIfCancellationRequested();var probe=InventoryService.Assess(lease.Source,archives.Probe(lease.Source.BoundPath));if(probe.Availability!=SourceAvailability.Available||probe.Evidence is not{} root){store.Wait(lease,probe.Error??"SourceUnavailable",TimeSpan.FromSeconds(10),probe);return;}
             if(!store.ConfirmOnline(lease,root))return;var(scope,profile,target)=store.NextFacial(lease);if(profile!=provider.Profile)throw new ArchiveReadException("FacialConfigurationChanged");archives.InspectDirectory(root,scope.Folder);if(target is null){store.Finish(lease,false,null);return;}

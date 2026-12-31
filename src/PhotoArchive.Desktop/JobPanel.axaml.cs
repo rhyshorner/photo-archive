@@ -137,7 +137,7 @@ internal sealed partial class JobPanel : UserControl
                 Groups: terminal && stages.Any(s => s.Kind == JobKind.Binary) ? store.BinaryCounts().Groups : 0,
                 Progress: active is null ? null : store.ProcessingProgress(active),
                 Counts: stages.ToDictionary(s => s.Kind, store.ProcessingResultCount),
-                Issues: terminal && stages.Any(s => s.Kind == JobKind.Description) ? store.ProcessingIssues(activity.Summary.Id) : ""));
+                Details: terminal ? stages.ToDictionary(s => s.Kind, store.ProcessingDetails) : []));
             if (request != version) return;
             if (evidence.Progress is { } progress)
             {
@@ -158,7 +158,8 @@ internal sealed partial class JobPanel : UserControl
                     + " Issues include unsupported inputs. These figures exclude unlinked operations such as reading metadata.";
                 if (mixed + issues > 0) AddAction("View affected photographs", () => ShowAffected(activity));
             }
-            if (evidence.Issues.Length > 0) labels[JobKind.Description].Text += "\n" + evidence.Issues;
+            foreach (var (kind, detail) in evidence.Details)
+                if (detail.Length > 0) labels[kind].Text += "\n" + detail;
             foreach (var (kind, count) in evidence.Counts)
             {
                 if (count is null) continue;

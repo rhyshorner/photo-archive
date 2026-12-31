@@ -4,7 +4,7 @@ namespace PhotoArchive.Infrastructure.Inventory;
 
 public sealed partial class SqliteCatalogue
 {
-    private const int SchemaVersion = 28;
+    private const int SchemaVersion = 29;
 
     private static void Migrate(SqliteConnection connection, Action<long, int> backup)
     {
@@ -420,6 +420,25 @@ public sealed partial class SqliteCatalogue
             }
             using var upgraded = Command(transaction, "PRAGMA user_version=28");
             upgraded.ExecuteNonQuery();
+        }
+        if (current < 29)
+        {
+            using var analysis = Command(transaction, """
+                DROP VIEW IF EXISTS visual_members;
+                CREATE VIEW visual_members AS
+                SELECT i.row_id,i.id AS occurrence_id,i.file_name,i.relative_path,i.source_id,s.name AS source_name,
+                    v.id AS run_id,CASE WHEN v.format<>'JPEG-scaled-v1' THEN v.visual_digest END AS visual_digest,
+                    v.binary_digest,v.perceptual,v.width,v.height,v.protocol,
+                    CASE WHEN i.binding<>s.binding THEN 3 WHEN i.last_job<s.authoritative_job THEN 1
+                        WHEN s.availability<>0 THEN 2 ELSE 0 END AS availability
+                FROM visual_runs v JOIN visual_current c ON c.run_id=v.id JOIN occurrences i ON i.id=c.occurrence_id
+                    JOIN sources s ON s.id=i.source_id
+                WHERE v.status=1 AND v.revision=i.revision AND v.size=i.size;
+                CREATE TABLE IF NOT EXISTS processing_retry(
+                    job_id INTEGER PRIMARY KEY REFERENCES jobs(id), prior_job INTEGER NOT NULL REFERENCES jobs(id));
+                PRAGMA user_version=29;
+                """);
+            analysis.ExecuteNonQuery();
         }
         transaction.Commit();
     }

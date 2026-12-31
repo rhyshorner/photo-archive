@@ -41,6 +41,17 @@ public sealed class FaceQualificationTests
         using var recognizer = new SFaceProvider(Path.Combine(artifacts, "phase6b", "models", SFaceProvider.FileName));
         var input = recognizer.Prepare(image, result.Faces.First(face => face.Score >= .8), default);
         FacialSimilarity.ValidateVector(await recognizer.EmbedAsync(input, default), 128);
+        using var original = SkiaSharp.SKBitmap.Decode(sample);
+        using var enlarged = new SkiaSharp.SKBitmap(8160, 6120);
+        using var canvas = new SkiaSharp.SKCanvas(enlarged);
+        canvas.DrawBitmap(original, new SkiaSharp.SKRect(0, 0, 8160, 6120));
+        using var encoded = enlarged.Encode(SkiaSharp.SKEncodedImageFormat.Jpeg, 95);
+        using var stream = new MemoryStream(encoded.ToArray());
+        var camera = PhotoArchive.Infrastructure.VisualIdentity.SkiaImageDecoder.ForAnalysis(VisualFixtures.Policy).Decode(stream, default);
+        var detections = await detector.DetectAsync(detector.Prepare(camera, default), default);
+        Assert.Equal(7, detections.Faces.Count(face => face.Score >= .8));
+        var aligned = recognizer.Prepare(camera, detections.Faces.First(face => face.Score >= .8), default);
+        FacialSimilarity.ValidateVector(await recognizer.EmbedAsync(aligned, default), 128);
         Assert.Equal(before, GeographicPackFiles.Hash(sample));
     }
 

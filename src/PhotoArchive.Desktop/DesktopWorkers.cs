@@ -63,7 +63,7 @@ internal sealed class DesktopWorkers : IDisposable
         var observedFiles = new WindowsBinaryFiles(files);
         var hasher = new BinaryWorker(catalogue, catalogue, files, observedFiles, Width);
         var visual = new VisualWorker(catalogue, catalogue, files, observedFiles,
-            new SkiaImageDecoder(catalogue.VisualPolicy), visualReaders);
+            SkiaImageDecoder.ForAnalysis(catalogue.VisualPolicy), visualReaders);
         descriptionProvider = new();
         var descriptions = new DescriptionWorker(catalogue, files, observedFiles,
             descriptionProvider);

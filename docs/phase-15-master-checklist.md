@@ -1,0 +1,694 @@
+# PhotoArchive Phase 15 master checklist
+
+Owner acceptance corrections and refinements for Engineering RC6. The 412 entries below consolidate the supplied master checklist and the Phase 15 brief. The earlier 136 and 60 item counts describe overlapping material. The owner export and brief contain no individual OA identifiers. The [historical owner notes](user-guide/usability-observations.md) and [RC5 qualification](phase-14e-qualification.md) provide context. The 15A–15E identifiers follow the supplied checklist order and remain stable when status changes.
+
+| Stage | Entries | Authority |
+| --- | ---: | --- |
+| 15A · Image compatibility and reliability | 55 | Current implementation and focused verification |
+| 15B · Onboarding, components and local AI | 58 | Subsequent stage |
+| 15C · People and identity management | 85 | Subsequent stage |
+| 15D · Search, processing, navigation and polish | 144 | Subsequent stage |
+| 15E · Engineering RC6 qualification | 70 | Qualification after corrections |
+
+**Reading the checklist.** Each entry retains the original request. The stage heading and identifier establish assignment. P1 covers correctness, safety and recovery. P2 covers functional and usability changes. P3 covers presentation and convenience. All remain in scope. Any deferral requires explicit owner approval.
+
+For 15A, each entry has its own acceptance check, implementation and verification status, evidence and limitations. For 15B–15E, each entry inherits its section’s acceptance scenario and owner brief conditions. The original request is the expected observable result in that scenario. All later entries start **open**, with implementation and verification pending, evidence pending and no additional limitations recorded. A tick means the stated check passed within its documented scope.
+
+Use Windows x64 and local, offline processing. Preserve all owner data, human decisions, originals, XMP, history, rollback resources and protected evidence. Use synthetic or approved non-private inputs. Keep sensitive processing and file changes behind explicit approval. Preserve the qualified publication, relocation and restoration profiles. No automatic identity confirmation, scope expansion, downloads or cloud activation.
+
+## RC5 owner observations
+
+The owner reported 1,245 photographs and 13 operations taking about 2 hours 13 minutes. Similarity, descriptions, visual search and face detection each reported 655 successes and 590 unsuccessful inputs. Detection reported 744 face instances, discovery 45 suggested people and 206 events. OCR reported 1,121 checked and 124 unsuccessful. Geographic enrichment and location suggestions both returned zero. Matching totals cannot establish which photographs overlapped.
+
+The description diagnostics split the 590 into 569 decoding resource limits, 18 trailing-data or additional-image cases and three rendering or colour failures. The reported 8,160 × 6,120 image has 49,939,200 pixels. The owner workspace and photographs were excluded from investigation. See [15A evidence](#15a-evidence) for the distinction between owner observations and tested cases.
+
+Search returned at least 100 results for a name with 22 confirmed photographs. A folder containing the name could explain the difference. The 15D search cases must verify the actual matching fields.
+
+## 15A · Image compatibility and processing reliability
+
+### High-resolution image compatibility
+
+- [ ] **15A-001** · P1 · Technical investigation — Investigate the 590 unsuccessful visual analysis results.
+  - **Check** — Compare reported outcomes with shared decoder gates and independent worker paths. **Investigated · unresolved** · [CameraAnalysisTests, RC5 observations](#a1). The owner-specific cause and overlap across operations are unverified.
+- [ ] **15A-002** · P1 · Technical investigation — Establish the actual causes rather than assuming all failures relate to resolution.
+  - **Check** — Reproduce each failure class on synthetic inputs and account for any unverified owner cases. **Investigated · unresolved** · [CameraAnalysisTests, SkiaImageDecoder](#a2). Only synthetic variants were inspected.
+- [x] **15A-003** · P1 · Observed defect — Support ordinary high-resolution smartphone photographs.
+  - **Check** — Process a camera JPEG above the full-pixel ceiling. **Implemented · verified** · [CameraAnalysisTests, Camera_jpeg_scales](#a3). Baseline JPEG only.
+- [x] **15A-004** · P1 · Observed defect — Support representative 50-megapixel photographs (8,160 × 6,120).
+  - **Check** — Decode 8,160 × 6,120 within the camera ceiling. **Implemented · verified** · [CameraAnalysisTests](#a4).
+- [x] **15A-005** · P2 · Owner-requested improvement — Implement memory-conscious analytical image decoding.
+  - **Check** — Measure managed allocation and process working set during preparation. **Implemented · verified** · [CameraAnalysisTests](#a5).
+- [x] **15A-006** · P3 · Owner-requested improvement — Downsample analytical representations where appropriate.
+  - **Check** — Use native JPEG scaling before allocating the raster. **Implemented · verified** · [CameraAnalysisTests](#a6).
+- [x] **15A-007** · P2 · Observed usability issue — Avoid unnecessary full-resolution pixel allocations.
+  - **Check** — Keep the camera RGBA buffer below 64 MiB. **Implemented · verified** · [CameraAnalysisTests](#a7).
+- [x] **15A-008** · P1 · Owner-requested improvement — Maintain safe resource and execution limits.
+  - **Check** — Exercise edge, pixel, byte, truncation, cancellation and deadline limits. **Implemented · verified** · [CameraAnalysisTests, VisualIdentityTests](#a8). Native calls use cooperative cancellation at decode boundaries.
+- [x] **15A-009** · P1 · Owner-requested improvement — Preserve correct image aspect ratios.
+  - **Check** — Check 4:3 input and 3:4 rotated output. **Implemented · verified** · [CameraAnalysisTests](#a9).
+- [x] **15A-010** · P1 · Observed usability issue — Correctly apply EXIF orientation during analysis.
+  - **Check** — Check orientations 6 and 8 and the existing eight-way mapping. **Implemented · verified** · [CameraAnalysisTests, VisualIdentityTests](#a10).
+- [x] **15A-011** · P1 · Owner-requested improvement — Preserve appropriate colour rendering.
+  - **Check** — Compare tagged linear RGB output with the sRGB preview. **Implemented · verified** · [CameraAnalysisTests, Jpeg_icc_marker](#a11). RGB ICC only.
+- [x] **15A-012** · P1 · Owner-requested improvement — Maintain useful face-detection quality on high-resolution photographs.
+  - **Check** — Compare detections before and after enlarging the approved sample. **Implemented · verified** · [Pinned_face_models_process](#a12). One approved sample.
+- [x] **15A-013** · P1 · Owner-requested improvement — Keep ordinary photograph previews available when analytical processing is unsupported.
+  - **Check** — Display the preview of an analytically excluded image. **Implemented · verified** · [Jpeg_icc_marker, Camera_jpeg_scales](#a13). Separate preview decoder.
+- [x] **15A-014** · P1 · Technical investigation — Investigate legitimate JPEG trailing-data and additional-image structures (18 reported failures).
+  - **Check** — Check declared video, padding and extra-image boundaries. **Implemented · verified** · [CameraAnalysisTests](#a14). Other motion formats and additional images remain excluded.
+- [x] **15A-015** · P1 · Technical investigation — Investigate unsupported colour and rendering metadata (3 reported failures).
+  - **Check** — Validate ICC segments and reject unsupported colour declarations. **Implemented · verified** · [CameraAnalysisTests, VisualIdentityTests](#a15). Other colour declarations remain excluded.
+- [x] **15A-016** · P1 · Observed usability issue — Distinguish legitimate smartphone image structures from malformed images.
+  - **Check** — Reject truncated video and concatenated JPEGs. **Implemented · verified** · [CameraAnalysisTests](#a16).
+- [x] **15A-017** · P1 · Owner-requested improvement — Maintain safe refusal behaviour for genuinely unsupported or unsafe images.
+  - **Check** — Reject oversized, truncated and unsupported structures. **Implemented · verified** · [CameraAnalysisTests, VisualIdentityTests](#a17).
+- [x] **15A-018** · P1 · Owner-requested improvement — Keep original-file mutation restrictions separate from read-only analytical compatibility.
+  - **Check** — Retain strict original-file qualification and verify source hashes. **Implemented · verified** · [CameraAnalysisTests, JpegEmbeddedXmp](#a18).
+
+### Analytical feature coverage
+
+- [x] **15A-019** · P1 · Observed defect — Improve similar-photograph fingerprinting compatibility.
+  - **Check** — Return a similar match without claiming full-pixel equality. **Implemented · verified** · [CameraAnalysisTests](#a19).
+- [x] **15A-020** · P1 · Observed defect — Improve AI description generation compatibility.
+  - **Check** — Prepare a 640-pixel-edge oriented description input. **Implemented · verified** · [CameraAnalysisTests](#a20).
+- [x] **15A-021** · P1 · Observed defect — Improve visual search indexing compatibility.
+  - **Check** — Produce a finite 512-value CLIP vector. **Implemented · verified** · [CameraAnalysisTests](#a21).
+- [ ] **15A-022** · P1 · Technical investigation — Investigate and improve OCR compatibility, including the 124 unsuccessful results.
+  - **Check** — Read the word ARCHIVE with the local English provider and identify limits. **Implemented in part · unresolved** · [CameraAnalysisTests, Large_camera_jpeg_ocr](#a22). The 124 owner outcomes remain unattributed.
+- [x] **15A-023** · P1 · Observed defect — Improve face-detection compatibility.
+  - **Check** — Retain seven high-confidence detections on the camera sample. **Implemented · verified** · [Pinned_face_models_process](#a23).
+- [x] **15A-024** · P1 · Observed defect — Improve face-comparison input compatibility.
+  - **Check** — Generate an aligned, validated 128-value embedding. **Implemented · verified** · [Pinned_face_models_process, FacialEmbeddingTests](#a24).
+- [x] **15A-025** · P2 · Verification requirement — Verify analytical preprocessing is appropriate for each individual feature.
+  - **Check** — Check feature-specific dimensions and outputs. **Implemented · verified** · [CameraAnalysisTests, Pinned_face_models_process](#a25).
+- [x] **15A-026** · P2 · Verification requirement — Evaluate the quality of successfully generated local AI descriptions.
+  - **Check** — Compare the description with the drawing and note unsupported inferences. **Implemented · verified** · [Local_description_of_synthetic_camera_input](#a26). The model inferred an unsupported indoor scene.
+- [x] **15A-027** · P2 · Verification requirement — Verify live local inference with the revised analytical input pipeline where available.
+  - **Check** — Run the pinned local model on the revised camera input. **Implemented · verified** · [Local_description_of_synthetic_camera_input](#a27). One drawing.
+
+### Processing outcomes and recovery
+
+- [ ] **15A-028** · P1 · Observed usability issue — Distinguish successfully processed, failed, unsupported, skipped and unprocessed photographs.
+  - **Check** — Distinguish each outcome per operation and identify missing work. **Implemented in part · unresolved** · [ProcessingWorkflowTests, ProcessingPanel](#a28). Pending coverage is incomplete for some operations.
+- [x] **15A-029** · P1 · Observed usability issue — Provide understandable reasons for individual processing failures.
+  - **Check** — Display the reason linked to the affected revision. **Implemented · verified** · [ProcessingWorkflowTests, CatalogueSearch](#a29). Only linked attempts have individual reasons.
+- [x] **15A-030** · P2 · Observed usability issue — Provide direct access to affected photographs.
+  - **Check** — Open the affected gallery and verify the matching revisions. **Implemented · verified** · [ProcessingWorkflowTests, PhotoGallery](#a30).
+- [x] **15A-031** · P1 · Owner-requested improvement — Allow targeted retry of unsuccessful photographs.
+  - **Check** — Retry the two rejected camera images only. **Implemented · verified** · [CameraAnalysisTests, ProcessingWorkflowTests](#a31). Linked attempts only.
+- [ ] **15A-032** · P1 · Owner-requested improvement — Allow targeted retry of unsuccessful operations.
+  - **Check** — Select the affected operation independently of successful operations. **Implemented in part · unresolved** · [ProcessingPanel, ProcessingWorkflowTests](#a32). Operation selection was build-checked.
+- [x] **15A-033** · P2 · Observed usability issue — Avoid unnecessarily repeating successful work.
+  - **Check** — Recheck without running the model again for unchanged inputs. **Implemented · verified** · [DescriptionJobTests, OcrTests, FacialEmbeddingTests](#a33).
+- [x] **15A-034** · P1 · Owner-requested improvement — Preserve compatible existing analytical results.
+  - **Check** — Retain the successful small-image fingerprint on camera retry. **Implemented · verified** · [CameraAnalysisTests, VisualCatalogueTests](#a34).
+- [x] **15A-035** · P1 · Owner-requested improvement — Invalidate incompatible analytical results when processing profiles change.
+  - **Check** — Reject incompatible profiles and stale detection dependencies. **Implemented · verified** · [VisualCatalogueTests, FacialEmbeddingTests, OcrTests](#a35).
+- [x] **15A-036** · P1 · Owner-requested improvement — Prevent duplicate results during reprocessing.
+  - **Check** — Reuse existing suggestions, vectors and OCR rows. **Implemented · verified** · [DescriptionJobTests, OcrTests, SemanticTests](#a36).
+- [ ] **15A-037** · P2 · Observed usability issue — Make analytical coverage understandable for each feature.
+  - **Check** — Show current and missing coverage for each feature. **Implemented in part · unresolved** · [ProcessingPanel, CatalogueProcessing](#a37). Per-feature pending counts are incomplete.
+- [x] **15A-038** · P2 · Observed usability issue — Distinguish newly generated results from existing library results.
+  - **Check** — Distinguish newly recorded work, reused work and current results. **Implemented · verified** · [ProcessingFeedbackTests, ProcessingWorkflowTests](#a38). Shared visual results overlap reuse.
+
+### Geographic processing
+
+- [ ] **15A-039** · P2 · Technical investigation — Investigate why geographic enrichment returned zero results.
+  - **Check** — Trace eligibility, pack availability and the lookup path. **Investigated · unresolved** · [ReverseGeographyTests, GeographicEnrichmentWorker](#a39). Owner-specific cause unknown.
+- [ ] **15A-040** · P2 · Technical investigation — Investigate why location suggestions returned zero results.
+  - **Check** — Trace evidence required for temporal inference. **Investigated · unresolved** · [TemporalLocationTests](#a40). Owner-specific cause unknown.
+- [x] **15A-041** · P1 · Observed usability issue — Distinguish absent GPS from unsupported GPS.
+  - **Check** — Separate absent coordinates from invalid or unsupported data. **Implemented · verified** · [GeographicTests, CatalogueProcessing](#a41).
+- [x] **15A-042** · P1 · Observed usability issue — Distinguish conflicting coordinate metadata from valid coordinates.
+  - **Check** — Distinguish conflicting observations from valid WGS84. **Implemented · verified** · [GeographicTests, ReverseGeographyTests](#a42).
+- [x] **15A-043** · P2 · Owner-requested improvement — Identify missing geographic processing prerequisites.
+  - **Check** — Identify missing metadata and missing or changed packs. **Implemented · verified** · [ReverseGeographyTests, ProcessingFeedback](#a43).
+- [ ] **15A-044** · P1 · Owner-requested improvement — Identify geographic lookup failures.
+  - **Check** — Report lookup errors separately from ineligible records. **Implemented in part · unresolved** · [GeographicEnrichmentWorker, ProcessingFeedback](#a44). No injected lookup exception.
+- [x] **15A-045** · P2 · Observed usability issue — Explain insufficient evidence for inferred locations.
+  - **Check** — Report insufficient, conflicting and ineligible assessments. **Implemented · verified** · [TemporalLocationTests, CatalogueProcessing](#a45).
+- [x] **15A-046** · P2 · Verification requirement — Verify geographic processing with known valid WGS84 coordinates.
+  - **Check** — Resolve known synthetic coordinates in the offline pack. **Implemented · verified** · [ReverseGeographyTests](#a46).
+- [x] **15A-047** · P1 · Observed usability issue — Correct established geographic defects without inventing locations.
+  - **Check** — Keep invalid and conflicting coordinates out of lookups. **Implemented · verified** · [ReverseGeographyTests, GeographicTests](#a47). No confirmed lookup defect.
+
+### Face processing and grouping accuracy
+
+- [x] **15A-048** · P2 · Technical investigation — Investigate potentially misleading face-comparison statistics.
+  - **Check** — Compare one mixed photograph with its face rows. **Implemented · verified** · [FacialEmbeddingTests, CatalogueFacialEmbeddings](#a48).
+- [x] **15A-049** · P2 · Observed usability issue — Distinguish photograph counts from face-instance counts.
+  - **Check** — Label photographs and face instances separately. **Implemented · verified** · [FacialEmbeddingTests, ProcessingDetails](#a49).
+- [x] **15A-050** · P1 · Observed usability issue — Accurately report eligible faces, unsuitable faces and upstream exclusions.
+  - **Check** — Count excluded photographs and unsuitable face instances independently. **Implemented · verified** · [FacialEmbeddingTests](#a50). Recorded attempts only.
+- [x] **15A-051** · P1 · Observed usability issue — Accurately report successful face embeddings and grouped faces.
+  - **Check** — Compare accepted vectors and grouped members with persisted rows. **Implemented · verified** · [FacialEmbeddingTests, PeopleTests](#a51). Cached checks may have no new attempt rows.
+- [x] **15A-052** · P1 · Observed defect — Avoid presenting overlapping outcomes as distinct photograph counts.
+  - **Check** — Count each mixed photograph once per stage. **Implemented · verified** · [FacialEmbeddingTests](#a52).
+- [ ] **15A-053** · P2 · Technical investigation — Investigate excessive fragmentation of suggested people groups.
+  - **Check** — Check synthetic chains, ambiguous candidates and incremental groups. **Investigated · unresolved** · [PeopleTests](#a53). No labelled owner ground truth.
+- [x] **15A-054** · P1 · Verification requirement — Evaluate grouping improvements without weakening identity confirmation safeguards.
+  - **Check** — Evaluate available evidence before changing grouping thresholds. **Implemented · verified** · [PeopleTests](#a54). No recognition threshold changes.
+- [x] **15A-055** · P1 · Owner-requested improvement — Preserve existing confirmed identities during analytical reprocessing.
+  - **Check** — Check human decisions and stale references after reprocessing. **Implemented · verified** · [NamedPeopleTests, FacialEmbeddingTests](#a55).
+
+## 15B · Onboarding, components and local AI
+
+### First-run setup and onboarding
+
+**Acceptance** — Use a fresh setup and a saved draft. Compare minimal, all and individual selections, trusted and untrusted prerequisites, skipped setup and gallery entry. Verify explicit consent before any sensitive work.
+
+**Owner brief conditions** — Replace the confusing Recommended feature selection with Select all and Select minimal actions. Define minimal functionality in plain language. Preserve individual feature choices and clear selection behaviour. Substantially reduce text density and unnecessary technical explanations. Automatically discover and configure trusted available components where safe. Automatically activate configured components when safe and when existing jobs permit. Preserve explicit consent for new trust decisions, downloads, model acquisition and sensitive processing. Present a simple readiness summary and actionable exceptions. Avoid requiring users to understand underlying tools, file formats or technical architecture. Preserve setup draft, resume, skip and workspace behaviour. Clearly distinguish opening the gallery from preparing or starting processing.
+
+- [ ] **15B-001** · P2 · Observed usability issue — Replace the Recommended feature selection with Select all and Select minimal.
+- [ ] **15B-002** · P2 · Observed usability issue — Explain what the minimal configuration provides.
+- [ ] **15B-003** · P2 · Owner-requested improvement — Retain individual feature-selection controls.
+- [ ] **15B-004** · P2 · Owner-requested improvement — Provide clear feature-selection and clearing behaviour.
+- [ ] **15B-005** · P3 · Owner-requested improvement — Substantially reduce onboarding text density.
+- [ ] **15B-006** · P2 · Owner-requested improvement — Remove unnecessary technical explanations from ordinary setup screens.
+- [ ] **15B-007** · P2 · Owner-requested improvement — Automatically discover available trusted components.
+- [ ] **15B-008** · P2 · Owner-requested improvement — Automatically configure previously trusted available components where safe.
+- [ ] **15B-009** · P2 · Owner-requested improvement — Automatically activate configured components when safe.
+- [ ] **15B-010** · P1 · Owner-requested improvement — Preserve explicit approval for new component trust decisions.
+- [ ] **15B-011** · P1 · Owner-requested improvement — Preserve explicit approval for downloads and model acquisition.
+- [ ] **15B-012** · P1 · Owner-requested improvement — Preserve explicit consent for sensitive processing.
+- [ ] **15B-013** · P2 · Owner-requested improvement — Display a simple overall readiness summary.
+- [ ] **15B-014** · P2 · Observed usability issue — Clearly identify components requiring attention.
+- [ ] **15B-015** · P2 · Owner-requested improvement — Provide direct actions for resolving setup exceptions.
+- [ ] **15B-016** · P1 · Owner-requested improvement — Preserve setup drafts and resume functionality.
+- [ ] **15B-017** · P1 · Owner-requested improvement — Preserve Skip setup behaviour.
+- [ ] **15B-018** · P2 · Observed usability issue — Clearly distinguish opening the gallery from preparing processing.
+- [ ] **15B-019** · P2 · Observed usability issue — Clearly distinguish preparing processing from starting processing.
+- [ ] **15B-020** · P1 · Observed usability issue — Avoid unnecessary application restarts during setup.
+
+### Components screen
+
+**Acceptance** — Inspect all readiness states, expand details and return to the originating workflow after configuration. Verify attribution, automatic refresh and active-job protections.
+
+**Owner brief conditions** — Replace verbose component presentation with a compact, understandable list. Display component names, useful readiness states and relevant actions. Move technical paths, versions, diagnostics and lengthy licensing information into expandable details while preserving mandatory attribution. Use consistent status colours, icons and labels: ready, attention required, unavailable, checking/starting and not enabled. Make unavailable components immediately obvious. Provide direct resolution actions beside unavailable states. Refresh readiness automatically following successful configuration and activation. Preserve active jobs and prevent unsafe runtime replacement. Provide clear navigation back to the originating workflow.
+
+- [ ] **15B-021** · P2 · Observed usability issue — Replace large verbose component panels with a compact component list.
+- [ ] **15B-022** · P2 · Owner-requested improvement — Display understandable component names.
+- [ ] **15B-023** · P2 · Owner-requested improvement — Display component readiness beside each component.
+- [ ] **15B-024** · P2 · Owner-requested improvement — Display relevant configuration and resolution actions.
+- [ ] **15B-025** · P2 · Observed usability issue — Move technical paths into expandable details.
+- [ ] **15B-026** · P2 · Observed usability issue — Move component versions into expandable details.
+- [ ] **15B-027** · P2 · Observed usability issue — Move technical diagnostics into expandable details.
+- [ ] **15B-028** · P2 · Observed usability issue — Move lengthy licensing information into expandable details.
+- [ ] **15B-029** · P1 · Owner-requested improvement — Preserve required licensing notices and attribution.
+- [ ] **15B-030** · P2 · Owner-requested improvement — Use consistent green, amber, red, blue and grey status indicators.
+- [ ] **15B-031** · P3 · Owner-requested improvement — Accompany status colours with understandable text and icons.
+- [ ] **15B-032** · P2 · Observed usability issue — Make unavailable components immediately obvious.
+- [ ] **15B-033** · P2 · Owner-requested improvement — Place contextual resolution buttons directly beside actionable warnings.
+- [ ] **15B-034** · P2 · Owner-requested improvement — Automatically refresh component readiness after configuration.
+- [ ] **15B-035** · P2 · Owner-requested improvement — Automatically refresh readiness after activation.
+- [ ] **15B-036** · P1 · Owner-requested improvement — Prevent unsafe component replacement while jobs are active.
+- [ ] **15B-037** · P2 · Owner-requested improvement — Provide consistent Back navigation from Components.
+- [ ] **15B-038** · P2 · Owner-requested improvement — Return users to their originating workflow.
+- [ ] **15B-039** · P2 · Owner-requested improvement — Refresh processing readiness when returning from Components.
+
+### Ollama and local AI management
+
+**Acceptance** — Exercise installed, stopped, starting, running, unresponsive and unavailable states with configured and missing models. Test manual start, opt-in startup, reconnect and failure feedback using local resources only.
+
+**Owner brief conditions** — Automatically start a previously approved trusted local AI runtime when required and authorised by user settings. Provide a prominent Start local AI action as a manual alternative. Detect installed, stopped, starting, running, unresponsive and unavailable runtime states. Distinguish runtime problems from missing or unconfigured models. Display the selected model and its readiness. Provide startup progress, understandable failures, retry and reconnect. Refresh availability without unnecessary application restarts. Keep runtime details accessible without overwhelming ordinary users. Maintain loopback-only local operation and cloud-disabled configuration. Never silently download models or enable cloud services. Never terminate an unrelated Ollama instance. Do not start photograph analysis merely because a runtime was started.
+
+- [ ] **15B-040** · P2 · Owner-requested improvement — Detect whether Ollama is installed.
+- [ ] **15B-041** · P2 · Owner-requested improvement — Detect whether Ollama is running.
+- [ ] **15B-042** · P2 · Owner-requested improvement — Detect whether Ollama is responding correctly.
+- [ ] **15B-043** · P2 · Observed usability issue — Distinguish an unavailable runtime from a missing model.
+- [ ] **15B-044** · P2 · Observed usability issue — Distinguish a missing model from an unconfigured model.
+- [ ] **15B-045** · P3 · Owner-requested improvement — Provide a prominent Start local AI action.
+- [ ] **15B-046** · P2 · Proposed enhancement — Support automatic startup of a previously approved trusted runtime.
+- [ ] **15B-047** · P2 · Proposed enhancement — Make automatic runtime startup configurable.
+- [ ] **15B-048** · P2 · Owner-requested improvement — Display runtime startup progress.
+- [ ] **15B-049** · P2 · Owner-requested improvement — Display the currently selected local AI model.
+- [ ] **15B-050** · P2 · Owner-requested improvement — Display model readiness.
+- [ ] **15B-051** · P1 · Owner-requested improvement — Provide understandable runtime startup failure messages.
+- [ ] **15B-052** · P1 · Owner-requested improvement — Provide retry and reconnect actions.
+- [ ] **15B-053** · P1 · Owner-requested improvement — Refresh local AI availability without restarting PhotoArchive.
+- [ ] **15B-054** · P2 · Owner-requested improvement — Keep advanced runtime information available without overwhelming ordinary users.
+- [ ] **15B-055** · P1 · Owner-requested improvement — Do not silently download AI models.
+- [ ] **15B-056** · P1 · Owner-requested improvement — Do not enable cloud processing.
+- [ ] **15B-057** · P1 · Owner-requested improvement — Do not terminate unrelated Ollama instances.
+- [ ] **15B-058** · P1 · Owner-requested improvement — Do not automatically begin photograph analysis merely because Ollama has started.
+
+## 15C · People and identity management
+
+### People landing screen and collection cards
+
+**Acceptance** — Open an empty collection, a suggestions-only library and a populated library. Compare visible names, group sizes, counts, thumbnail sizes, sorting and navigation against the catalogue.
+
+**Owner brief conditions** — Display live counts for named people, suggested people and relevant outstanding reviews. When no named people exist but suggestions are available, guide users directly to suggestions. Provide useful empty states. Use context-specific search placeholders such as Find a person. Move Discover recurring people out of the card grid into an appropriate toolbar. Sort outstanding groups by useful review priority, normally largest outstanding group first. Provide adjustable thumbnail sizes. Display collection counts and pagination clearly. Make person and candidate cards conveniently clickable. Improve card sizing, spacing, alignment and representative thumbnail presentation.
+
+- [ ] **15C-001** · P2 · Owner-requested improvement — Display live counts beside Named people and Suggested people.
+- [ ] **15C-002** · P2 · Owner-requested improvement — Display outstanding identity-review counts.
+- [ ] **15C-003** · P2 · Owner-requested improvement — Open or guide users to Suggested people when no named people exist but suggestions are available.
+- [ ] **15C-004** · P2 · Owner-requested improvement — Provide useful guidance when no people have been identified.
+- [ ] **15C-005** · P3 · Owner-requested improvement — Use context-specific search placeholders such as Find a person.
+- [ ] **15C-006** · P2 · Observed usability issue — Move Discover recurring people into a dedicated toolbar.
+- [ ] **15C-007** · P1 · Owner-requested improvement — Prevent discovery controls from occupying person-card grid positions.
+- [ ] **15C-008** · P2 · Owner-requested improvement — Sort outstanding suggested people by useful review priority.
+- [ ] **15C-009** · P2 · Owner-requested improvement — Prefer larger outstanding candidate groups first.
+- [ ] **15C-010** · P3 · Owner-requested improvement — Provide adjustable People thumbnail sizes.
+- [ ] **15C-011** · P2 · Observed usability issue — Make entire suggested-person cards clickable.
+- [ ] **15C-012** · P2 · Observed usability issue — Make named-person cards conveniently clickable.
+- [ ] **15C-013** · P1 · Owner-requested improvement — Provide direct access to confirmed photographs.
+- [ ] **15C-014** · P3 · Observed usability issue — Improve person-card alignment and spacing.
+- [ ] **15C-015** · P3 · Observed usability issue — Standardise person-card sizes.
+- [ ] **15C-016** · P3 · Observed usability issue — Improve representative thumbnail presentation.
+- [ ] **15C-017** · P2 · Owner-requested improvement — Display collection counts and pagination clearly.
+
+### Suggested people and review queue
+
+**Acceptance** — Confirm and reject subsets of a group, switch filters in both lists, then reopen and rediscover. Verify remaining work, names, review history and correction access.
+
+**Owner brief conditions** — Hide fully reviewed groups from the default outstanding review queue. Apply equivalent behaviour to specialist candidate lists. Provide Awaiting review, Reviewed and All filters. Keep partially reviewed groups visible with accurate remaining counts. Immediately refresh review state following confirmation or rejection. Display completed groups using assigned identity names where unambiguous. Preserve review history and correction access. Offer progression to the next outstanding group. Preserve confirmed decisions across candidate discovery and processing runs.
+
+- [ ] **15C-018** · P2 · Observed usability issue — Hide fully reviewed candidate groups from the default outstanding queue.
+- [ ] **15C-019** · P2 · Owner-requested improvement — Apply equivalent filtering to the Recurring people view.
+- [ ] **15C-020** · P2 · Owner-requested improvement — Provide an Awaiting review filter.
+- [ ] **15C-021** · P2 · Owner-requested improvement — Provide a Reviewed or Completed filter.
+- [ ] **15C-022** · P2 · Owner-requested improvement — Provide an All groups filter.
+- [ ] **15C-023** · P2 · Owner-requested improvement — Keep partially reviewed groups visible.
+- [ ] **15C-024** · P1 · Owner-requested improvement — Display accurate remaining-review counts.
+- [ ] **15C-025** · P2 · Observed usability issue — Clearly distinguish untouched, partially reviewed and completed groups.
+- [ ] **15C-026** · P1 · Owner-requested improvement — Refresh candidate-group status immediately after confirmation.
+- [ ] **15C-027** · P1 · Owner-requested improvement — Refresh candidate-group status immediately after rejection.
+- [ ] **15C-028** · P2 · Owner-requested improvement — Remove completed groups from the outstanding queue without deleting history.
+- [ ] **15C-029** · P2 · Owner-requested improvement — Display assigned identity names on completed groups where unambiguous.
+- [ ] **15C-030** · P1 · Owner-requested improvement — Preserve access to completed review history.
+- [ ] **15C-031** · P1 · Owner-requested improvement — Preserve the ability to correct previous decisions.
+- [ ] **15C-032** · P2 · Owner-requested improvement — Provide an obvious way to continue to the next outstanding group.
+- [ ] **15C-033** · P1 · Owner-requested improvement — Preserve confirmed identity associations during recurring-person discovery.
+
+### Integrated identity review workflow
+
+**Acceptance** — Start from a card, select faces, inspect the original context and assign a new or existing identity. Check confirmation, rejection, skipping, Back, next-group navigation, advanced evidence and stale inputs.
+
+**Owner brief conditions** — Replace stacked ordinary review windows with a coherent integrated workflow. Provide consistent Back navigation and preserve the originating view. Open candidate review directly from its card. Use a searchable existing-person selector. Make creating a person and assigning an existing person clear. Combine naming and confirmation into an understandable guided workflow without weakening explicit confirmation. Display the intended identity and selected-face count before confirmation. Prioritise face thumbnails rather than filenames. Provide explicit selection checkboxes, Select all and Clear selection. Make selected and unselected faces unmistakable. Provide full-photograph context and highlight the relevant detected face. Provide a persistent action bar. Provide Confirm and review next, rejection and Skip for now actions with distinct meanings. Keep identity merging in an appropriate management workflow. Hide GUIDs, candidate identifiers, run numbers, binding details and offsets from ordinary workflows while retaining advanced evidence. Preserve correction, rejection, stale-evidence and identity-integrity safeguards.
+
+- [ ] **15C-034** · P2 · Observed usability issue — Reduce unnecessary navigation between Suggested people, Recurring people and Named people.
+- [ ] **15C-035** · P2 · Owner-requested improvement — Eliminate unnecessary stacked review windows.
+- [ ] **15C-036** · P2 · Owner-requested improvement — Provide a coherent integrated identity-review workflow.
+- [ ] **15C-037** · P2 · Owner-requested improvement — Provide a consistent Back button.
+- [ ] **15C-038** · P2 · Owner-requested improvement — Return to the previous candidate-group position after review.
+- [ ] **15C-039** · P2 · Owner-requested improvement — Open candidate review directly from its card.
+- [ ] **15C-040** · P2 · Observed usability issue — Clearly distinguish creating a new person from selecting an existing person.
+- [ ] **15C-041** · P2 · Owner-requested improvement — Provide a searchable existing-person selector.
+- [ ] **15C-042** · P2 · Observed usability issue — Simplify assigning additional candidate groups to an existing person.
+- [ ] **15C-043** · P1 · Owner-requested improvement — Combine naming and confirmation into an understandable workflow.
+- [ ] **15C-044** · P1 · Observed usability issue — Clearly display the intended identity before confirmation.
+- [ ] **15C-045** · P1 · Observed usability issue — Clearly display the number of selected faces before confirmation.
+- [ ] **15C-046** · P2 · Owner-requested improvement — Prioritise face thumbnails over filenames.
+- [ ] **15C-047** · P1 · Owner-requested improvement — Provide explicit face-selection checkboxes.
+- [ ] **15C-048** · P2 · Owner-requested improvement — Provide Select all faces.
+- [ ] **15C-049** · P2 · Owner-requested improvement — Provide Clear selection.
+- [ ] **15C-050** · P2 · Observed usability issue — Make selected faces visually unmistakable.
+- [ ] **15C-051** · P2 · Owner-requested improvement — Allow switching between face thumbnails and full photographs.
+- [ ] **15C-052** · P2 · Owner-requested improvement — Highlight the relevant detected face in the full photograph.
+- [ ] **15C-053** · P2 · Owner-requested improvement — Provide a persistent review action bar.
+- [ ] **15C-054** · P1 · Owner-requested improvement — Provide Confirm and review next.
+- [ ] **15C-055** · P2 · Owner-requested improvement — Provide Skip for now.
+- [ ] **15C-056** · P1 · Observed usability issue — Clearly distinguish skipping from rejecting a face.
+- [ ] **15C-057** · P2 · Observed usability issue — Move Merge identities into a dedicated management workflow.
+- [ ] **15C-058** · P2 · Observed usability issue — Replace source GUIDs with understandable folder names and paths.
+- [ ] **15C-059** · P2 · Observed usability issue — Hide candidate identifiers, run numbers, binding details and offsets from ordinary review screens.
+- [ ] **15C-060** · P2 · Owner-requested improvement — Retain technical identity evidence in advanced details.
+- [ ] **15C-061** · P1 · Owner-requested improvement — Preserve explicit human confirmation and stale-evidence safeguards.
+
+### Finding additional photographs of known people
+
+**Acceptance** — Use confirmed references with known possible matches, distractors and unassigned faces. Check rankings, uncertainty labels and explicit confirmation before identity changes.
+
+**Owner brief conditions** — Provide a Find more photographs of this person workflow using confirmed reference faces. Investigate and implement useful ranking of additional unassigned candidates where supported. Clearly distinguish potential matches from confirmed identities. Require explicit human confirmation. Do not automatically propagate identity decisions or weaken recognition safeguards.
+
+- [ ] **15C-062** · P2 · Proposed enhancement — Provide a Find more photographs of this person action.
+- [ ] **15C-063** · P1 · Proposed enhancement — Use confirmed faces as references for finding potential matches.
+- [ ] **15C-064** · P2 · Technical investigation — Investigate useful ranking of additional unassigned candidate faces.
+- [ ] **15C-065** · P2 · Proposed enhancement — Suggest existing named identities for additional candidate groups where supported.
+- [ ] **15C-066** · P1 · Proposed enhancement — Clearly distinguish suggested identities from confirmed identities.
+- [ ] **15C-067** · P1 · Owner-requested improvement — Require explicit human confirmation of additional matches.
+- [ ] **15C-068** · P1 · Owner-requested improvement — Prevent automatic propagation of uncertain identity associations.
+
+### Custom person cover photographs
+
+**Acceptance** — Preview and save a cover, restart, rerun discovery, remove a link and restore automatic selection. Compare private preferences, originals, sidecars and identity records.
+
+**Owner brief conditions** — Allow manual selection of a person's cover photograph or confirmed face. Provide a preview before saving. Allow crop, positioning and zoom adjustments. Persist the selection across restarts and processing runs. Provide Restore automatic cover. Handle unavailable or no-longer-associated photographs gracefully. Preserve the user's preference where possible. Keep the preference private in the catalogue. Do not modify originals, sidecars, embeddings or recognition decisions.
+
+- [ ] **15C-069** · P2 · Owner-requested improvement — Allow manually changing a named person's representative photograph.
+- [ ] **15C-070** · P1 · Owner-requested improvement — Allow selecting a cover from existing confirmed photographs.
+- [ ] **15C-071** · P2 · Owner-requested improvement — Allow selecting the representative face within a photograph.
+- [ ] **15C-072** · P2 · Owner-requested improvement — Provide a cover-photograph preview before saving.
+- [ ] **15C-073** · P2 · Owner-requested improvement — Allow manual crop adjustment.
+- [ ] **15C-074** · P3 · Owner-requested improvement — Allow manual positioning.
+- [ ] **15C-075** · P3 · Owner-requested improvement — Allow zoom adjustment.
+- [ ] **15C-076** · P2 · Observed usability issue — Improve automatic face centring and aspect ratios.
+- [ ] **15C-077** · P1 · Owner-requested improvement — Persist the chosen cover across application restarts.
+- [ ] **15C-078** · P1 · Owner-requested improvement — Preserve manually chosen covers during processing.
+- [ ] **15C-079** · P1 · Owner-requested improvement — Preserve manually chosen covers during recurring-person discovery.
+- [ ] **15C-080** · P2 · Owner-requested improvement — Provide Restore automatic cover.
+- [ ] **15C-081** · P2 · Owner-requested improvement — Handle temporarily unavailable cover photographs gracefully.
+- [ ] **15C-082** · P2 · Owner-requested improvement — Handle removed identity associations safely.
+- [ ] **15C-083** · P2 · Owner-requested improvement — Retain the cover preference where possible.
+- [ ] **15C-084** · P2 · Owner-requested improvement — Store cover preferences privately in the catalogue.
+- [ ] **15C-085** · P1 · Owner-requested improvement — Do not modify original photographs, XMP sidecars, embeddings or identity decisions when changing covers.
+
+## 15D · Search, browsing, processing experience and polish
+
+### Search modes and scope
+
+**Acceptance** — Search a fixture with the same name in a folder and a confirmed identity. Check each field, case variants, exact names, empty results and visual mode independently.
+
+**Owner brief conditions** — Verify confirmed-person search accuracy. Preserve broad text search across supported fields. Provide dedicated confirmed-people search. Provide field-specific search for filenames, folders/paths, titles/descriptions, keywords, OCR and other existing supported metadata. Preserve visual search as a distinct mode. Clearly display the active search scope. Explain actual matching fields and evidence. Distinguish path-only name matches from confirmed-person matches. Preserve case-insensitive, exact-filename and zero-result behaviour. Use context-specific search placeholders and useful empty states. Display total matching counts and current page ranges distinctly. Provide a visible Searching photographs activity indicator. Clearly distinguish stale previous results from pending new results. Prevent stale or cancelled searches from replacing newer results. Retain existing visual-search coverage and weak-match explanations.
+
+- [ ] **15D-001** · P1 · Verification requirement — Verify confirmed-person search accuracy.
+- [ ] **15D-002** · P1 · Observed usability issue — Clearly distinguish broad text search from confirmed-person search.
+- [ ] **15D-003** · P1 · Owner-requested improvement — Preserve broad All text search.
+- [ ] **15D-004** · P1 · Owner-requested improvement — Provide a dedicated Confirmed people search mode.
+- [ ] **15D-005** · P2 · Owner-requested improvement — Provide filename-specific search.
+- [ ] **15D-006** · P2 · Owner-requested improvement — Provide folder or path-specific search.
+- [ ] **15D-007** · P2 · Owner-requested improvement — Provide title and description search.
+- [ ] **15D-008** · P2 · Owner-requested improvement — Provide keyword search.
+- [ ] **15D-009** · P2 · Owner-requested improvement — Provide OCR text search.
+- [ ] **15D-010** · P2 · Owner-requested improvement — Expose other appropriate existing searchable metadata fields.
+- [ ] **15D-011** · P1 · Owner-requested improvement — Preserve Visual content search as a distinct mode.
+- [ ] **15D-012** · P1 · Owner-requested improvement — Display the active search scope prominently.
+- [ ] **15D-013** · P3 · Owner-requested improvement — Update search placeholders according to the selected mode.
+- [ ] **15D-014** · P1 · Owner-requested improvement — Preserve case-insensitive text matching.
+- [ ] **15D-015** · P1 · Owner-requested improvement — Preserve exact-filename search behaviour.
+- [ ] **15D-016** · P1 · Owner-requested improvement — Preserve correct zero-result behaviour.
+- [ ] **15D-017** · P2 · Owner-requested improvement — Provide helpful no-results guidance.
+
+### Search explanations and feedback
+
+**Acceptance** — Compare each displayed match reason with the actual field. Inspect counts, pages, weak visual matches and cancelled or superseded queries.
+
+- [ ] **15D-018** · P2 · Observed usability issue — Explain why each photograph matched a search.
+- [ ] **15D-019** · P2 · Owner-requested improvement — Identify the actual matching information fields.
+- [ ] **15D-020** · P1 · Observed usability issue — Distinguish folder-name matches from confirmed-person matches.
+- [ ] **15D-021** · P2 · Observed usability issue — Make it clear that a matching filename or path does not establish a person's presence.
+- [ ] **15D-022** · P2 · Owner-requested improvement — Provide understandable matching evidence in the photograph inspector.
+- [ ] **15D-023** · P2 · Owner-requested improvement — Display total matching photograph counts.
+- [ ] **15D-024** · P2 · Observed usability issue — Distinguish total results from the current page count.
+- [ ] **15D-025** · P2 · Owner-requested improvement — Display a visible Searching photographs indicator.
+- [ ] **15D-026** · P2 · Observed usability issue — Distinguish previous gallery contents from pending search results.
+- [ ] **15D-027** · P1 · Owner-requested improvement — Prevent stale or cancelled searches from replacing newer results.
+- [ ] **15D-028** · P1 · Owner-requested improvement — Preserve visual-search coverage explanations.
+- [ ] **15D-029** · P2 · Observed usability issue — Explain that visually ranked results may include weak matches.
+- [ ] **15D-030** · P2 · Observed usability issue — Make search behaviour understandable without database or search-engine knowledge.
+
+### Processing scope and presets
+
+**Acceptance** — Reopen the last discovered folder and change presets, subfolders and prerequisites. Compare the reviewed scope and omissions with the enqueued jobs, including an empty saved-place list.
+
+**Owner brief conditions** — Default to the previously discovered scope when appropriate, with the included subfolder setting and photograph count prominently visible. Never silently expand scope. Simplify presets to Minimal, All features and Custom, or an equivalent owner-understandable presentation. Hide detailed operation configuration behind progressive disclosure when a preset is selected. Preserve the originating preset context when modified. Provide a Prepare processing workflow that resolves trusted available prerequisites. Refresh readiness when returning from Components. Summarise all blocking operations prominently beside the primary action. Provide contextual resolution buttons directly beside actionable warnings. Gracefully handle inapplicable operations, including matching saved places when none exist. Clearly disclose omitted operations and obtain appropriate acceptance before starting a reduced plan. Preserve explicit approval and exact processing scope. Use consistent meaningful status colours, icons and labels.
+
+- [ ] **15D-031** · P1 · Owner-requested improvement — Default processing to the previously discovered scope where appropriate.
+- [ ] **15D-032** · P3 · Owner-requested improvement — Retain and prominently display the previous subfolder setting.
+- [ ] **15D-033** · P1 · Owner-requested improvement — Display the photograph count associated with the proposed scope.
+- [ ] **15D-034** · P1 · Owner-requested improvement — Never silently expand the processing scope.
+- [ ] **15D-035** · P3 · Observed usability issue — Simplify processing presets to Minimal, All features and Custom or an equivalent clear presentation.
+- [ ] **15D-036** · P2 · Observed usability issue — Hide individual operation settings behind expandable controls when using a preset.
+- [ ] **15D-037** · P1 · Owner-requested improvement — Preserve the originating preset name when operations are modified.
+- [ ] **15D-038** · P2 · Owner-requested improvement — Provide a Prepare processing workflow.
+- [ ] **15D-039** · P2 · Owner-requested improvement — Resolve trusted available prerequisites during preparation.
+- [ ] **15D-040** · P2 · Owner-requested improvement — Automatically refresh processing readiness after component changes.
+- [ ] **15D-041** · P3 · Owner-requested improvement — Prominently summarise all blocking operations beside Start processing.
+- [ ] **15D-042** · P2 · Owner-requested improvement — Provide contextual resolution buttons beside actionable warnings.
+- [ ] **15D-043** · P2 · Owner-requested improvement — Gracefully handle operations that are not applicable.
+- [ ] **15D-044** · P2 · Owner-requested improvement — Handle saved-place matching when no saved places exist.
+- [ ] **15D-045** · P2 · Observed usability issue — Clearly disclose excluded operations.
+- [ ] **15D-046** · P2 · Observed usability issue — Explain why operations are excluded.
+- [ ] **15D-047** · P2 · Owner-requested improvement — Obtain acceptance before starting a reduced processing plan.
+- [ ] **15D-048** · P3 · Owner-requested improvement — Apply consistent status colours, icons and labels to processing operations.
+
+### Processing activity and progress
+
+**Acceptance** — Observe checks and processing with known and unknown totals, stalled work and reduced motion. Verify responsiveness, operation labels, elapsed time and estimate expiry.
+
+**Owner brief conditions** — Add animated activity indicators during background checks and processing. Identify the current check or operation. Display indeterminate activity when percentage completion is unknown. Keep the application responsive. Make the persistent active Jobs control substantially more prominent. Add a spinner or subtle pulsing accent while jobs are actively running. Stop active animation when paused or completed. Respect reduced-motion preferences. Clearly distinguish idle, running, paused, failed and completed-with-warning states. Provide separate overall-job and current-operation progress. Display elapsed time. Display estimated remaining time only when reliably calculable. Avoid stale or misleading estimates. Highlight metadata and processing warnings with affected counts where available. Simplify completed-job summaries. Provide a prominent View results action. Reduce competing equally prominent actions. Preserve detailed diagnostics through progressive disclosure. Preserve durable pause, resume, cancellation, retry and restart recovery.
+
+- [ ] **15D-049** · P2 · Owner-requested improvement — Add animated spinners during background checks.
+- [ ] **15D-050** · P2 · Owner-requested improvement — Add animated activity indicators during processing.
+- [ ] **15D-051** · P2 · Owner-requested improvement — Identify the component currently being checked.
+- [ ] **15D-052** · P2 · Owner-requested improvement — Identify the current processing operation.
+- [ ] **15D-053** · P2 · Owner-requested improvement — Display indeterminate progress when percentage completion is unknown.
+- [ ] **15D-054** · P2 · Owner-requested improvement — Keep the application responsive during checks and processing.
+- [ ] **15D-055** · P2 · Owner-requested improvement — Display separate overall-job and current-operation progress indicators.
+- [ ] **15D-056** · P2 · Owner-requested improvement — Display elapsed processing time.
+- [ ] **15D-057** · P2 · Owner-requested improvement — Display estimated remaining time when reliably calculable.
+- [ ] **15D-058** · P1 · Owner-requested improvement — Remove stale or misleading remaining-time estimates.
+- [ ] **15D-059** · P2 · Owner-requested improvement — Respect reduced-motion preferences.
+
+### Jobs navigation and results
+
+**Acceptance** — Exercise active, paused, failed, resumed and completed jobs with warnings. Check result actions, affected counts, diagnostics and recovery after reopening.
+
+- [ ] **15D-060** · P3 · Observed usability issue — Make the persistent Jobs button substantially more prominent while processing.
+- [ ] **15D-061** · P1 · Owner-requested improvement — Add a spinner or subtle pulsing accent to the active Jobs button.
+- [ ] **15D-062** · P2 · Owner-requested improvement — Stop active animation when jobs are paused or completed.
+- [ ] **15D-063** · P2 · Owner-requested improvement — Visually distinguish idle, running, paused, failed and completed jobs.
+- [ ] **15D-064** · P2 · Observed usability issue — Clearly distinguish successful completion from completion with warnings.
+- [ ] **15D-065** · P2 · Owner-requested improvement — Highlight metadata processing warnings.
+- [ ] **15D-066** · P2 · Owner-requested improvement — Display affected-photograph counts where reliably available.
+- [ ] **15D-067** · P2 · Observed usability issue — Simplify completed-job summaries.
+- [ ] **15D-068** · P3 · Owner-requested improvement — Provide a prominent View results action.
+- [ ] **15D-069** · P3 · Observed usability issue — Reduce the number of competing equally prominent action buttons.
+- [ ] **15D-070** · P2 · Owner-requested improvement — Keep detailed processing diagnostics available through progressive disclosure.
+- [ ] **15D-071** · P1 · Owner-requested improvement — Preserve durable pause and resume.
+- [ ] **15D-072** · P1 · Owner-requested improvement — Preserve cancellation and targeted retry.
+- [ ] **15D-073** · P1 · Owner-requested improvement — Preserve restart and interruption recovery.
+
+### Application navigation
+
+**Acceptance** — Navigate through previews and secondary screens, then return by keyboard and mouse. Compare selected photos, filters, sort order and scroll position.
+
+**Owner brief conditions** — Provide a consistent Back button near the top of secondary screens. Provide an obvious way to close photograph previews and return to the gallery. Preserve the previous view, selection, filters and relevant scroll position. Avoid unnecessary secondary windows. Implement an Are you sure you want to quit PhotoArchive? confirmation dialog. Apply consistent confirmation behaviour to the main window close button, Alt+F4 and application exit commands. Provide Cancel and Quit actions. Include contextual warnings for active jobs and unsaved changes. Avoid duplicate or contradictory confirmation dialogs. Ensure cancelling exit leaves the workspace and jobs intact. Ensure confirmed exit follows existing safe shutdown and recovery semantics. Do not confuse closing a preview or secondary view with exiting the application.
+
+- [ ] **15D-074** · P2 · Owner-requested improvement — Provide a consistent Back button near the top of secondary screens.
+- [ ] **15D-075** · P2 · Owner-requested improvement — Provide an obvious way to close photograph previews.
+- [ ] **15D-076** · P2 · Owner-requested improvement — Return users from photograph previews to their previous gallery.
+- [ ] **15D-077** · P2 · Observed usability issue — Avoid closing the application when closing a photograph preview.
+- [ ] **15D-078** · P2 · Observed usability issue — Reduce unnecessary secondary windows.
+- [ ] **15D-079** · P1 · Owner-requested improvement — Preserve the previous view when returning from specialist screens.
+- [ ] **15D-080** · P1 · Owner-requested improvement — Preserve relevant photograph selections.
+- [ ] **15D-081** · P1 · Owner-requested improvement — Preserve gallery filters.
+- [ ] **15D-082** · P1 · Owner-requested improvement — Preserve sorting preferences.
+- [ ] **15D-083** · P1 · Owner-requested improvement — Preserve relevant scroll positions.
+- [ ] **15D-084** · P2 · Owner-requested improvement — Provide consistent navigation across modified workflows.
+
+### Application exit confirmation
+
+**Acceptance** — Try each exit command with idle, busy and unsaved work. Cancel and confirm separately. Verify exactly one prompt and correct recovery on restart.
+
+- [ ] **15D-085** · P1 · Owner-requested improvement — Display an Are you sure you want to quit PhotoArchive? confirmation dialog.
+- [ ] **15D-086** · P1 · Owner-requested improvement — Apply exit confirmation to the main window close button.
+- [ ] **15D-087** · P1 · Owner-requested improvement — Apply exit confirmation to Alt+F4.
+- [ ] **15D-088** · P1 · Owner-requested improvement — Apply exit confirmation to application exit commands.
+- [ ] **15D-089** · P1 · Owner-requested improvement — Provide an explicit Cancel action.
+- [ ] **15D-090** · P1 · Owner-requested improvement — Provide an explicit Quit PhotoArchive action.
+- [ ] **15D-091** · P2 · Owner-requested improvement — Warn users when active processing jobs exist.
+- [ ] **15D-092** · P2 · Owner-requested improvement — Warn users when unsaved changes exist.
+- [ ] **15D-093** · P1 · Observed usability issue — Avoid duplicate or contradictory confirmation dialogs.
+- [ ] **15D-094** · P1 · Owner-requested improvement — Ensure cancelling exit preserves the current workspace.
+- [ ] **15D-095** · P1 · Owner-requested improvement — Ensure cancelling exit leaves active jobs unaffected.
+- [ ] **15D-096** · P1 · Owner-requested improvement — Ensure confirmed exit follows safe shutdown behaviour.
+- [ ] **15D-097** · P1 · Owner-requested improvement — Preserve catalogue integrity and job recovery after confirmed exit.
+- [ ] **15D-098** · P2 · Observed usability issue — Distinguish closing secondary views from quitting the application.
+
+### Gallery and pagination
+
+**Acceptance** — Browse missing, pending and known dates. Change page size, filters and collection, then reopen and check the range, card layout and loading controls.
+
+**Owner brief conditions** — Display filenames as a fallback when capture dates are unavailable. Distinguish Date not yet checked from Date unknown. Provide actionable guidance when metadata has not been extracted. Preserve photographs-per-page preferences across gallery and collection views. Preserve relevant navigation, scroll, filter, sorting and selection context. Standardise pagination controls. Improve collection headings and active-filter descriptions. Avoid awkward card clipping. Display confirmed people in the main photograph inspector. Distinguish confirmed identities from unreviewed suggestions. Provide direct access to identity review. Reduce unnecessary duplication between main and specialist inspectors. Make folder and path information easy to find. Explain metadata conflicts and link to their specific evidence. Distinguish missing optional metadata from errors. Present encoded and orientation-corrected dimensions consistently. Display readable capture timestamps without losing precision or inventing timezone information. Use consistent terminology for private review, observed metadata and processing evidence.
+
+- [ ] **15D-099** · P2 · Owner-requested improvement — Display filenames when capture dates are unavailable.
+- [ ] **15D-100** · P2 · Observed usability issue — Distinguish Date not yet checked from Date unknown.
+- [ ] **15D-101** · P2 · Owner-requested improvement — Provide guidance when metadata has not been extracted.
+- [ ] **15D-102** · P1 · Owner-requested improvement — Preserve photographs-per-page preferences across gallery views.
+- [ ] **15D-103** · P1 · Owner-requested improvement — Preserve photographs-per-page preferences across person collections.
+- [ ] **15D-104** · P2 · Observed usability issue — Standardise pagination controls and placement.
+- [ ] **15D-105** · P2 · Observed usability issue — Clearly display current page ranges and total counts.
+- [ ] **15D-106** · P2 · Observed usability issue — Improve collection headings.
+- [ ] **15D-107** · P3 · Observed usability issue — Make active filter descriptions prominent.
+- [ ] **15D-108** · P3 · Observed usability issue — Avoid awkward partial card clipping where practical.
+- [ ] **15D-109** · P1 · Owner-requested improvement — Display loading and cancellation controls only when relevant.
+
+### Photograph inspector and metadata
+
+**Acceptance** — Inspect known and unknown timestamps, rotation, conflicting fields, confirmed people and suggestions. Follow each evidence link and review action.
+
+- [ ] **15D-110** · P1 · Owner-requested improvement — Display confirmed people directly in the main photograph inspector.
+- [ ] **15D-111** · P1 · Observed usability issue — Distinguish confirmed people from unreviewed face suggestions.
+- [ ] **15D-112** · P2 · Owner-requested improvement — Provide direct access to identity review from the inspector.
+- [ ] **15D-113** · P2 · Observed usability issue — Reduce unnecessary duplication between main and secondary metadata inspectors.
+- [ ] **15D-114** · P2 · Observed usability issue — Make photograph folder information easier to discover.
+- [ ] **15D-115** · P2 · Observed usability issue — Make photograph path information easier to discover.
+- [ ] **15D-116** · P2 · Observed usability issue — Explain conflicting metadata in understandable language.
+- [ ] **15D-117** · P2 · Owner-requested improvement — Provide direct access to specific conflicting metadata observations.
+- [ ] **15D-118** · P2 · Observed usability issue — Distinguish missing optional metadata from actual errors.
+- [ ] **15D-119** · P2 · Owner-requested improvement — Present encoded image dimensions consistently.
+- [ ] **15D-120** · P2 · Owner-requested improvement — Present orientation-corrected dimensions consistently.
+- [ ] **15D-121** · P2 · Owner-requested improvement — Format capture timestamps in readable language.
+- [ ] **15D-122** · P1 · Owner-requested improvement — Preserve capture timestamp precision and uncertainty.
+- [ ] **15D-123** · P1 · Owner-requested improvement — Do not invent missing capture timezones.
+- [ ] **15D-124** · P2 · Owner-requested improvement — Use consistent terminology for private review, observed metadata and processing evidence.
+
+### Visual consistency and quality of life
+
+**Acceptance** — Exercise changed views in both themes, at narrow sizes and by keyboard. Check contrast, labels, focus, action hierarchy and existing Phase 14 journeys.
+
+**Owner brief conditions** — Standardise light and dark theme styling across ordinary and specialist views. Improve text contrast and disabled-control readability. Standardise primary and secondary action styling. Improve spacing, alignment and unnecessary empty space. Reduce excessive text density throughout modified workflows. Keep important actions visible at constrained window sizes. Provide meaningful accessible names. Preserve keyboard navigation and visible focus. Use colour together with text and icons rather than colour alone. Standardise confirmation and completion feedback. Retain technical details through advanced disclosure. Preserve all Phase 14 usability corrections and safeguards.
+
+- [ ] **15D-125** · P3 · Observed usability issue — Standardise light-theme styling across modified screens.
+- [ ] **15D-126** · P3 · Observed usability issue — Standardise dark-theme styling across modified screens.
+- [ ] **15D-127** · P2 · Observed usability issue — Correct inconsistent backgrounds between main and secondary windows.
+- [ ] **15D-128** · P2 · Observed usability issue — Improve text contrast.
+- [ ] **15D-129** · P2 · Observed usability issue — Improve disabled-control readability.
+- [ ] **15D-130** · P3 · Observed usability issue — Standardise primary action styling.
+- [ ] **15D-131** · P3 · Observed usability issue — Standardise secondary action styling.
+- [ ] **15D-132** · P3 · Observed usability issue — Improve spacing between headings, controls and content.
+- [ ] **15D-133** · P3 · Observed usability issue — Improve control alignment.
+- [ ] **15D-134** · P3 · Observed usability issue — Reduce unnecessary empty space.
+- [ ] **15D-135** · P3 · Observed usability issue — Reduce excessive text density.
+- [ ] **15D-136** · P2 · Owner-requested improvement — Keep important actions visible at smaller window sizes.
+- [ ] **15D-137** · P2 · Owner-requested improvement — Provide meaningful accessible control names.
+- [ ] **15D-138** · P2 · Observed usability issue — Improve keyboard navigation.
+- [ ] **15D-139** · P2 · Owner-requested improvement — Maintain visible keyboard focus indicators.
+- [ ] **15D-140** · P3 · Owner-requested improvement — Use colour together with text and icons.
+- [ ] **15D-141** · P1 · Observed usability issue — Standardise confirmation feedback.
+- [ ] **15D-142** · P2 · Observed usability issue — Standardise completion feedback.
+- [ ] **15D-143** · P2 · Owner-requested improvement — Retain advanced engineering details without overwhelming ordinary users.
+- [ ] **15D-144** · P1 · Owner-requested improvement — Preserve existing Phase 14 usability corrections.
+
+## 15E · Regression testing and RC6 qualification
+
+### Backlog and functional verification
+
+**Acceptance** — Record the tested build, scenario, expected and actual behaviour, result and evidence for each applicable entry. Reconcile omissions with documented owner decisions.
+
+**Owner brief conditions** — Reconcile every master backlog entry against implemented behaviour and evidence. Verify every agreed correction, including minor refinements. Obtain explicit owner approval for any proposed deferral. Execute the existing integrated qualification suite and relevant new regression tests. Verify high-resolution analytical processing and bounded memory behaviour. Verify targeted retry and analytical result freshness. Verify local AI startup, readiness, failure handling and recovery. Verify candidate review filters, identity assignment and custom cover persistence. Verify search scopes and accurate match explanations. Verify navigation, exit confirmation, preferences and job recovery. Verify both themes, constrained layouts and keyboard accessibility. Verify catalogue migration, rollback and preservation of human decisions. Verify original photograph and XMP integrity. Verify publication, recovery and byte-for-byte restoration safeguards. Update the offline user guide and contextual help. Update programme, backlog and relevant architecture documentation. Build and package Engineering RC6. Verify package and installed manifests. Exercise installed owner journeys. Prepare fresh manual acceptance instructions. Preserve RC5 and earlier protected releases. Clearly report outstanding physical, accessibility, signing, distribution and other qualification gates.
+
+- [ ] **15E-001** · P2 · Verification requirement — Reconcile all previous backlog entries against the authoritative master backlog.
+- [ ] **15E-002** · P2 · Verification requirement — Account for every recovered owner acceptance observation.
+- [ ] **15E-003** · P2 · Verification requirement — Distinguish observed defects from proposed enhancements and technical investigations.
+- [ ] **15E-004** · P2 · Verification requirement — Verify every agreed correction and minor refinement.
+- [ ] **15E-005** · P1 · Verification requirement — Obtain owner approval for any proposed deferral.
+- [ ] **15E-006** · P2 · Verification requirement — Create representative synthetic high-resolution photograph fixtures.
+- [ ] **15E-007** · P2 · Verification requirement — Verify bounded analytical memory consumption.
+- [ ] **15E-008** · P2 · Verification requirement — Measure representative processing performance.
+- [ ] **15E-009** · P3 · Verification requirement — Verify orientation and colour handling.
+- [ ] **15E-010** · P2 · Verification requirement — Verify safe JPEG compatibility and refusal behaviour.
+- [ ] **15E-011** · P1 · Verification requirement — Verify targeted retry without duplicate results.
+- [ ] **15E-012** · P1 · Verification requirement — Verify analytical result freshness and invalidation.
+- [ ] **15E-013** · P2 · Verification requirement — Verify geographic processing with known coordinates.
+- [ ] **15E-014** · P1 · Verification requirement — Verify accurate photograph and face-processing counters.
+- [ ] **15E-015** · P2 · Verification requirement — Verify local AI runtime detection and startup.
+- [ ] **15E-016** · P1 · Verification requirement — Verify local AI failure handling and recovery.
+- [ ] **15E-017** · P2 · Verification requirement — Verify automatic trusted component configuration and activation.
+- [ ] **15E-018** · P2 · Verification requirement — Verify onboarding resume and skip behaviour.
+- [ ] **15E-019** · P2 · Verification requirement — Verify candidate-group review filtering.
+- [ ] **15E-020** · P2 · Verification requirement — Verify assigning multiple candidate groups to an existing person.
+- [ ] **15E-021** · P1 · Verification requirement — Verify identity-review correction and rejection behaviour.
+- [ ] **15E-022** · P1 · Verification requirement — Verify additional-person-match suggestions require confirmation.
+- [ ] **15E-023** · P2 · Verification requirement — Verify custom cover selection, persistence and fallback.
+- [ ] **15E-024** · P1 · Verification requirement — Verify confirmed-person searches exclude path-only matches.
+- [ ] **15E-025** · P2 · Verification requirement — Verify broad text searches retain legitimate path matches.
+- [ ] **15E-026** · P2 · Verification requirement — Verify search explanations reflect actual matching evidence.
+- [ ] **15E-027** · P1 · Verification requirement — Verify search cancellation and stale-result protection.
+- [ ] **15E-028** · P2 · Verification requirement — Verify navigation, pagination and preference persistence.
+- [ ] **15E-029** · P1 · Verification requirement — Verify processing scope and reduced-plan approval.
+- [ ] **15E-030** · P2 · Verification requirement — Verify progress, warning and completion feedback.
+- [ ] **15E-031** · P1 · Verification requirement — Verify application exit confirmation.
+- [ ] **15E-032** · P1 · Verification requirement — Verify job recovery following application exit.
+- [ ] **15E-033** · P2 · Verification requirement — Verify light and dark themes.
+- [ ] **15E-034** · P2 · Verification requirement — Verify constrained window layouts.
+- [ ] **15E-035** · P2 · Verification requirement — Verify keyboard navigation and accessible control names.
+- [ ] **15E-036** · P1 · Verification requirement — Execute the existing integrated engineering qualification suite.
+- [ ] **15E-037** · P2 · Verification requirement — Execute relevant new regression tests.
+
+### Data integrity and compatibility
+
+**Acceptance** — Compare before and after catalogue records, original and XMP hashes, approval gates, backups and recovery history on approved fixtures. Exercise migration and rollback.
+
+- [ ] **15E-038** · P2 · Verification requirement — Verify existing catalogue compatibility.
+- [ ] **15E-039** · P1 · Verification requirement — Verify any necessary catalogue migrations.
+- [ ] **15E-040** · P1 · Verification requirement — Verify preservation of confirmed human decisions.
+- [ ] **15E-041** · P1 · Verification requirement — Verify original photograph hashes remain unchanged during private processing.
+- [ ] **15E-042** · P1 · Verification requirement — Verify XMP sidecar hashes remain unchanged during private processing.
+- [ ] **15E-043** · P1 · Verification requirement — Verify existing publication approval safeguards.
+- [ ] **15E-044** · P1 · Verification requirement — Verify existing relocation approval safeguards.
+- [ ] **15E-045** · P1 · Verification requirement — Verify existing recovery and restoration safeguards.
+- [ ] **15E-046** · P2 · Verification requirement — Verify byte-for-byte restoration within qualified profiles.
+- [ ] **15E-047** · P1 · Verification requirement — Preserve existing recovery history.
+- [ ] **15E-048** · P1 · Verification requirement — Verify appropriate rollback arrangements.
+- [ ] **15E-049** · P2 · Verification requirement — Keep the current owner acceptance workspace intact.
+
+### Documentation, packaging and release
+
+**Acceptance** — Verify the packaged and installed manifests and owner journeys, compare the footprint to the limits and record the remaining gates and manual trial instructions.
+
+- [ ] **15E-050** · P2 · Verification requirement — Update the offline user guide.
+- [ ] **15E-051** · P2 · Verification requirement — Update contextual help.
+- [ ] **15E-052** · P2 · Verification requirement — Update programme documentation.
+- [ ] **15E-053** · P2 · Verification requirement — Update the requirements and acceptance backlog.
+- [ ] **15E-054** · P2 · Verification requirement — Update relevant architectural documentation.
+- [ ] **15E-055** · P2 · Verification requirement — Build Engineering RC6.
+- [ ] **15E-056** · P2 · Verification requirement — Package Engineering RC6.
+- [ ] **15E-057** · P1 · Verification requirement — Verify the RC6 package manifest.
+- [ ] **15E-058** · P2 · Verification requirement — Verify the installed RC6 application.
+- [ ] **15E-059** · P2 · Verification requirement — Exercise installed owner journeys.
+- [ ] **15E-060** · P1 · Verification requirement — Preserve RC5 for rollback.
+- [ ] **15E-061** · P1 · Verification requirement — Preserve earlier protected releases and qualification evidence.
+- [ ] **15E-062** · P1 · Verification requirement — Use scoped cleanup for eligible regenerated artifacts.
+- [ ] **15E-063** · P2 · Verification requirement — Prefer a retained repository footprint of 16 GiB.
+- [ ] **15E-064** · P1 · Verification requirement — Report when the footprint exceeds the 18 GiB warning threshold.
+- [ ] **15E-065** · P2 · Verification requirement — Verify compliance with the 20 GiB maximum retained footprint.
+- [ ] **15E-066** · P1 · Verification requirement — Report remaining physical-device qualification gates.
+- [ ] **15E-067** · P2 · Verification requirement — Report remaining independent usability and accessibility gates.
+- [ ] **15E-068** · P2 · Verification requirement — Report remaining signing and distribution gates.
+- [ ] **15E-069** · P2 · Verification requirement — Prepare fresh manual owner acceptance instructions.
+- [ ] **15E-070** · P1 · Verification requirement — Do not claim production readiness from automated engineering verification.
+
+## 15A evidence
+
+### A1 · Decoder and source compatibility
+
+The RC5 full-pixel decoder used a 16-million-pixel default ceiling across visual fingerprints, descriptions, visual search, detection and comparison. OCR and browsing already used scaled JPEG decoding. The synthetic camera input reached the legacy resource limit and succeeded on retry through `SkiaImageDecoder.ForAnalysis`. This explains a possible common cause. Individual owner failures and the overlap between operations remain unknown.
+
+For baseline JPEG the extension uses native scaling towards a 4,096-pixel edge when the full raster exceeds the policy. The source ceiling is 50 million pixels, with encoded-byte and dimension checks and a separate decoded-pixel bound. OCR retains its 2,048-pixel target. The original full-pixel protocol remains available for compatible images. The new `JPEG-scaled-v1` representation has a separate hash domain. Schema 29 exposes its perceptual result to similarity search and excludes it from exact-pixel groups and exact location evidence. The comparison and description inputs retain their own profile and input checks.
+
+The [camera tests](../tests/PhotoArchive.InventoryTests/CameraAnalysisTests.cs) checked rotation, aspect ratio, cancellation, resource ceilings, truncation, retry, cache reuse, original and XMP SHA-256 and exclusion from exact groups. An isolated run decoded the camera fixture in 104 ms and completed preparation in 1,449 ms. The 4,080 × 3,060 RGBA raster used 49,939,200 bytes. Managed allocation during decode was 50,402,280 bytes. Process working set went from 84,557,824 to 177,324,032 bytes, with a 432,214,016-byte peak including synthetic fixture creation. These are single-run measurements. The native call checks cancellation before and after decoding.
+
+Analysis accepts validated RGB JPEG ICC profiles converted to sRGB and a bounded legacy motion-photo envelope with a declared offset and checked MP4 box lengths. The video is ignored. The fixture checks the envelope only. Unknown trailers, ambiguous additional images, malformed profiles and unsupported rendering declarations remain restricted. The existing [visual profile](phase-3b-visual-identity.md) describes full-pixel evidence. Original publication and recovery qualification remain separate.
+
+### A2 · Provider inputs and output quality
+
+The synthetic drawing contained an orange circle on light blue above black ARCHIVE text. Local English Tesseract recognised ARCHIVE and the pinned CLIP provider produced a finite 512-component vector. The [approved public face sample](../tests/PhotoArchive.InventoryTests/FaceQualificationTests.cs) produced seven detections at confidence ≥ 0.8 before and after enlargement. SFace returned a validated 128-component embedding. The experiment checks one sample and does not establish general recall.
+
+The approved loopback Qwen3-VL 4B model returned a contract-valid description of the synthetic camera image in about 18 seconds. It identified the circle, colours, text and zero people, but inferred an indoor scene without evidence. The owner’s 655 successful descriptions remain reported observations. No new model or runtime was acquired.
+
+### A3 · Outcomes and retry
+
+[ProcessingWorkflowTests](../tests/PhotoArchive.InventoryTests/ProcessingWorkflowTests.cs) and CameraAnalysisTests exercised revision-linked affected results, retry after reopening and preservation of compatible successes. Jobs displays per-operation outcomes and affected photographs with reasons. Completed analytical stages with linked failures restrict retries to the original operation and matching revisions. Interrupted stages and prerequisites may recheck the reviewed folder. Reused descriptions, OCR and semantic results retain the existing current record when compatible. Profile changes and stale detection dependencies retain their existing freshness checks.
+
+Individual explanations depend on retained attempts. Some upstream skips have counters only. Coverage for unprocessed inputs and current library results is incomplete across all operations. Visual reuse can include shared results already counted as successes. Desktop changes were compiled and the underlying queries tested. Interactive acceptance remains open.
+
+### A4 · Geographic evidence
+
+[ReverseGeographyTests](../tests/PhotoArchive.InventoryTests/ReverseGeographyTests.cs), GeographicTests and TemporalLocationTests tested valid WGS84, missing, unsupported and conflicting evidence, pack changes and inference requirements. Five eligible records produced five lookups in the scoped enrichment fixture. Jobs distinguishes missing metadata, absent GPS, conflicts, unsupported or incomplete coordinates and unavailable evidence. The lookup worker reports pack problems separately from lookup exceptions. The new exception mapping was build-checked.
+
+A zero result can follow ineligible GPS, missing prerequisites or insufficient corroboration for inference. No software defect was established for the owner’s zero results. The original coordinates and evidence requirements remain intact.
+
+### A5 · Face comparison and grouping
+
+[FacialEmbeddingTests](../tests/PhotoArchive.InventoryTests/FacialEmbeddingTests.cs) checked three upstream exclusions and a separate mixed case with three completed photographs, four face instances, two usable embeddings and two unsuitable faces. The two mixed photographs each contributed once to the operation totals. Jobs separates recorded face instances and grouped members from photograph outcomes. Unchanged reused results can lack new attempt rows.
+
+PeopleTests exercised complete-link chains, competing groups, same-photograph exclusions, profile incompatibility and incremental membership. These cases explain why conservative grouping may split candidates. The 45 owner groups cannot establish fragmentation without labelled reference identities. No recognition threshold or identity confirmation rule changed.
+
+### Verification and retention
+
+Release build passed with zero warnings and errors on SDK 10.0.400. All three architecture tests passed. The initial targeted run recorded 121 passes, seven failures and six configuration-gated skips. Legacy upgrade fixtures exposed a cross-table view dependency and outdated backup expectations. The query now runs at use time. Focused migration and workflow retests passed 13 cases with one installed skip. The subsequent provider and workflow run passed 31 cases with one gated skip. The final focused run passed 34 cases. These runs overlap. The standalone camera and live description checks also passed. Full RC6 qualification, installed journeys, manual acceptance and physical-device checks remain for their authorised stages.
+
+Scoped development cleanup removed 1,986,691,115 bytes, retaining the runnable desktop. Repository size fell from 16.99 GiB immediately before cleanup to 15.14 GiB afterwards. The RC2–RC5 packages and installations matched their respective manifests across 169, 171, 208 and 188 files each. The protection list includes an intentionally unavailable synthetic source. Cleanup evidence is under `.artifacts/maintenance/evidence/20261231-115147-270`.

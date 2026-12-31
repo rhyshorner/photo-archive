@@ -13,7 +13,7 @@ public sealed class FaceWorker(SqliteCatalogue store, WindowsArchiveFileSystem a
     public async Task ProcessAsync(ScanLease lease, CancellationToken cancellation)
     {
         if (provider is null) throw new ArchiveReadException("FaceProviderUnavailable");
-        var decoder = new SkiaImageDecoder(store.VisualPolicy);
+        var decoder = SkiaImageDecoder.ForAnalysis(store.VisualPolicy);
         while (true)
         {
             cancellation.ThrowIfCancellationRequested();

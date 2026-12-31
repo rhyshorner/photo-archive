@@ -8,6 +8,11 @@ public static class ProcessingFeedback
 
     public static bool RetryCandidate(ScanJob stage)
     {
+        if ((stage.Kind is JobKind.Visual or JobKind.Description or JobKind.Semantic or JobKind.Ocr
+            or JobKind.FaceDetection or JobKind.FacialEmbeddings) &&
+            (stage.Unsupported > 0 || stage.LastError is "VisualResourceLimit" or "OcrDecodeLimit"
+                or "UnqualifiedJpegTrailer" or "UnqualifiedRenderingMetadata" or "UnqualifiedJpegEncoding"))
+            return true;
         if (stage.State != JobState.Failed && stage.Errors == 0) return false;
         // A single last issue cannot classify every failure in a mixed batch.
         if (stage.Errors > 1 || stage.Unsupported > 0) return true;
@@ -96,7 +101,7 @@ public static class ProcessingFeedback
             JobKind.SavedPlaces => $"{photos} checked against saved places",
             JobKind.TemporalLocation => job.Candidates == 1 ? "1 location assessment" : $"{count} location assessments",
             JobKind.FaceDetection => $"{photos} checked for faces",
-            JobKind.FacialEmbeddings => $"{photos} analysed for face comparison",
+            JobKind.FacialEmbeddings => $"{photos} with completed comparison checks",
             JobKind.RecurringPeople when job.State == JobState.Completed => $"{count} face instances assessed",
             JobKind.RecurringPeople => $"{count} face instances processed",
             JobKind.EventDiscovery => job.Candidates == 1 ? "1 suggested event" : $"{count} suggested events",
@@ -107,12 +112,12 @@ public static class ProcessingFeedback
             {
                 JobKind.Inventory => job.Skipped == 1 ? " · 1 entry skipped" : $" · {job.Skipped:N0} entries skipped",
                 JobKind.RecurringPeople => $" · {job.Skipped:N0} cached face instances reused",
-                JobKind.Visual => $" · {job.Skipped:N0} reused (shared results also count above)",
+                JobKind.Visual => $" · {job.Skipped:N0} reused (includes shared results above)",
                 _ => $" · {job.Skipped:N0} reused or unchanged"
             };
         if (job.Unsupported > 0)
             result += $" · {job.Unsupported:N0} " + (job.Kind is JobKind.GeographicEnrichment or JobKind.TemporalLocation
-                ? "without suitable evidence" : job.Kind == JobKind.FacialEmbeddings ? "with unsuitable faces" : "unsupported or deferred");
+                ? "without suitable evidence" : job.Kind == JobKind.FacialEmbeddings ? "excluded from comparison" : "unsupported or deferred");
         if (job.Errors > 0) result += $" · {job.Errors:N0} failed";
         if (job.Partial && job.Errors == 0) result += " · partial results";
         return result;
@@ -138,6 +143,8 @@ public static class ProcessingFeedback
         "TransientRead" => "Reading the folder was interrupted. Check the connection and retry.",
         "VisualDeadline" => "The photograph took too long to decode. Try again with fewer concurrent workloads.",
         "ProviderUnavailable" or "ModelUnavailable" => "Check the local description service and approved model in Components.",
+        "GeographicPackUnavailable" or "GeographicPackChanged" => "Check the offline geographic pack in Components and retry with the current pack.",
+        "GeographicLookupFailed" => "The offline lookup failed for recorded coordinates. Check the geographic pack and retry.",
         "ResourceExhausted" or "InsufficientStorage" => "Check free space and available memory before trying again.",
         "UnsupportedHardware" or "UnsupportedCapability" => "This computer or model cannot perform this operation. Check Components.",
         "UnsupportedInput" or "InvalidInput" => "The photograph could not be decoded for this operation. Check its format in the inspector.",
@@ -168,7 +175,9 @@ public static class ProcessingFeedback
         "SemanticConfigurationChanged" => "The configured semantic model differs from the saved job. Cancel the job and start a new workflow with the intended model.",
         "SemanticTimeout" => "Local embedding inference exceeded its time limit. Retry after reducing concurrent system workloads.",
         "MalformedImage" => "Image decoding failed. Earlier decoder versions also rejected JPEG trailing data. Retry visual and AI processing with the current decoder; if it persists, inspect the image format.",
-        "UnqualifiedJpegTrailer" => "JPEG has excessive trailing data or another image after its end marker. Use a qualified single-image export.",
+        "UnqualifiedJpegTrailer" => "Extra JPEG data could not be identified as padding or a supported motion video. Check the original or use a single-image export.",
+        "UnqualifiedJpegAdditionalImage" => "The JPEG contains an additional-image directory. Use a single-image export for analysis.",
+        "UnqualifiedJpegColourOrDepth" => "Analysis supports 8-bit greyscale or three-channel JPEG images.",
         "ProviderWarning" => "ExifTool returned metadata warnings. Available information was saved. Review the inspector.",
         "VisualResourceLimit" or "ModelInputResourceLimit" => "Image exceeds configured decoding limits. Review dimensions and resource settings.",
         "UnqualifiedJpegEncoding" => "JPEG encoding is outside the qualified decoder subset. Use a baseline JPEG export.",

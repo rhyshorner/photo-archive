@@ -335,7 +335,7 @@ internal sealed partial class ProcessingPanel : UserControl
         if (retry is not null)
         {
             Summary.Text = $"Retry review · {source?.Name} · {retry.LocalTime}";
-            notes.Add("Retry rechecks this folder using current settings. Valid results can be reused. Unsupported inputs stay subject to the same limits. For different scope or operations, open a new plan.");
+            notes.Add("Choose operations to retry. Completed analysis stages retry linked issues on the same photograph revisions. Interrupted stages and prerequisites can recheck the folder using current settings.");
             notes.Add(affected);
             foreach (var stage in retry.Stages)
             {
@@ -388,7 +388,8 @@ internal sealed partial class ProcessingPanel : UserControl
             var step = steps.FirstOrDefault(s => s.Kind == kind);
             var required = step?.RequiredFor;
             row.Choice.IsChecked = requested.Contains(kind) || required is not null;
-            row.Choice.IsEnabled = required is null && omitted is null && retry is null;
+            row.Choice.IsEnabled = required is null && omitted is null &&
+                (retry is null || retry.Stages.Any(stage => stage.Kind == kind && ProcessingFeedback.RetryCandidate(stage)));
             var detail = Options[kind].Detail;
             if (required is not null) detail += "\nRequired · " + required;
             if (plan?.Problems.TryGetValue(kind, out var problem) == true) detail += "\n" + problem;
@@ -402,6 +403,9 @@ internal sealed partial class ProcessingPanel : UserControl
                     detail += "\nUses existing photograph information.";
                 detail += !plan.Force && reusable > 0 ? $"\nReady · {reusable:N0} current results may be reused after validation"
                     : "\nReady · processing required";
+                if (!plan.Force && (kind is JobKind.Visual or JobKind.FaceDetection or JobKind.FacialEmbeddings
+                    or JobKind.Ocr or JobKind.Semantic))
+                    detail += $" · {plan.Coverage.Known - reusable:N0} without a current usable result";
             }
             else if (preset == ProcessingPreset.Recommended && kind is JobKind.Ocr or JobKind.Semantic or JobKind.GeographicEnrichment
                 && !requested.Contains(kind)) detail += "\nOptional · configure in Components to include";
@@ -451,7 +455,7 @@ internal sealed partial class ProcessingPanel : UserControl
                 Has(JobKind.Inventory), Has(JobKind.Semantic), model.Semantic?.Space, Has(JobKind.Ocr), model.Ocr?.Profile,
                 Has(JobKind.GeographicEnrichment), plan.Pack, Has(JobKind.SavedPlaces), Has(JobKind.TemporalLocation), plan.Policy,
                 Has(JobKind.FaceDetection), model.Faces?.Profile, Has(JobKind.FacialEmbeddings), model.Facial?.Profile,
-                Has(JobKind.RecurringPeople), Has(JobKind.EventDiscovery), selected.Binding), operation.Token);
+                Has(JobKind.RecurringPeople), Has(JobKind.EventDiscovery), selected.Binding, retry?.Summary.Id), operation.Token);
             reviewed = null;
             await model.ShowJobAsync(job);
         }

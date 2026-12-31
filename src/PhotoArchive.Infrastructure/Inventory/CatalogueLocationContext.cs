@@ -14,14 +14,15 @@ public sealed partial class SqliteCatalogue
         string? protocol = null, exact = null; ulong? perceptual = null;
         var provenance = new List<object>();
         using (var q = Command(c, """
-            SELECT v.id,v.protocol,v.visual_digest,v.perceptual FROM visual_current vc JOIN visual_runs v ON v.id=vc.run_id
+            SELECT v.id,v.protocol,CASE WHEN v.format<>'JPEG-scaled-v1' THEN v.visual_digest END,v.perceptual
+            FROM visual_current vc JOIN visual_runs v ON v.id=vc.run_id
             JOIN occurrences i ON i.id=vc.occurrence_id JOIN sources s ON s.id=i.source_id
             WHERE i.id=@id AND v.status=1 AND v.revision=i.revision AND v.size=i.size AND v.protocol=@protocol
             AND i.binding=s.binding AND i.last_job>=s.authoritative_job
             """, ("id", Id(occurrence)), ("protocol", VisualPolicy.Key)))
         using (var r = q.ExecuteReader()) if (r.Read())
         {
-            protocol = r.GetString(1); exact = Convert.ToHexString((byte[])r[2]); perceptual = r.IsDBNull(3) ? null : unchecked((ulong)r.GetInt64(3));
+            protocol = r.GetString(1); exact = r.IsDBNull(2) ? null : Convert.ToHexString((byte[])r[2]); perceptual = r.IsDBNull(3) ? null : unchecked((ulong)r.GetInt64(3));
             provenance.Add(new { Kind = "Visual", Run = r.GetInt64(0), Protocol = protocol, Digest = exact });
         }
         var embeddings = new List<LocationEmbedding>();

@@ -110,9 +110,14 @@ public sealed partial class SqliteCatalogue
             if (semantic.Exclude is { } exclude) Predicate("i.id<>@exclude", "exclude", Id(exclude));
         }
         args.Add(("limit", query.Size + 1)); args.Add(("offset", query.Offset));
+        var reasons = query.AffectedWorkflow is null ? "" : $"""
+            ,(SELECT group_concat(DISTINCT COALESCE(a.reason,'ProcessingFailure')) FROM ({ProcessingAttempts}) a
+              JOIN processing_scope ps ON ps.job_id=a.job_id
+              WHERE ps.workflow=@workflow AND a.occurrence_id=i.id AND a.revision=i.revision AND a.issue=1)
+            """;
         using var c = Open(); using var q = Command(c, $"""
             SELECT i.row_id,i.id,i.source_id,s.name,i.file_name,i.relative_path,i.revision,({AvailabilitySql}),
-            CASE WHEN {metadataCurrent} THEN m.capture_date END,({MetadataStatusSql}){(semantic is null ? "" : ",si.vector")}
+            CASE WHEN {metadataCurrent} THEN m.capture_date END,({MetadataStatusSql}){(semantic is null ? "" : ",si.vector")}{reasons}
             FROM occurrences i JOIN sources s ON s.id=i.source_id LEFT JOIN metadata_current m ON m.occurrence_id=i.id
             LEFT JOIN geographic_current g ON g.occurrence_id=i.id LEFT JOIN binary_current p ON p.occurrence_id=i.id
             LEFT JOIN binary_attempts b ON b.id=p.attempt_id LEFT JOIN description_reviews dr ON dr.id=(SELECT MAX(id) FROM description_reviews WHERE occurrence=i.id) {semanticJoins}
@@ -124,6 +129,8 @@ public sealed partial class SqliteCatalogue
         {
             cancellation.ThrowIfCancellationRequested();
             var hit = new PhotoHit(reader.GetInt64(0), Guid.Parse(reader.GetString(1)), Guid.Parse(reader.GetString(2)), reader.GetString(3), reader.GetString(4), reader.GetString(5), reader.GetInt64(6), (FileAvailability)reader.GetInt32(7), Text(reader, 8), (MetadataStatus)reader.GetInt32(9));
+            if (query.AffectedWorkflow.HasValue && Text(reader, semantic is null ? 10 : 11) is { } issues)
+                hit = hit with { ProcessingIssue = string.Join("\n", issues.Split(',').Select(ProcessingFeedback.Explain)) };
             if (semantic is null) hits.Add(hit);
             else
             {

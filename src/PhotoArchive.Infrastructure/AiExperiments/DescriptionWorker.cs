@@ -13,7 +13,7 @@ public sealed class DescriptionWorker(SqliteCatalogue store, WindowsArchiveFileS
 {
     public async Task ProcessAsync(ScanLease lease, CancellationToken cancellation)
     {
-        var decoder = new SkiaImageDecoder(store.VisualPolicy);
+        var decoder = SkiaImageDecoder.ForAnalysis(store.VisualPolicy);
         var prepare = new ModelPreprocessor(decoder);
         while (true)
         {
@@ -47,8 +47,11 @@ public sealed class DescriptionWorker(SqliteCatalogue store, WindowsArchiveFileS
                 var previous = scope.Force ? null : store.ReadDescription(target.OccurrenceId);
                 var priorKey = previous is { Current: true, Suspicious: false, ValidatedOutput: not null }
                     ? JsonSerializer.Deserialize<DescriptionReuseKey>(previous.Provenance) : null;
-                var compatible = priorKey is not null && priorKey == new DescriptionRequest(scope.Model,
-                    new ModelInput(ReadOnlyMemory<byte>.Empty, prepare.Representation(scope.Edge), priorKey.InputSha256, 0, 0), scope.Settings).ReuseKey;
+                var compatible = priorKey is not null &&
+                    (priorKey.Representation == prepare.Representation(scope.Edge) ||
+                     priorKey.Representation == prepare.Representation(scope.Edge, scaled: true)) &&
+                    priorKey == new DescriptionRequest(scope.Model,
+                        new ModelInput(ReadOnlyMemory<byte>.Empty, priorKey.Representation, priorKey.InputSha256, 0, 0), scope.Settings).ReuseKey;
                 if (compatible)
                 {
                     provenance = previous!.Provenance;

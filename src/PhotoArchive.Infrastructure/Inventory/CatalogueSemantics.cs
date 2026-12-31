@@ -62,6 +62,22 @@ public sealed partial class SqliteCatalogue
             using var verify = CreateTargetValidator(transaction, lease);
             if (!ValidateBinaryTarget(verify, target))
                 throw new ArchiveReadException("SemanticInputChanged", true);
+            if (reused && !target.Force && lease.Kind == JobKind.Semantic)
+            {
+                using var existing = Command(transaction, """
+                    SELECT 1 FROM semantic_current c JOIN semantic_runs r ON r.id=c.run_id
+                    WHERE c.occurrence_id=@id AND c.space=@space AND r.revision=@revision AND r.input_identity=@input
+                    """, ("id", Id(target.OccurrenceId)), ("space", space.Key), ("revision", target.Revision), ("input", inputIdentity));
+                if (existing.ExecuteScalar() is not null)
+                {
+                    using var skip = Command(transaction, """
+                        UPDATE semantic_jobs SET cursor=@row WHERE job_id=@job;
+                        UPDATE jobs SET skipped=skipped+1 WHERE id=@job;
+                        """, ("job", lease.JobId), ("row", target.Row));
+                    skip.ExecuteNonQuery();
+                    return;
+                }
+            }
             using var input = Command(transaction, """
                 INSERT INTO semantic_inputs(space,input_identity,dimensions,vector)
                 VALUES(@space,@input,@dimensions,@vector) ON CONFLICT DO NOTHING;
@@ -96,7 +112,7 @@ public sealed partial class SqliteCatalogue
         using var reader = command.ExecuteReader();
         if (!reader.Read()) throw new ArchiveReadException("SemanticConfigurationMissing");
         var scope = System.Text.Json.JsonSerializer.Deserialize<PhotoArchive.Application.AiExperiments.DescriptionScope>(reader.GetString(0))!;
-        return (scope, DescriptionTargets(lease.Source.Id, scope, reader.GetInt64(1), firstOnly: true).FirstOrDefault(), reader.GetString(2));
+        return (scope, DescriptionTargets(lease.Source.Id, scope, reader.GetInt64(1), firstOnly: true, job: lease.JobId).FirstOrDefault(), reader.GetString(2));
     }
 
     public bool FailSemanticInput(ScanLease lease, BinaryTarget target, string issue) => WithLease(lease, (transaction, _) =>
@@ -106,8 +122,11 @@ public sealed partial class SqliteCatalogue
         using var insert = Command(transaction, """
             INSERT INTO semantic_failures(job_id,occurrence_id,revision,issue) VALUES(@job,@occurrence,@revision,@issue);
             UPDATE semantic_jobs SET cursor=@row WHERE job_id=@job;
-            UPDATE jobs SET errors=errors+1,partial=1,last_error=@issue WHERE id=@job;
-            """, ("job", lease.JobId), ("occurrence", Id(target.OccurrenceId)), ("revision", target.Revision),
+            UPDATE jobs SET errors=errors+@failed,visual_unsupported=visual_unsupported+@unsupported,
+                partial=1,last_error=@issue WHERE id=@job;
+            """, ("failed", issue is "SemanticProviderFailure" or "MalformedImage" ? 1 : 0),
+            ("unsupported", issue is "SemanticProviderFailure" or "MalformedImage" ? 0 : 1),
+            ("job", lease.JobId), ("occurrence", Id(target.OccurrenceId)), ("revision", target.Revision),
             ("issue", issue), ("row", target.Row));
         insert.ExecuteNonQuery();
     });

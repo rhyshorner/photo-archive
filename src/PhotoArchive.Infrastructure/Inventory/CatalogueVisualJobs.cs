@@ -55,8 +55,9 @@ public sealed partial class SqliteCatalogue : IVisualStore
             SELECT i.row_id,i.id,i.revision,i.relative_path,i.size,i.modified_ticks,i.created_ticks,i.attributes,
                 j.visual_force,b.physical_identity,b.size,b.modified_ticks,b.created_ticks,b.attrs,b.link_count,b.digest,
                 v.physical_identity,v.size,v.modified_ticks,v.created_ticks,v.attrs,v.link_count,v.status,v.binary_digest,
-                v.protocol=@protocol
+                v.protocol=@protocol, retry.prior_job IS NOT NULL
             FROM jobs j JOIN sources s ON s.id=j.source_id
+            LEFT JOIN processing_retry retry ON retry.job_id=j.id
             JOIN occurrences i ON i.source_id=j.source_id AND i.binding=j.binding
             LEFT JOIN binary_current p ON p.occurrence_id=i.id
             LEFT JOIN binary_attempts b ON b.id=p.attempt_id AND b.status=1 AND {CurrentBinary}
@@ -65,6 +66,7 @@ public sealed partial class SqliteCatalogue : IVisualStore
             WHERE j.id=@job AND j.state=1 AND j.kind=3 AND j.lease=@lease AND j.lease_until>@now AND j.visual_protocol=@protocol
                 AND i.binding=s.binding AND s.identity=@identity AND i.last_job>=s.authoritative_job
                 AND i.row_id>j.visual_cursor AND i.row_id<=j.visual_upper
+                AND ({RetryTargetSql})
              AND (NOT EXISTS(SELECT 1 FROM processing_scope ps WHERE ps.job_id=j.id) OR EXISTS(
             SELECT 1 FROM processing_scope ps WHERE ps.job_id=j.id AND
             (CASE WHEN instr(i.relative_path,'/')=0 THEN '' ELSE substr(i.relative_path,1,length(i.relative_path)-length(i.file_name)-1) END=ps.folder
@@ -81,7 +83,7 @@ public sealed partial class SqliteCatalogue : IVisualStore
                 (FileAttributes)reader.GetInt32(7), reader.GetBoolean(8), ReadVisualStamp(reader, 9));
             result.Add(new VisualTarget(file, Blob(reader, 15), ReadVisualStamp(reader, 16),
                 reader.IsDBNull(22) ? null : (VisualStatus)reader.GetInt32(22), Blob(reader, 23),
-                !reader.IsDBNull(24) && reader.GetBoolean(24)));
+                !reader.IsDBNull(24) && reader.GetBoolean(24), reader.GetBoolean(25)));
         }
         return result;
     }
