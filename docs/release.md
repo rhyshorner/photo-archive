@@ -35,7 +35,7 @@ Send the requirement identifier, expected result and actual result. Keep names, 
 
 The 29 December 2026 RC4 qualification passed all 83 executable scenarios. RC5 independently passed all 83 on 30 December, including one installed retry. The four open gates cover constrained storage and cross-volume refusal, physical interruption and reconnection, independent usability and accessibility with owner acceptance, and the deferred file operation scope. The [programme checkpoint](programme.md) records the evidence split.
 
-The installer checked 188 files from implementation commit `0fceef7a9986b8ae6f28d1feee0ef58e3eeff802`. The launch instructions inside the package prompt for the manifest hash above. Use the hash from this repository or the separate report. This candidate is unsigned. Retain RC2, RC3 and RC4 and keep each workspace with its matching version.
+RC5 retained 188 verified files from commit `0fceef7a9986b8ae6f28d1feee0ef58e3eeff802`. For RC6, use the digest from the Phase 15E qualification record supplied alongside this unsigned candidate. Retain the RC2 through RC5 installations and keep each rollback workspace with its matching version.
 
 The automated programme covers synthetic registration, gallery navigation, private review, publication, recovery and service-level file operations. See the repository's programme checkpoint for results. To repeat the matrix, run `tools/rc2/Run.ps1` from the repository root with the pinned SDK, local components and an interactive Windows session. The script uses a fresh run and reports physical blockers separately. Compare the package and installed manifest with **-VerifyOnly**. For independent checks use `Get-FileHash -Algorithm SHA256` on trial files before and after operations.
 
