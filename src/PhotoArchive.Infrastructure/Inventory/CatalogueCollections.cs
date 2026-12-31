@@ -115,7 +115,7 @@ public sealed partial class SqliteCatalogue
                 LEFT JOIN metadata_current m ON m.occurrence_id=i.id
             ), summary AS (
                 SELECT d.id,d.name,d.detail,d.confirmed,
-                    COUNT(DISTINCT CASE WHEN a.pending=0 THEN a.photo END) photos,
+                    COUNT(*) OVER() total, COUNT(DISTINCT CASE WHEN a.pending=0 THEN a.photo END) photos,
                     COUNT(DISTINCT CASE WHEN a.pending=1 THEN a.photo END) waiting,
                     MIN(a.capture) first_date,MAX(a.capture) last_date,
                     MAX(CASE WHEN a.priority=1 THEN a.photo END) cover,
@@ -124,7 +124,7 @@ public sealed partial class SqliteCatalogue
                 ORDER BY {order} LIMIT @limit OFFSET @offset
             )
             SELECT {EventPhotoColumns},d.id,d.name,d.detail,d.confirmed,d.photos,d.waiting,d.first_date,d.last_date,d.representative,
-                pc.horizontal,pc.vertical,pc.zoom
+                pc.horizontal,pc.vertical,pc.zoom,d.total
             FROM summary d LEFT JOIN occurrences i ON i.id=d.cover LEFT JOIN sources s ON s.id=i.source_id
             LEFT JOIN person_covers pc ON pc.person=d.id AND pc.face=d.representative AND pc.photograph=d.cover
             LEFT JOIN metadata_current m ON m.occurrence_id=i.id
@@ -133,9 +133,11 @@ public sealed partial class SqliteCatalogue
         using var registration = token.Register(q.Cancel);
         using var reader = q.ExecuteReader();
         var result = new List<CollectionSummary>();
+        long total = 0;
         while (reader.Read())
         {
             token.ThrowIfCancellationRequested();
+            total = reader.GetInt64(22);
             var custom = reader.IsDBNull(19) || reader.GetInt32(7) != (int)FileAvailability.Present ? null :
                 new PersonCover(Guid.Parse(reader.GetString(1)), reader.GetInt64(18),
                 reader.GetDouble(19), reader.GetDouble(20), reader.GetDouble(21));
@@ -143,7 +145,7 @@ public sealed partial class SqliteCatalogue
                 reader.GetInt64(15), reader.GetBoolean(13), Text(reader, 16), Text(reader, 17),
                 reader.IsDBNull(0) ? null : ReadEventPhoto(reader), reader.IsDBNull(18) ? null : reader.GetInt64(18), custom));
         }
-        return new(result.Take(limit).ToArray(), result.Count > limit);
+        return new(result.Take(limit).ToArray(), result.Count > limit, total);
     }
 
     public IReadOnlyList<SuggestedGroup> SuggestedPeople(long run, int offset, CancellationToken token) =>

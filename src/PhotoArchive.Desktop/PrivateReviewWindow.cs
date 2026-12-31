@@ -126,7 +126,12 @@ internal sealed class PrivateReviewWindow : Window
         var layout = new Grid { Margin = new Thickness(18), RowDefinitions = new RowDefinitions("Auto,*,Auto"),
             ColumnDefinitions = new ColumnDefinitions("5*,4*"), ColumnSpacing = 18, RowSpacing = 12,
             Children = { heading, image, editor, status } };
-        Grid.SetColumnSpan(heading, 2);
+        var top = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 10 };
+        layout.Children.Remove(heading);
+        top.Children.Add(SetupHelp.Back(this));
+        top.Children.Add(heading);
+        layout.Children.Add(top);
+        Grid.SetColumnSpan(top, 2);
         Grid.SetRow(image, 1);
         Grid.SetRow(editor, 1);
         Grid.SetColumn(editor, 1);

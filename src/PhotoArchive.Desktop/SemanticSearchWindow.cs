@@ -136,7 +136,7 @@ internal sealed class SemanticSearchWindow : Window
             {
                 Margin = new Thickness(20),
                 Spacing = 12,
-                Children = { query, source, folder,
+                Children = { SetupHelp.Back(this), query, source, folder,
                 new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { search, cancel, inspect } },
                 status, results, preview }
             }

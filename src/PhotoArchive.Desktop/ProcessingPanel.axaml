@@ -21,7 +21,10 @@
   <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
     <DockPanel>
       <Button DockPanel.Dock="Right" Content="View jobs" Click="ShowJobs"/>
-      <TextBlock Classes="section" Text="Process photographs"/>
+      <StackPanel Orientation="Horizontal" Spacing="10">
+        <Button Content="Back" Click="CancelPlan"/>
+        <TextBlock Classes="section" Text="Process photographs" VerticalAlignment="Center"/>
+      </StackPanel>
     </DockPanel>
     <ScrollViewer x:Name="Page" Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled">
       <Grid x:Name="Layout" ColumnDefinitions="*,1.1*" ColumnSpacing="24" RowSpacing="20" Margin="0,0,10,0">
@@ -78,15 +81,20 @@
           <WrapPanel x:Name="Links" ItemSpacing="8" LineSpacing="6">
             <Button x:Name="Components" Content="Open Components" Click="OpenComponents"/>
             <Button x:Name="Reduce" Content="Use available operations" Click="ReducePlan"/>
-            <Button Content="Check again" Click="CheckAgain"/>
+            <Button Content="Prepare processing" Click="Prepare"/>
           </WrapPanel>
-          <StackPanel x:Name="Operations" Spacing="9"/>
+          <Expander x:Name="OperationOptions" Header="Choose individual operations" HorizontalAlignment="Stretch">
+            <StackPanel x:Name="Operations" Spacing="9"/>
+          </Expander>
         </StackPanel>
         </ScrollViewer>
       </Grid>
     </ScrollViewer>
     <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="12">
-      <local:SetupActivity x:Name="Status" VerticalAlignment="Center"/>
+      <StackPanel Spacing="4" VerticalAlignment="Center">
+        <local:SetupActivity x:Name="Status"/>
+        <TextBlock x:Name="Blockers" Foreground="{DynamicResource LibraryAttention}" TextWrapping="Wrap"/>
+      </StackPanel>
       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
         <Button Content="Cancel" Click="CancelPlan"/>
         <Button x:Name="Start" Classes="accent" Content="Start processing" IsEnabled="False" Click="StartProcessing"/>

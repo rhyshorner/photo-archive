@@ -26,6 +26,32 @@ internal sealed partial class PhotoGallery
         return value.Length == 4 ? value : "Date unknown";
     }
 
+    private static string DateFor(PhotoHit hit) => hit.Metadata == MetadataStatus.Pending
+        ? "Date not yet checked" : DateLabel(hit.CaptureDate);
+
+    internal static string Dimensions(MetadataRecord? record)
+    {
+        if (record?.Projection.Width is not int width || record.Projection.Height is not int height)
+            return "Dimensions unknown";
+        var encoded = $"{width:N0} × {height:N0} encoded pixels";
+        var orientations = record.Assertions.Where(a => a.Field == "orientation")
+            .Select(a => a.Value.GetInt32()).Distinct().ToArray();
+        if (orientations.Length > 1) return encoded + " · Orientation disputed";
+        if (orientations.Length == 0) return encoded + " · Orientation unknown";
+        return encoded + (orientations[0] >= 5 ? $"\n{height:N0} × {width:N0} oriented pixels" : " · Same when oriented");
+    }
+
+    internal static string CaptureLabel(string? value, MetadataRecord? record)
+    {
+        var label = DateLabel(value);
+        if (record?.Conflicts.Contains("date/capture") == true) return label + " · Capture details differ";
+        if (value is not { Length: > 10 } || value[10] != 'T') return label;
+        var zones = record?.Assertions.Where(a => a.Field == "date" && a.Qualifier == "capture")
+            .Select(a => a.Value.TryGetProperty("offset", out var offset) ? offset.GetString() : null).Distinct().ToArray();
+        var zone = zones is [string known] ? known : "Time zone unknown";
+        return $"{label} at {value[11..]} · {zone}";
+    }
+
     private async Task ShowDetailAsync(int index)
     {
         if (index < 0 || index >= visible.Length || searching) return;
@@ -34,6 +60,7 @@ internal sealed partial class PhotoGallery
 
     private async Task ShowDetailAsync(PhotoHit hit)
     {
+        if (!Detail.IsVisible) galleryOffset = (Cards.Scroll as Avalonia.Controls.ScrollViewer)?.Offset;
         ClearPreview();
         previewRequest = new();
         var token = previewRequest.Token;
@@ -49,12 +76,17 @@ internal sealed partial class PhotoGallery
         NextPhoto.IsEnabled = detailIndex >= 0 && detailIndex + 1 < visible.Length;
         DetailsScroll.Offset = default;
         FileName.Text = hit.Name;
-        Information.Text = DateLabel(hit.CaptureDate);
+        Information.Text = DateFor(hit);
+        MatchReason.Text = hit.Match is null ? "" : "Matched · " + hit.Match +
+            (last is { Text.Length: > 0 } query ? $"\nSearch · {query.Text.Trim()}" : "");
+        MatchReason.IsVisible = hit.Match is not null;
+        FolderInfo.Text = $"{hit.Source} / {hit.Path}";
+        Conflicts.IsVisible = false;
         Warnings.Text = hit.Availability == FileAvailability.Present ? "" : AvailabilityLabel(hit.Availability);
         Reviewed.Text = "Loading details…";
         Associations.Text = "";
         LocationReview.IsVisible = false;
-        Evidence.Text = $"{hit.Source}\n{hit.Path}\n{ProcessingFeedback.MetadataInformation(hit.Metadata)}";
+        Evidence.Text = ProcessingFeedback.MetadataInformation(hit.Metadata);
         PreviewMessage.Text = hit.Availability == FileAvailability.Present ? "Loading preview…" : Warnings.Text;
         await Task.WhenAll(ReadDetailsAsync(hit, token), ShowPreviewAsync(hit, token));
     }
@@ -120,31 +152,28 @@ internal sealed partial class PhotoGallery
                 var metadata = store.ReadMetadata(hit.Id);
                 var review = store.ReadReviewedDescription(hit.Id);
                 var people = store.ConfirmedPeople(hit.Id).Select(p => p.Name).ToArray();
+                var faces = store.IdentityFaces(hit.Id, currentOnly: true).Any(f => f.Person is null && !f.Rejected);
                 var events = store.ConfirmedEventNames(hit.Id);
                 var collections = store.PhotoCollections(hit.Id);
                 var gps = store.ReadGeography(hit.Id);
                 var activePack = geocoder?.Availability.Identity;
                 var place = store.ReadEnrichment(hit.Id, activePack);
                 var suggested = store.ReadTemporalLocation(hit.Id, activePack);
-                return (metadata, review, people, events, collections, gps, place, suggested);
+                return (metadata, review, people, faces, events, collections, gps, place, suggested);
             }, token);
             token.ThrowIfCancellationRequested();
             var record = details.metadata;
             if (record?.Revision != hit.Revision || hit.Metadata is not (MetadataStatus.Complete or MetadataStatus.Partial))
                 record = null;
             var projection = record?.Projection;
-            var dimensions = projection?.Width is int width && projection.Height is int height
-                ? $"{width:N0} × {height:N0} pixels" : "Dimensions unknown";
-            var date = DateLabel(hit.CaptureDate);
-            if (record?.Conflicts.Contains("date/capture") == true) date += " · Capture details differ";
-            else if (hit.CaptureDate is { Length: > 10 } && record?.Assertions.Any(a => a.Field == "date" &&
-                a.Qualifier == "capture" && a.Value.TryGetProperty("offset", out var offset) &&
-                offset.ValueKind == System.Text.Json.JsonValueKind.Null) == true) date += " · Time zone unknown";
+            var dimensions = Dimensions(record);
+            var date = hit.Metadata == MetadataStatus.Pending ? DateFor(hit) : CaptureLabel(hit.CaptureDate, record);
             Information.Text = Lines("Capture · " + date, $"{projection?.Format ?? Path.GetExtension(hit.Name).TrimStart('.').ToUpperInvariant()} · {dimensions}",
                 projection?.Camera, Exposure(record));
-            if (record?.Conflicts.Count > 0)
-                Warnings.Text = Lines(Warnings.Text, "Conflicting metadata. Open advanced details to compare the observations.");
-            if (hit.Metadata is MetadataStatus.Failed or MetadataStatus.Stale)
+            Conflicts.IsVisible = record?.Conflicts.Count > 0;
+            if (Conflicts.IsVisible)
+                Warnings.Text = Lines(Warnings.Text, "Recorded values disagree. Compare the observations before choosing a value.");
+            if (hit.Metadata != MetadataStatus.Complete)
                 Warnings.Text = Lines(Warnings.Text, ProcessingFeedback.MetadataInformation(hit.Metadata));
             var review = details.review;
             Reviewed.Text = review is null ? "No review yet" : review.Rejected ? "Review rejected"
@@ -171,8 +200,10 @@ internal sealed partial class PhotoGallery
                 locationText += $"\n{decision} location · {proposal}";
                 LocationReview.IsVisible = true;
             }
-            Associations.Text = Lines(locationText, Names("People", details.people), Names("Confirmed places", details.collections.Places),
+            Associations.Text = Lines(locationText, Names("Confirmed people", details.people),
+                details.faces ? "Unreviewed faces · Review people to identify them" : null, Names("Confirmed places", details.collections.Places),
                 Names("Events", details.events), Names("Albums", details.collections.Albums));
+            if (record?.Issue is { } issue) Evidence.Text += "\n" + ProcessingFeedback.Explain(issue);
             if (review is not null) Evidence.Text += $"\nReview · {review.Provenance}";
         }
         catch (OperationCanceledException) { }

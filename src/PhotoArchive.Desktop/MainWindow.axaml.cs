@@ -35,7 +35,7 @@ internal sealed partial class MainWindow : Window
             SetupHelp.Explain("reviews and albums", SetupHelp.Review),
             SetupHelp.Explain("publishing metadata", SetupHelp.Publication),
             SetupHelp.Explain("backups", SetupHelp.Recovery)]);
-        Closing += (_, e) => e.Cancel = components?.Activating == true;
+        Closing += ConfirmClosing;
         refresh.Tick += async (_, _) => await RefreshWorkspaceAsync();
         Opened += async (_, _) =>
         {
@@ -65,9 +65,65 @@ internal sealed partial class MainWindow : Window
         };
     }
 
+    private bool confirmedExit;
+    private bool confirmingExit;
+
+    private void Quit(object? sender, RoutedEventArgs args) => Close();
+
+    private void ConfirmClosing(object? sender, WindowClosingEventArgs e)
+    {
+        if (e.CloseReason == WindowCloseReason.OSShutdown || confirmedExit) return;
+        e.Cancel = true;
+        if (confirmingExit) return;
+        if (components?.Activating == true || recovery?.Busy == true || processing?.Starting == true)
+        {
+            Model.SetStatus("Wait for the current operation to finish before quitting.");
+            return;
+        }
+        confirmingExit = true;
+        Avalonia.Threading.Dispatcher.UIThread.Post(ShowQuitConfirmation);
+    }
+
+    private async void ShowQuitConfirmation()
+    {
+        try
+        {
+            if (closing) return;
+            const string question = "Are you sure you want to quit PhotoArchive?";
+            var cancel = new Button { Content = "Cancel", IsCancel = true, IsDefault = true, Classes = { "accent" } };
+            var quit = new Button { Content = "Quit PhotoArchive" };
+            var content = new StackPanel { Margin = new Avalonia.Thickness(22), Spacing = 16 };
+            content.Children.Add(new TextBlock { Text = question, Classes = { "section" }, TextWrapping = Avalonia.Media.TextWrapping.Wrap });
+            void Warning(string text) => content.Children.Add(new TextBlock { Text = text, TextWrapping = Avalonia.Media.TextWrapping.Wrap });
+            if (Model.Overview.ActiveJobs > 0 || Model.ActiveWorkflows > 0)
+                Warning("Jobs are still active. Processing stops when you quit. Check Jobs after reopening this workspace for saved progress and recovery.");
+            if (Model.CanRegister || Model.CanConfirm || (Model.Tab == 14 || navigation.Contains(14)) && processing?.HasDraft == true)
+                Warning("Unsaved folder or processing choices will be lost.");
+            content.Children.Add(new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 10,
+                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right, Children = { cancel, quit } });
+            var dialog = new Window { Title = "Quit PhotoArchive", Width = 450, SizeToContent = SizeToContent.Height,
+                CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterOwner, Content = content };
+            dialog.Opened += (_, _) => cancel.Focus();
+            cancel.Click += (_, _) => dialog.Close(false);
+            quit.Click += (_, _) => dialog.Close(true);
+            if (await dialog.ShowDialog<bool>(this) && !closing && components?.Activating != true &&
+                recovery?.Busy != true && processing?.Starting != true)
+            {
+                confirmedExit = true;
+                Close();
+            }
+        }
+        finally { confirmingExit = false; }
+    }
+
     private async Task RefreshWorkspaceAsync(bool wait = false)
     {
         await Model.PollAsync(wait);
+        var running = Model.Activities.Any(a => a.Stages.Any(s => s.State == JobState.Running));
+        JobActivity.IsVisible = JobActivity.IsIndeterminate = running && SetupActivity.MotionEnabled;
+        PinnedJobs.Classes.Set("working", running);
+        JobsLabel.Text = running ? $"Jobs · {Model.ActiveWorkflows} active" :
+            Model.Activities.FirstOrDefault()?.Outcome is { } status ? "Jobs · " + status : "Jobs";
         if (Guidance.IsVisible) UpdateGuidance();
         if (closing || Model.Descriptions is not SqliteCatalogue store) return;
         if (Model.Tab == 3 && jobs is not null) await jobs.RefreshAsync();
@@ -154,7 +210,7 @@ internal sealed partial class MainWindow : Window
         ? Model.Tab == 0 ? gallery?.ContextSource : null
         : Model.SelectedSource?.Id);
 
-    internal void Process(Guid? source, string folder = "", JobKind? focus = null, bool recursive = false, ProcessingActivity? retry = null)
+    internal void Process(Guid? source, string folder = "", JobKind? focus = null, bool? recursive = null, ProcessingActivity? retry = null)
     {
         if (Model.Descriptions is not SqliteCatalogue store) return;
         processing ??= new ProcessingPanel(this, store);
@@ -164,8 +220,11 @@ internal sealed partial class MainWindow : Window
         processing.Open(from, source, folder, focus, recursive, retry);
     }
 
-    private int componentOrigin;
+    private readonly Stack<int> navigation = new();
+    private bool returning;
     internal void OpenProcessingComponents() => Model.Tab = 10;
+
+    internal void RefreshSearchMode() => gallery?.UpdateMode();
 
     internal void SearchPhotos()
     {
@@ -173,7 +232,11 @@ internal sealed partial class MainWindow : Window
         gallery?.FocusSearch();
     }
 
-    private void ResumePlan(object? sender, RoutedEventArgs e) => Model.Tab = componentOrigin;
+    private void ResumePlan(object? sender, RoutedEventArgs e)
+    {
+        returning = true;
+        Model.Tab = navigation.TryPop(out var previous) ? previous : 0;
+    }
     private async void OpenSettings(object? sender, RoutedEventArgs args) => await ShowSettingsAsync(false);
     internal async Task ShowSettingsAsync(bool manual)
     {
@@ -224,7 +287,11 @@ internal sealed partial class MainWindow : Window
                 Model.SetStatus("Choose a workspace separate from registered photograph folders.");
                 return;
             }
-            if (WorkspacePreferences.OpenWorkspace(path)) Close();
+            if (WorkspacePreferences.OpenWorkspace(path))
+            {
+                confirmedExit = true;
+                Close();
+            }
             else Model.SetStatus("Could not start PhotoArchive. Open the chosen workspace from the desktop application.");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InventoryPolicyException or Microsoft.Data.Sqlite.SqliteException or ArgumentException or System.ComponentModel.Win32Exception)
@@ -310,14 +377,17 @@ internal sealed partial class MainWindow : Window
     {
         if (!ReferenceEquals(sender, args.Source) || DataContext is not MainWindowViewModel) return;
         UpdateNavigation();
-        if (Sections.SelectedIndex == 10)
+        var previous = args.RemovedItems.OfType<TabItem>().Select(item => Sections.Items.IndexOf(item)).FirstOrDefault();
+        if (Sections.SelectedIndex == 0) navigation.Clear();
+        else if (!returning && previous >= 0 && previous != Sections.SelectedIndex)
         {
-            componentOrigin = args.RemovedItems.OfType<TabItem>().Select(item => Sections.Items.IndexOf(item))
-                .FirstOrDefault(index => index >= 0 && index != 10);
-            ReturnToPlan.Content = componentOrigin == 14 ? "Back to processing plan" : "Back";
-            ReturnToPlan.IsVisible = true;
+            if (navigation.TryPeek(out var parent) && parent == Sections.SelectedIndex) navigation.Pop();
+            else navigation.Push(previous);
         }
-        else ReturnToPlan.IsVisible = false;
+        returning = false;
+        ReturnToPlan.IsVisible = Sections.SelectedIndex is not (0 or 14) && navigation.Count > 0;
+        ReturnToPlan.Content = navigation.TryPeek(out var origin) && origin == 14 ? "Back to processing plan" : "Back";
+        if (Sections.SelectedIndex == 0) gallery?.SyncPageSize();
         if (Sections.SelectedIndex == 14) processing?.Recheck();
         if (Sections.SelectedIndex == 3 && Model.Descriptions is SqliteCatalogue database)
         {

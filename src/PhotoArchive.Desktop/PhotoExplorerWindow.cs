@@ -16,9 +16,11 @@ internal sealed class PhotoExplorerWindow : Window
         var window = new PhotoExplorerWindow
         {
             Title = "Photo explorer", Width = 1150, Height = 800, MinWidth = 660, MinHeight = 480,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Content = gallery
+            WindowStartupLocation = WindowStartupLocation.CenterOwner
         };
+        var back = SetupHelp.Back(window, "Back to collection");
+        DockPanel.SetDock(back, Dock.Top);
+        window.Content = new DockPanel { Margin = new Avalonia.Thickness(12), Children = { back, gallery } };
         window.Opened += async (_, _) => await gallery.StartAsync();
         window.Closed += (_, _) => gallery.Dispose();
         return window.ShowDialog(owner);

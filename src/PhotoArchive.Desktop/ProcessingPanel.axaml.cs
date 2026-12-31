@@ -39,12 +39,16 @@ internal sealed partial class ProcessingPanel : UserControl
     private readonly MainWindow main;
     private readonly SqliteCatalogue store;
     private readonly Dictionary<ProcessingPreset, RadioButton> presets = [];
-    private readonly Dictionary<JobKind, (CheckBox Choice, TextBlock Detail)> operations = [];
+    private readonly Dictionary<JobKind, (CheckBox Choice, TextBlock Detail, Button Resolve)> operations = [];
     private readonly HashSet<JobKind> requested = [];
     private StorageSource[] folders = [];
     private StorageSource? source;
     private string folder = "";
     private ProcessingPreset preset;
+    private ProcessingPreset? origin;
+    private bool useDiscovery;
+    internal bool Starting => starting;
+    internal bool HasDraft => source is not null;
     private CancellationTokenSource? checking;
     private bool updating;
     private bool starting;
@@ -65,9 +69,9 @@ internal sealed partial class ProcessingPanel : UserControl
         this.store = store;
         InitializeComponent();
         Links.Children.Add(UserGuide.Link(5, "Processing help"));
-        AddPreset(ProcessingPreset.QuickScan, "Quick scan", "Discover photographs and read camera information.");
+        AddPreset(ProcessingPreset.QuickScan, "Minimal", "Discover photographs and read camera information.");
         AddPreset(ProcessingPreset.Recommended, "Recommended", "Find duplicates and search with configured tools.");
-        AddPreset(ProcessingPreset.Comprehensive, "Comprehensive", "Include local AI, people and events. Allow extra time and memory.");
+        AddPreset(ProcessingPreset.Comprehensive, "All features", "Include local AI, people and events. Allow extra time and memory.");
         AddPreset(ProcessingPreset.Custom, "Custom", "Choose individual operations below.");
         foreach (var kind in Enum.GetValues<JobKind>())
         {
@@ -79,18 +83,22 @@ internal sealed partial class ProcessingPanel : UserControl
                 if (updating) return;
                 if (choice.IsChecked == true) requested.Add(kind);
                 else requested.Remove(kind);
-                SelectPreset(ProcessingPreset.Custom);
+                if (preset != ProcessingPreset.Custom) origin = preset;
+                SelectPreset(ProcessingPreset.Custom, modified: true);
             };
-            operations.Add(kind, (choice, detail));
-            Operations.Children.Add(new StackPanel { Children = { choice, detail } });
+            var resolve = new Button { Content = Options[kind].Key is null ? "Open Places" : "Configure in Components", IsVisible = false };
+            operations.Add(kind, (choice, detail, resolve));
+            resolve.Click += (_, _) => main.Model.Tab = Options[kind].Key is null ? 8 : 10;
+            Operations.Children.Add(new StackPanel { Spacing = 4, Children = { choice, detail, resolve } });
         }
         Sources.SelectionChanged += (_, _) =>
         {
             if (updating) return;
             SetFolder(folders.ElementAtOrDefault(Sources.SelectedIndex), "");
+            useDiscovery = true;
             Refresh();
         };
-        Recursive.IsCheckedChanged += (_, _) => Refresh();
+        Recursive.IsCheckedChanged += (_, _) => { if (!updating) useDiscovery = false; Refresh(); };
         Force.IsCheckedChanged += (_, _) => Refresh();
         Models.SelectionChanged += (_, _) =>
         {
@@ -142,7 +150,7 @@ internal sealed partial class ProcessingPanel : UserControl
         Presets.Children.Add(card);
     }
 
-    public void Open(int from, Guid? id, string relative, JobKind? focus, bool recursive, ProcessingActivity? retryPlan)
+    public void Open(int from, Guid? id, string relative, JobKind? focus, bool? recursive, ProcessingActivity? retryPlan)
     {
         returnTab = from;
         Page.ScrollToHome();
@@ -157,7 +165,8 @@ internal sealed partial class ProcessingPanel : UserControl
         affected = "";
         visualBlocked = false;
         SetFolder(selected, relative);
-        Recursive.IsChecked = recursive;
+        Recursive.IsChecked = recursive ?? false;
+        useDiscovery = recursive is null && relative.Length == 0 && retry is null;
         Force.IsChecked = false;
         SelectSavedModel();
         Minutes.Text = "10";
@@ -166,7 +175,7 @@ internal sealed partial class ProcessingPanel : UserControl
         if (retry is not null) requested.UnionWith(retry.Stages.Where(ProcessingFeedback.RetryCandidate).Select(s => s.Kind));
         else if (focus is { } kind) requested.Add(kind);
         updating = false;
-        SelectPreset(retry is not null || focus.HasValue ? ProcessingPreset.Custom : ProcessingPreset.Recommended);
+        SelectPreset(retry is not null || focus.HasValue ? ProcessingPreset.Custom : ProcessingPreset.QuickScan);
     }
 
     private void SetFolder(StorageSource? selected, string relative)
@@ -202,14 +211,17 @@ internal sealed partial class ProcessingPanel : UserControl
             return;
         }
         var relative = Path.GetRelativePath(selected.BoundPath, path).Replace('\\', '/');
+        useDiscovery = false;
         SetFolder(selected, relative == "." ? "" : relative);
         Refresh();
     }
 
-    private void SelectPreset(ProcessingPreset value)
+    private void SelectPreset(ProcessingPreset value, bool modified = false)
     {
         updating = true;
+        if (!modified) origin = null;
         preset = value;
+        OperationOptions.IsExpanded = value == ProcessingPreset.Custom;
         omitted = null;
         presets[value].IsChecked = true;
         if (value != ProcessingPreset.Custom)
@@ -230,10 +242,12 @@ internal sealed partial class ProcessingPanel : UserControl
         checking = operation;
         reviewed = null;
         Start.IsEnabled = Reduce.IsVisible = Components.IsVisible = Match.IsVisible = false;
-        Changes.Text = Discovery.Text = "";
+        Changes.Text = Discovery.Text = Blockers.Text = "";
         Status.Stop();
         Summary.Text = presets[preset].Content is StackPanel panel
             ? ((TextBlock)panel.Children[0]).Text + " · " + (source?.Name ?? "Choose a folder") : "";
+        if (origin is { } previous && presets[previous].Content is StackPanel originalPanel)
+            Summary.Text += " · modified from " + ((TextBlock)originalPanel.Children[0]).Text;
         Count.Text = Recursive.IsChecked == true ? "Including subfolders" : "This folder only";
         Notice.Text = "Private catalogue only. Originals and sidecars stay unchanged. Nothing is published.";
         ShowSteps([], null);
@@ -242,6 +256,19 @@ internal sealed partial class ProcessingPanel : UserControl
         if (source is null) { checking = null; return; }
         try
         {
+            if (useDiscovery && source is { } selected)
+            {
+                var last = await Task.Run(() => store.LastDiscovery(selected), operation.Token);
+                operation.Token.ThrowIfCancellationRequested();
+                useDiscovery = false;
+                if (last is { } previousScope)
+                {
+                    updating = true;
+                    SetFolder(selected, previousScope.Folder);
+                    Recursive.IsChecked = previousScope.Recursive;
+                    updating = false;
+                }
+            }
             var plan = await CheckAsync(operation.Token);
             operation.Token.ThrowIfCancellationRequested();
             Display(plan);
@@ -322,8 +349,9 @@ internal sealed partial class ProcessingPanel : UserControl
         {
             token.ThrowIfCancellationRequested();
             var kind = step.Kind;
+            Status.Start("Checking · " + NameOf(kind));
             if (kind == JobKind.SavedPlaces && !coverage.HasSavedPlaces)
-                problems[kind] = "Add a saved place in Places before matching photographs.";
+                problems[kind] = "No saved places yet. Add a place or exclude matching from this plan.";
             if (Options[kind].Key is not { } key) continue;
             if (key == Ollama)
             {
@@ -370,6 +398,8 @@ internal sealed partial class ProcessingPanel : UserControl
         }
         else Discovery.Text = "No completed discovery for this source yet.";
         var notes = new List<string>();
+        if (retry is null && omitted is null)
+            notes.Add("Included · " + string.Join(", ", plan.Steps.Select(s => NameOf(s.Kind))));
         if (retry is not null)
         {
             Summary.Text = $"Retry review · {source?.Name} · {retry.LocalTime}";
@@ -406,7 +436,9 @@ internal sealed partial class ProcessingPanel : UserControl
             " Each operation checks eligibility separately.";
         if (plan.Force) Count.Text += " · Force reprocessing";
         ShowSteps(plan.Steps, plan);
+        Blockers.Text = plan.Problems.Count == 0 ? "" : "⚠ Unavailable · " + string.Join(", ", plan.Problems.Keys.Select(NameOf));
         Reduce.IsVisible = plan.Problems.Count > 0;
+        if (Reduce.IsVisible) OperationOptions.IsExpanded = true;
         Components.IsVisible = plan.Problems.Keys.Concat(omitted?.Keys ?? []).Any(kind => Options[kind].Key is not null);
         Status.Text = source?.Availability != SourceAvailability.Available ? "Check the folder connection in Folders."
             : plan.Coverage.Busy ? "This folder has active work. Check Jobs before starting."
@@ -430,7 +462,13 @@ internal sealed partial class ProcessingPanel : UserControl
                 (retry is null || retry.Stages.Any(stage => stage.Kind == kind && ProcessingFeedback.RetryCandidate(stage)));
             var detail = Options[kind].Detail;
             if (required is not null) detail += "\nRequired · " + required;
-            if (plan?.Problems.TryGetValue(kind, out var problem) == true) detail += "\n" + problem;
+            row.Resolve.IsVisible = plan?.Problems.ContainsKey(kind) == true && (Options[kind].Key is not null || kind == JobKind.SavedPlaces);
+            row.Detail.Classes.Remove("attention");
+            if (plan?.Problems.TryGetValue(kind, out var problem) == true)
+            {
+                detail += "\n⚠ Unavailable · " + problem;
+                row.Detail.Classes.Add("attention");
+            }
             else if (step is not null)
             {
                 var reusable = plan!.Coverage.Reusable(kind);
@@ -447,6 +485,7 @@ internal sealed partial class ProcessingPanel : UserControl
             }
             else if (preset == ProcessingPreset.Recommended && kind is JobKind.Ocr or JobKind.Semantic or JobKind.GeographicEnrichment
                 && !requested.Contains(kind)) detail += "\nOptional · configure in Components to include";
+            else if (plan is not null) detail += "\nExcluded · " + (omitted?.GetValueOrDefault(kind) ?? "Outside this selection");
             row.Detail.Text = detail;
         }
         ModelSettings.IsVisible = requested.Contains(JobKind.Description);
@@ -488,6 +527,27 @@ internal sealed partial class ProcessingPanel : UserControl
                 plan.Model ?? new("unused", "1", "local", "unused", "unused", "", null, 0, false), new());
             bool Has(JobKind kind) => plan.Steps.Any(s => s.Kind == kind);
             var model = main.Model;
+            if (Has(JobKind.FaceDetection) || Has(JobKind.FacialEmbeddings) || Has(JobKind.RecurringPeople) || Has(JobKind.Description))
+            {
+                var approve = new Button { Content = "Approve and start" };
+                var cancel = new Button { Content = "Cancel", IsCancel = true, IsDefault = true };
+                var confirmation = new Window { Title = "Confirm private processing", Width = 460, SizeToContent = SizeToContent.Height,
+                    WindowStartupLocation = WindowStartupLocation.CenterOwner, CanResize = false };
+                confirmation.Content = new StackPanel { Spacing = 12, Margin = new Thickness(20), Children = {
+                    new TextBlock { Text = PathLabel.Text + "\n" + Count.Text, TextWrapping = TextWrapping.Wrap },
+                    new TextBlock { Text = "Approve local processing for these operations. Results stay in your private catalogue.\n" +
+                        string.Join(", ", plan.Steps.Select(s => NameOf(s.Kind))), TextWrapping = TextWrapping.Wrap },
+                    new WrapPanel { ItemSpacing = 8, Children = { cancel, approve } }
+                } };
+                confirmation.Opened += (_, _) => cancel.Focus();
+                approve.Click += (_, _) => confirmation.Close(true);
+                cancel.Click += (_, _) => confirmation.Close(false);
+                if (!await confirmation.ShowDialog<bool>(main))
+                {
+                    Status.Text = "Plan ready. Start processing when you are ready.";
+                    return;
+                }
+            }
             var job = await Task.Run(() => store.EnqueueProcessing(selected.Id, scope,
                 Has(JobKind.Metadata), Has(JobKind.Binary), Has(JobKind.Visual), Has(JobKind.Description),
                 Has(JobKind.Inventory), Has(JobKind.Semantic), model.Semantic?.Space, Has(JobKind.Ocr), model.Ocr?.Profile,
@@ -511,13 +571,58 @@ internal sealed partial class ProcessingPanel : UserControl
         }
     }
 
+    private async void Prepare(object? sender, RoutedEventArgs e)
+    {
+        if (starting || checking is not null || reviewed is not { } plan) return;
+        var saved = WorkspacePreferences.Active.Components;
+        var pending = plan.Steps.Select(step => Options[step.Kind].Key).OfType<string>()
+            .Where(key => key != Ollama && !WorkspacePreferences.IsEnvironmentOverride(key) &&
+                saved?.GetValueOrDefault(key) is { Length: > 0 } path &&
+                (ComponentPanel.NeedsRestart(key, path) || !ComponentPanel.Active(main.Model, key))).Distinct().ToArray();
+        if (pending.Length == 0) { CheckAgain(sender, e); return; }
+        starting = true;
+        Layout.IsEnabled = Start.IsEnabled = false;
+        try
+        {
+            var updates = new Dictionary<string, string>();
+            var host = Path.Combine(AppContext.BaseDirectory, "PhotoArchive.Desktop.exe");
+            foreach (var key in pending)
+            {
+                Status.Start("Verifying · " + ComponentPanel.ToolName(key));
+                var path = saved![key];
+                var check = await Task.Run(() => InspectAsync(key, path, host, true, default));
+                if (check.Valid) updates[key] = path;
+            }
+            if (updates.Count > 0 && main.Model.Activate is { } activate)
+            {
+                Status.Start("Activating verified tools…");
+                await activate(updates);
+                main.RefreshSearchMode();
+            }
+        }
+        catch (Exception ex) when (ex is InventoryPolicyException or IOException or UnauthorizedAccessException or
+            Microsoft.Data.Sqlite.SqliteException or ArgumentException or InvalidOperationException or
+            System.ComponentModel.Win32Exception or Microsoft.ML.OnnxRuntime.OnnxRuntimeException)
+        {
+            Status.Text = "Check saved tools in Components before preparing again.";
+            return;
+        }
+        finally
+        {
+            starting = false;
+            Layout.IsEnabled = true;
+            Status.Stop();
+        }
+        CheckAgain(sender, e);
+    }
+
     private void CheckAgain(object? sender, RoutedEventArgs e)
     {
         if (omitted is null) Refresh();
         else
         {
             requested.UnionWith(original);
-            SelectPreset(preset);
+            SelectPreset(preset, modified: true);
         }
     }
     public void Recheck()

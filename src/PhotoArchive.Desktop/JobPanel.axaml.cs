@@ -29,20 +29,78 @@ internal sealed partial class JobPanel : UserControl
         };
     }
 
+    private (long Job, long Done, long Total, long Time)? sample;
+    private int intervals;
+    private string? estimate;
+
+    private void UpdateElapsed(ProcessingActivity? activity)
+    {
+        var start = activity?.Stages.Min(stage => stage.StartedAt);
+        var end = activity?.Stages.Max(stage => stage.EndedAt);
+        var elapsed = start is null ? TimeSpan.Zero : (activity!.Stages.All(s => s.State >= JobState.Completed) && end.HasValue
+            ? end.Value : DateTimeOffset.UtcNow) - start.Value;
+        Elapsed.Text = start is null ? "" : $"Elapsed · {TimeSpan.FromSeconds(Math.Max(0, Math.Floor(elapsed.TotalSeconds))):g}" + (estimate is null ? "" : " · " + estimate);
+    }
+
+    private void Measure(long job, long done, long total)
+    {
+        var now = System.Diagnostics.Stopwatch.GetTimestamp();
+        estimate = null;
+        if (sample is { } previous && previous.Job == job && previous.Total == total &&
+            previous.Done < done && done < total)
+        {
+            var seconds = System.Diagnostics.Stopwatch.GetElapsedTime(previous.Time, now).TotalSeconds;
+            if (seconds is > 0 and < 5 && ++intervals >= 3 && done >= 10)
+            {
+                var remaining = seconds * (total - done) / (done - previous.Done);
+                if (remaining is >= 10 and < 86400)
+                    estimate = $"About {TimeSpan.FromSeconds(Math.Round(remaining / 5) * 5):g} left for this operation";
+            }
+        }
+        else intervals = 0;
+        sample = (job, done, total, now);
+    }
+
+    private void ViewResults(object? sender, RoutedEventArgs args)
+    {
+        Sequence.IsVisible = true;
+        Results.IsVisible = false;
+        Sequence.BringIntoView();
+    }
+
     public async Task RefreshAsync()
     {
         var activities = main.Model.Activities;
         var activity = activities.FirstOrDefault(a => a.Summary.Id == main.Model.SelectedJob?.Id) ?? activities.FirstOrDefault();
         if (activity is not null && displayed is not null && activity.Summary.Id == displayed.Summary.Id &&
-            activity.Stages.SequenceEqual(displayed.Stages)
-            && History.ItemCount == activities.Count) return;
+            activity.Stages.SequenceEqual(displayed.Stages) && History.ItemCount == activities.Count)
+        {
+            if (sample is { } previous && System.Diagnostics.Stopwatch.GetElapsedTime(previous.Time).TotalSeconds >= 5)
+            {
+                estimate = null;
+                intervals = 0;
+            }
+            UpdateElapsed(activity);
+            return;
+        }
         var request = ++version;
+        var scrollPosition = JobScroll.Offset;
         updating = true;
-        History.ItemsSource = activities;
-        History.SelectedItem = activity;
+        if (History.ItemsSource is not IReadOnlyList<ProcessingActivity> old ||
+            !old.Select(a => (a.Summary.Id, a.Outcome)).SequenceEqual(activities.Select(a => (a.Summary.Id, a.Outcome))))
+        {
+            History.ItemsSource = activities;
+            History.SelectedItem = activity;
+        }
+        else if (History.SelectedItem is not ProcessingActivity selected || selected.Summary.Id != activity?.Summary.Id)
+            History.SelectedItem = old.FirstOrDefault(a => a.Summary.Id == activity?.Summary.Id);
         updating = false;
         if (activity?.Summary.Id != displayed?.Summary.Id) Details.IsExpanded = false;
+        var changed = activity?.Summary.Id != displayed?.Summary.Id;
         displayed = activity;
+        estimate = null;
+        UpdateElapsed(activity);
+        Overall.IsVisible = Results.IsVisible = false;
         Sequence.Children.Clear();
         Actions.Children.Clear();
         Diagnostics.Text = Advice.Text = Current.Text = Totals.Text = "";
@@ -54,18 +112,23 @@ internal sealed partial class JobPanel : UserControl
         var state = activity.Summary.State;
         var active = stages.FirstOrDefault(s => s.State == JobState.Running);
         var completed = stages.Count(s => s.State == JobState.Completed);
+        Overall.Maximum = stages.Count;
+        Overall.Value = completed;
+        Overall.IsVisible = state < JobState.Completed;
+        if (active is null) { sample = null; intervals = 0; }
         Current.Text = stages.Count == 1 ? $"{completed} of 1 operation complete" : $"{completed} of {stages.Count} operations complete";
         if (active is not null) Current.Text += " · " + ProcessingPanel.NameOf(active.Kind);
         if (stages.Any(s => s.Errors > 0) && state < JobState.Completed)
             Current.Text += " · Errors need review";
         if (active is not null) Current.Start(Current.Text);
-        else if (state == JobState.Queued) Current.Start("Queued · waiting for the local worker");
+        else if (state == JobState.Queued) Current.Text = "Queued · waiting for the local worker";
         var terminal = stages.All(s => s.State >= JobState.Completed);
+        if (changed || !terminal) Sequence.IsVisible = !terminal;
+        Results.IsVisible = terminal && !Sequence.IsVisible;
         if (terminal)
         {
             var attention = stages.Count(s => s.Errors > 0 || s.Unsupported > 0 || s.Partial || s.State == JobState.Failed);
-            Totals.Text = (attention == 1 ? "1 operation needs attention." : $"{attention} operations need attention.")
-                + " Counts below can overlap across operations.";
+            Totals.Text = attention == 0 ? "" : attention == 1 ? "1 operation needs attention." : $"{attention} operations need attention.";
         }
         Pause.IsVisible = !activity.Blocked && state is JobState.Running or JobState.Waiting or JobState.Queued;
         Resume.IsVisible = !activity.Blocked && state is JobState.Paused or JobState.Waiting;
@@ -91,11 +154,16 @@ internal sealed partial class JobPanel : UserControl
             {
                 JobState.Queued => "Waiting",
                 JobState.Running => "In progress",
-                JobState.Failed => "Interrupted",
+                JobState.Failed => "Failed · interrupted",
                 JobState.Waiting => "Waiting to retry",
                 _ => ProcessingFeedback.Outcome(stage)
             };
             var heading = new TextBlock { Text = title + " · " + status, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
+            if (stage.Errors > 0 || stage.Partial || stage.Unsupported > 0 || stage.State == JobState.Failed)
+            {
+                heading.Text = "⚠ " + heading.Text;
+                heading.Bind(TextBlock.ForegroundProperty, new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("LibraryAttention"));
+            }
             var results = new TextBlock { Text = ProcessingFeedback.Results(stage), TextWrapping = TextWrapping.Wrap, Classes = { "muted" } };
             labels[stage.Kind] = results;
             var body = new StackPanel { Spacing = 4, Children = { heading, results } };
@@ -114,15 +182,16 @@ internal sealed partial class JobPanel : UserControl
                 stage.State == JobState.Running ? "LibrarySelected" : "LibrarySurface"));
             Sequence.Children.Add(row);
         }
-        if (stages.Any(s => s.Errors > 0 || s.Unsupported > 0 || s.Partial))
-            AddAction("Investigate warnings", () => { Details.IsExpanded = true; Details.BringIntoView(); });
+        if (stages.Any(s => s.Kind == JobKind.Metadata && (s.Errors > 0 || s.Partial)))
+            Totals.Text += "\n⚠ Photograph information has extraction warnings. Review the metadata operation below.";
         if (stages.Any(s => s.State == JobState.Waiting || s.LastError is "StorageUnavailable" or "IdentityMismatch" or "AccessDenied" or "EntryUnavailable"))
             AddAction("Check folders", () => { main.Model.SelectedSource = main.Model.Sources.FirstOrDefault(s => s.Id == activity.Summary.SourceId); main.Model.Tab = 1; });
         if (stages.Any(s => s.LastError is "ProviderUnavailable" or "OcrHostUnavailable" or "PeopleWorkerUnavailable" ||
             s.LastError?.Contains("ProviderUnavailable", StringComparison.Ordinal) == true ||
             s.LastError?.Contains("Model", StringComparison.Ordinal) == true))
             AddAction("Open Components", () => main.Model.Tab = 10);
-        AddAction("Troubleshooting", () => UserGuide.Open(main, 18));
+        if (stages.Any(s => s.Errors > 0 || s.Unsupported > 0 || s.Partial || s.State == JobState.Failed))
+            AddAction("Troubleshooting", () => UserGuide.Open(main, 18));
         if (terminal && activity.Folder is not null && stages.Any(s => s.State == JobState.Failed || s.Errors > 0 || s.Unsupported > 0) &&
             main.Model.Sources.Any(s => s.Id == activity.Summary.SourceId && s.Binding == activity.Summary.Binding))
             AddAction("Review retry plan", () => main.Process(activity.Summary.SourceId, activity.Folder,
@@ -139,9 +208,15 @@ internal sealed partial class JobPanel : UserControl
                 Counts: stages.ToDictionary(s => s.Kind, store.ProcessingResultCount),
                 Details: terminal ? stages.ToDictionary(s => s.Kind, store.ProcessingDetails) : []));
             if (request != version) return;
+            if (!changed) Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                if (request == version) JobScroll.Offset = scrollPosition;
+            }, Avalonia.Threading.DispatcherPriority.Loaded);
             if (evidence.Progress is { } progress)
             {
                 Current.Start(Current.Text + " · photographs checked", progress.Done, progress.Total);
+                Measure(active!.Id, progress.Done, progress.Total);
+                UpdateElapsed(activity);
             }
             if (evidence.Scope is { } scope)
             {
@@ -156,7 +231,7 @@ internal sealed partial class JobPanel : UserControl
             {
                 Totals.Text += $"\nAcross linked results · {ProcessingFeedback.Photographs(successful)} with successes only · {mixed:N0} with mixed results · {issues:N0} with issues only."
                     + " Issues include unsupported inputs. These figures exclude unlinked operations such as reading metadata.";
-                if (mixed + issues > 0) AddAction("View affected photographs", () => ShowAffected(activity));
+                if (mixed + issues > 0) AddAction($"View affected photographs ({mixed + issues:N0})", () => ShowAffected(activity));
             }
             foreach (var (kind, detail) in evidence.Details)
                 if (detail.Length > 0) labels[kind].Text += "\n" + detail;
@@ -193,7 +268,11 @@ internal sealed partial class JobPanel : UserControl
     private async void ShowAffected(ProcessingActivity activity)
     {
         using var gallery = new PhotoGallery(main, store, title: "Affected photographs · matching revisions", affectedWorkflow: activity.Summary.Id);
-        var window = new Window { Title = "Affected photographs", Width = 1050, Height = 720, Content = gallery, Padding = new Thickness(14) };
+        var back = new Button { Content = "Back to Jobs", IsCancel = true };
+        var layout = new DockPanel { Children = { back, gallery } };
+        DockPanel.SetDock(back, Dock.Top);
+        var window = new Window { Title = "Affected photographs", Width = 1050, Height = 720, Content = layout, Padding = new Thickness(14) };
+        back.Click += (_, _) => window.Close();
         window.Opened += async (_, _) => await gallery.StartAsync();
         await window.ShowDialog(main);
     }

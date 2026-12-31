@@ -83,6 +83,8 @@ internal sealed partial class MetadataInspector : Window
         ConfigurePhotograph(row, record, catalogue);
     }
 
+    internal void ShowConflicts() => ObservedTab.IsSelected = true;
+
     private void ConfigurePhotograph(InventoryRow row, MetadataRecord? record, SqliteCatalogue? catalogue)
     {
         if (catalogue is null)
@@ -97,16 +99,8 @@ internal sealed partial class MetadataInspector : Window
         Bitmap? image = null;
         PhotoHit? hit = null;
         var date = record?.Projection.CaptureDate;
-        var dateLabel = date ?? "Capture date not available";
-        if (date is not null && record?.Conflicts.Contains("date/capture") == true)
-            dateLabel += " (agreed calendar date only · capture details differ)";
-        var dimensions = "Dimensions not available";
-        if (record?.Projection.Width is int width && record.Projection.Height is int height)
-        {
-            dimensions = $"{width} × {height} encoded pixels";
-            var orientations = record.Assertions.Where(a => a.Field == "orientation").Select(a => a.Value.GetInt32()).Distinct().ToArray();
-            if (orientations.Length == 1 && orientations[0] >= 5) dimensions += $" · {height} × {width} oriented";
-        }
+        var dateLabel = row.MetadataState == MetadataStatus.Pending ? "Date not yet checked" : PhotoGallery.CaptureLabel(date, record);
+        var dimensions = PhotoGallery.Dimensions(record);
         PhotographDetails.Text = $"{row.Name}\n{row.Source}\n{dateLabel}\n{record?.Projection.Format ?? row.Format}\n" +
             dimensions +
             "\n" + ProcessingFeedback.MetadataInformation(record?.Status ?? row.MetadataState) +
@@ -174,6 +168,13 @@ internal sealed record InspectorView(
                 $"Observed {PhotoArchive.Application.Inventory.ProcessingFeedback.OperationTime(record.ObservedAt)} · {record.Evidence.Count:N0} evidence items\n" +
                 (record.HasEmbeddedMetadata ? "Embedded EXIF, IPTC or XMP found." : "No embedded EXIF, IPTC or XMP reported."), true)
         };
+        if (record.Conflicts.Count > 0)
+        {
+            var disputed = record.Assertions.Where(a => record.Conflicts.Any(key =>
+                key == a.Field || key == $"{a.Field}/{a.Qualifier}" || key.StartsWith(a.Field + "/", StringComparison.Ordinal)))
+                .Select(a => $"{a.Field} {a.Qualifier} · {Display(a.Value)} (evidence {string.Join(", ", a.EvidenceIds)})");
+            sections.Insert(0, new("Conflicting observations", string.Join("\n", disputed), true));
+        }
         var groups = new (string Name, string[] Fields)[]
         {
             ("File properties", ["detectedFormat","mimeType","width","height","orientation","bitDepth","colourSpace","colourProfile","compression","thumbnailAvailable"]),

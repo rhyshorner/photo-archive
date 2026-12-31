@@ -4,12 +4,12 @@ The gallery presents photographs with catalogue information. Inspection helps yo
 
 1. Open **All photographs** from the sidebar.
 2. To limit the gallery, choose **Filters**, select a source and choose **Apply filters**.
-3. Choose 30, 60 or 100 photographs per page. Use **Next page** or **Previous page**, or press Ctrl + Page Down or Ctrl + Page Up.
+3. Choose 30, 60 or 100 photographs per page. The workspace remembers this setting for galleries and person collections. Use **Next page** or **Previous page**, or press Ctrl + Page Down or Ctrl + Page Up.
 4. Select a photograph and choose **Inspect photograph**. For a group, select the intended photographs carefully. **Select page** adds the current page. **Show selection** finds retained photos on other pages. **Clear selection** clears every page. A new search or filter clears the selection.
-5. Use **Next photograph** or **Previous photograph**. Open **Advanced details** for the source path and **Metadata and processing evidence** for recorded information.
+5. Use **Next photograph** or **Previous photograph**. The inspector shows the relative path, confirmed people and unreviewed faces. Use **Review people** to inspect identity decisions. Select **Compare conflicting observations** when available or open **Advanced details** for recorded evidence.
 6. Choose **Back to gallery** or press Esc. Press Enter on a single selected tile to inspect it again.
 
-**What to expect** — the inspector shows the selected photograph. Each result explains whether metadata is not yet processed, completed, limited, failed or in need of updating. A missing date or location alone does not indicate processing failure. Some values can be missing, conflicting or outdated. Unknown values should stay unknown until you have evidence.
+**What to expect** — the inspector shows the selected photograph. Each result explains whether metadata is not yet processed, completed, limited, failed or in need of updating. **Date not yet checked** means the photograph is waiting for metadata processing. Choose **Read photograph information** in processing. **Date unknown** means the catalogue has no usable date. Missing optional information can occur after a successful extraction. Encoded dimensions describe the stored frame. Oriented dimensions account for recorded rotation. Some values can be missing, conflicting or outdated. Unknown values should stay unknown until you have evidence.
 
 If a preview is unavailable, check that the source drive is connected and the image can be opened normally. Changing a filter or opening an inspector leaves photograph files in place.
 

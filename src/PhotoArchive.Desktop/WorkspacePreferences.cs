@@ -13,7 +13,7 @@ internal sealed record SetupDraft(SetupFolder[] Folders, string[] Capabilities, 
     Dictionary<string, string>? Staged = null, bool ReadCamera = false);
 internal sealed record WorkspacePreferences(ExperienceMode Mode = ExperienceMode.Simple, string Theme = "System", bool WelcomeCompleted = false,
     Dictionary<string, string>? Components = null, int HashReaders = 1, int VisualReaders = 1, string? DefaultBackup = null,
-    SetupDraft? Draft = null, LocalAiSettings? LocalAi = null)
+    SetupDraft? Draft = null, LocalAiSettings? LocalAi = null, int PhotosPerPage = 30)
 {
     public static readonly IReadOnlyDictionary<string, string> ComponentNames = new Dictionary<string, string>
     {

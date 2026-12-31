@@ -15,6 +15,13 @@ internal static class SetupHelp
     public const string Intelligence = "Local AI runs on this computer. Visual or semantic search finds pictures by meaning. Face detection locates faces. Recognition compares private number patterns (face embeddings) to suggest possible matches. Only you can confirm a person.";
     public const string Review = "Suggested details are guesses. Confirmed details are decisions you’ve reviewed. Provenance tells you where each detail came from. A virtual album groups photos in the catalogue without moving the files.";
 
+    public static Button Back(Window window, string title = "Back")
+    {
+        var button = new Button { Content = title, IsCancel = true };
+        button.Click += (_, _) => window.Close();
+        return button;
+    }
+
     public static Button Explain(string title, string text)
     {
         var button = new Button { Content = "?  " + title, Padding = new Thickness(9, 4) };
@@ -31,6 +38,12 @@ internal sealed class SetupActivity : StackPanel
 {
     private readonly ProgressBar bar = new() { Height = 6, IsVisible = false };
     private readonly TextBlock message = new() { TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold };
+
+    internal static bool MotionEnabled => !OperatingSystem.IsWindows() ||
+        SystemParametersInfo(0x1042, 0, out var enabled, 0) && enabled;
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool SystemParametersInfo(uint action, uint parameter, out bool enabled, uint flags);
 
     public SetupActivity()
     {
@@ -69,8 +82,8 @@ internal sealed class SetupActivity : StackPanel
     public void Start(string text, long completed = 0, long total = 0)
     {
         Text = total == 0 ? text : $"{text}  ·  {completed} of {total} complete";
-        bar.IsVisible = true;
-        bar.IsIndeterminate = total == 0;
+        bar.IsVisible = total > 0 || MotionEnabled;
+        bar.IsIndeterminate = total == 0 && bar.IsVisible;
         bar.Maximum = Math.Max(1, total);
         bar.Value = completed;
     }

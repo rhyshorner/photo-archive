@@ -136,7 +136,7 @@ internal sealed class GeographicSearchWindow : Window
             {
                 Margin = new Thickness(20),
                 Spacing = 10,
-                Children ={places,mode,
+                Children ={SetupHelp.Back(this),places,mode,
             new TextBlock {Text="Radius: centre latitude, longitude, kilometres. Box: south, west, north, east (decimal degrees).",TextWrapping=TextWrapping.Wrap},centres,bounds,source,folder,recursive,
             new StackPanel {Orientation=Orientation.Horizontal,Spacing=8,Children={search,next,rebuild,cancel}},coverage,status,results,inspect,preview}
             }

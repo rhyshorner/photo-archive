@@ -247,7 +247,7 @@ internal sealed class NamedPeopleWindow : Window
         Grid.SetRow(right.Children[2], 2);
         foreach (var button in new[] { find, firstPeople, morePeople, newPerson, save, archive, merge, back, next, assign, remove, reject, rep, enrich, inspect }) button.Margin = new Thickness(0, 0, 5, 5);
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("2*,3*"), ColumnSpacing = 16, Children = { new ScrollViewer { HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled, Content = left }, right } }; Grid.SetColumn(grid.Children[1], 1);
-        var root = new Grid { Margin = new Thickness(16), RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 8, Children = { new TextBlock { Text = "Named people and identity review", FontSize = 22 }, grid, status } };
+        var root = new Grid { Margin = new Thickness(16), RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 8, Children = { new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 12, Children = { SetupHelp.Back(this), new TextBlock { Text = "Named people and identity review", FontSize = 22 } } }, grid, status } };
         Grid.SetRow(grid, 1); Grid.SetRow(status, 2); Content = root;
         Opened += async (_, _) => await Guard(async () => { await LoadPeople(initial); if (!browsePerson) await LoadMembers(); });
         Closed += (_, _) => { lifetime.Cancel(); bitmap?.Dispose(); thumbs.Clear(); };

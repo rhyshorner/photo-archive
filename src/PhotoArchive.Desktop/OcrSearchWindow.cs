@@ -62,7 +62,7 @@ internal sealed class OcrSearchWindow : Window
         {
             Margin = new Thickness(20),
             Spacing = 12,
-            Children = { query, source, folder, new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { search, inspect } }, status, results }
+            Children = { SetupHelp.Back(this), query, source, folder, new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { search, inspect } }, status, results }
         };
     }
 }

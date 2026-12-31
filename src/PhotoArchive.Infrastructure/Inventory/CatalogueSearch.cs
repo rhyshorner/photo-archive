@@ -35,7 +35,7 @@ public sealed partial class SqliteCatalogue
     {
         if (query.Size is < 1 or > 100 || query.Offset < 0 || query.Offset > 1_000_000 ||
             new[] { query.Text, query.Path, query.Ocr, query.Camera }.Any(x => x.Length > 512) ||
-            query.From > query.Through || query.People?.Length > 20 || !Enum.IsDefined(query.Sort))
+            query.From > query.Through || query.People?.Length > 20 || !Enum.IsDefined(query.Sort) || !Enum.IsDefined(query.Field))
             throw new ArgumentException("Invalid photo search criteria.");
         if (query.Bounds is { } box) GeographicMath.ValidateBox(box);
         cancellation.ThrowIfCancellationRequested();
@@ -60,21 +60,91 @@ public sealed partial class SqliteCatalogue
         if (query.From is { } from) Predicate($"{metadataCurrent} AND length(m.capture_date)>=10 AND substr(m.capture_date,1,10)>=@from", "from", from.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
         if (query.Through is { } through) Predicate($"{metadataCurrent} AND length(m.capture_date)>=10 AND substr(m.capture_date,1,10)<=@through", "through", through.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
         if (query.ExactDuplicates) conditions.Add($"({BinaryStatusSql})=1 AND ({KnownBinaryMembers})>=2");
+        var matches = new List<string>();
+        void Match(string label, string condition) => matches.Add($"CASE WHEN {condition} THEN '{label} · ' ELSE '' END");
+        // The broad index can match across field boundaries. Only name a specific field
+        // when its own value also contains the term, otherwise retain the index source.
+        void IndexedMatch(string source, string condition, params (string Label, string Test)[] fields)
+        {
+            var cases = string.Join(" ", fields.Select(f => $"WHEN {f.Test} THEN '{f.Label} · '"));
+            matches.Add($"CASE WHEN {condition} THEN CASE {cases} ELSE '{source} · ' END ELSE '' END");
+        }
+        string Observation(params string[] fields) => $"""
+            EXISTS(SELECT 1 FROM metadata_runs r, json_each(r.record_json,'$.Assertions') j
+                WHERE r.id=m.run_id AND json_extract(j.value,'$.Field') IN ('{string.Join("','", fields)}')
+                AND filename_contains(json_extract(j.value,'$.Value'),@literal))
+            """;
+        const string ocr = """
+            EXISTS(SELECT 1 FROM ocr_current oc JOIN ocr_runs o ON o.id=oc.run_id
+                WHERE oc.occurrence_id=i.id AND o.revision=i.revision AND o.status=0
+                AND o.id IN(SELECT rowid FROM ocr_text WHERE ocr_text MATCH @text))
+            """;
         if (query.Text.Trim().Length > 0)
         {
-            Predicate($"""
-                (filename_contains(i.relative_path,@literal) OR ({metadataCurrent} AND m.run_id IN (SELECT rowid FROM observation_text WHERE observation_text MATCH @text))
-                 OR ({present} AND EXISTS(SELECT 1 FROM description_reviews dr WHERE dr.id=(SELECT MAX(id) FROM description_reviews WHERE occurrence=i.id) AND dr.revision=i.revision AND dr.binding=i.binding AND dr.rejected=0 AND dr.id IN(SELECT rowid FROM reviewed_description_text WHERE reviewed_description_text MATCH @text)))
-                 OR ({present} AND EXISTS(SELECT 1 FROM description_suggestions d WHERE d.id=(SELECT MAX(id) FROM description_suggestions WHERE occurrence_id=i.id)
-                    AND d.revision=i.revision AND d.suspicious=0 AND d.id IN(SELECT rowid FROM description_text WHERE description_text MATCH @text)))
-                 OR ({present} AND EXISTS(SELECT 1 FROM ocr_current oc JOIN ocr_runs o ON o.id=oc.run_id WHERE oc.occurrence_id=i.id AND o.revision=i.revision AND o.status=0 AND o.id IN(SELECT rowid FROM ocr_text WHERE ocr_text MATCH @text)))
-                 OR i.id IN (SELECT ic.occurrence FROM named_people np
-                    JOIN identity_reviews ir ON ir.person=np.id JOIN identity_current ic ON ic.review=ir.id
-                    JOIN occurrences i ON i.id=ic.occurrence JOIN sources s ON s.id=i.source_id
-                    WHERE np.archived=0 AND filename_contains(np.name,@literal) AND ({ConfirmedIdentitySql})))
-                """, "text", Phrase(query.Text)); args.Add(("literal", query.Text.Trim()));
+            args.AddRange([("literal", query.Text.Trim()), ("text", Phrase(query.Text))]);
+            var field = query.Field;
+            if (field is SearchField.All or SearchField.Filename)
+                Match("Filename", "filename_contains(i.file_name,@literal)");
+            if (field is SearchField.All or SearchField.Folder)
+                Match("Folder", "filename_contains(substr(i.relative_path,1,length(i.relative_path)-length(i.file_name)),@literal)");
+            if (field == SearchField.All)
+                Match("Relative path", "filename_contains(i.relative_path,@literal) AND NOT filename_contains(i.file_name,@literal) AND NOT filename_contains(substr(i.relative_path,1,length(i.relative_path)-length(i.file_name)),@literal)");
+            if (field is SearchField.All or SearchField.ConfirmedPeople)
+                Match("Confirmed person", $"""
+                    i.id IN (SELECT ic.occurrence FROM named_people np
+                        JOIN identity_reviews ir ON ir.person=np.id JOIN identity_current ic ON ic.review=ir.id
+                        JOIN occurrences i ON i.id=ic.occurrence JOIN sources s ON s.id=i.source_id
+                        WHERE np.archived=0 AND ({ConfirmedIdentitySql}) AND (filename_contains(np.name,@literal)
+                        OR EXISTS(SELECT 1 FROM json_each(np.aliases) WHERE filename_contains(value,@literal))))
+                    """);
+            if (field is SearchField.All or SearchField.Ocr) Match("Text in photograph", $"{present} AND {ocr}");
+            if (field == SearchField.Camera) Match("Camera", $"{metadataCurrent} AND filename_contains(m.camera,@literal)");
+            if (field is SearchField.All or SearchField.Observations)
+                IndexedMatch("Observed metadata text",
+                    $"{metadataCurrent} AND m.run_id IN (SELECT rowid FROM observation_text WHERE observation_text MATCH @text)",
+                    ("Observed title", Observation("title")), ("Observed description", Observation("description")),
+                    ("Observed caption", Observation("caption")), ("Observed keywords", Observation("keyword", "keywords")),
+                    ("Recorded name", Observation("person", "people")), ("Recorded location", Observation("location")),
+                    ("Recorded event", Observation("event")), ("Recorded creator", Observation("creator")),
+                    ("Recorded copyright", Observation("copyright")));
+            if (field is SearchField.All or SearchField.Description or SearchField.Keywords)
+            {
+                var keywords = field == SearchField.Keywords;
+                var observed = keywords ? Observation("keyword", "keywords") : Observation("title", "description", "caption");
+                var reviewed = keywords ? "filename_contains(dr.keywords,@literal)" :
+                    "(filename_contains(dr.title,@literal) OR filename_contains(dr.description,@literal) OR filename_contains(dr.headline,@literal))";
+                var suggested = keywords ? "'keywords'" : "'title','shortDescription','detailedDescription'";
+                var currentReview = $"{present} AND dr.revision=i.revision AND dr.binding=i.binding AND dr.rejected=0";
+                if (field == SearchField.All)
+                    IndexedMatch("Private review text",
+                        $"{currentReview} AND dr.id IN(SELECT rowid FROM reviewed_description_text WHERE reviewed_description_text MATCH @text)",
+                        ("Reviewed title", "filename_contains(dr.title,@literal)"),
+                        ("Reviewed description", "filename_contains(dr.description,@literal)"),
+                        ("Reviewed keywords", "filename_contains(dr.keywords,@literal)"),
+                        ("Reviewed headline", "filename_contains(dr.headline,@literal)"),
+                        ("Reviewed creators", "filename_contains(dr.creators,@literal)"),
+                        ("Reviewed rights", "filename_contains(dr.rights,@literal)"),
+                        ("Reviewed credit", "filename_contains(dr.credit,@literal)"));
+                else
+                {
+                    Match(keywords ? "Observed keywords" : "Observed title or description", $"{metadataCurrent} AND {observed}");
+                    Match(keywords ? "Reviewed keywords" : "Reviewed title or description", $"{currentReview} AND {reviewed}");
+                }
+                var suggestion = field == SearchField.All
+                    ? "d.id IN(SELECT rowid FROM description_text WHERE description_text MATCH @text)"
+                    : $"EXISTS(SELECT 1 FROM json_each(d.output) j WHERE j.key IN ({suggested}) AND filename_contains(j.value,@literal))";
+                Match(field == SearchField.All ? "Suggested description text" : keywords ? "Suggested keywords" : "Suggested title or description",
+                    $"""
+                    {present} AND EXISTS(SELECT 1 FROM description_suggestions d
+                        WHERE d.id=(SELECT MAX(id) FROM description_suggestions WHERE occurrence_id=i.id)
+                        AND d.revision=i.revision AND d.suspicious=0 AND {suggestion})
+                    """);
+            }
         }
-        if (query.Ocr.Trim().Length > 0) Predicate($"{present} AND EXISTS(SELECT 1 FROM ocr_current oc JOIN ocr_runs o ON o.id=oc.run_id WHERE oc.occurrence_id=i.id AND o.revision=i.revision AND o.status=0 AND o.id IN(SELECT rowid FROM ocr_text WHERE ocr_text MATCH @ocr))", "ocr", Phrase(query.Ocr));
+        var evidence = matches.Count == 0 ? "''" : string.Join(" || ", matches);
+        if (matches.Count > 0) conditions.Add($"({evidence})<>''");
+        if (query.Ocr.Trim().Length > 0)
+            Predicate($"{present} AND {ocr.Replace("@text", "@ocr", StringComparison.Ordinal)}", "ocr", Phrase(query.Ocr));
         var personIndex = 0;
         foreach (var person in (query.People ?? []).Distinct())
         {
@@ -117,7 +187,8 @@ public sealed partial class SqliteCatalogue
             """;
         using var c = Open(); using var q = Command(c, $"""
             SELECT i.row_id,i.id,i.source_id,s.name,i.file_name,i.relative_path,i.revision,({AvailabilitySql}),
-            CASE WHEN {metadataCurrent} THEN m.capture_date END,({MetadataStatusSql}){(semantic is null ? "" : ",si.vector")}{reasons}
+            CASE WHEN {metadataCurrent} THEN m.capture_date END,({MetadataStatusSql}),
+            {(semantic is null ? "count(*) OVER()" : "si.vector")}, {evidence}{reasons}
             FROM occurrences i JOIN sources s ON s.id=i.source_id LEFT JOIN metadata_current m ON m.occurrence_id=i.id
             LEFT JOIN geographic_current g ON g.occurrence_id=i.id LEFT JOIN binary_current p ON p.occurrence_id=i.id
             LEFT JOIN binary_attempts b ON b.id=p.attempt_id LEFT JOIN description_reviews dr ON dr.id=(SELECT MAX(id) FROM description_reviews WHERE occurrence=i.id) {semanticJoins}
@@ -125,20 +196,33 @@ public sealed partial class SqliteCatalogue
             """, args.ToArray());
         using var registration = cancellation.Register(q.Cancel);
         using var reader = q.ExecuteReader(); var hits = new List<PhotoHit>(); var top = new PriorityQueue<PhotoHit, (double, long)>();
+        long total = 0;
         while (reader.Read())
         {
             cancellation.ThrowIfCancellationRequested();
             var hit = new PhotoHit(reader.GetInt64(0), Guid.Parse(reader.GetString(1)), Guid.Parse(reader.GetString(2)), reader.GetString(3), reader.GetString(4), reader.GetString(5), reader.GetInt64(6), (FileAvailability)reader.GetInt32(7), Text(reader, 8), (MetadataStatus)reader.GetInt32(9));
-            if (query.AffectedWorkflow.HasValue && Text(reader, semantic is null ? 10 : 11) is { } issues)
+            if (query.AffectedWorkflow.HasValue && Text(reader, 12) is { } issues)
                 hit = hit with { ProcessingIssue = string.Join("\n", issues.Split(',').Select(ProcessingFeedback.Explain)) };
-            if (semantic is null) hits.Add(hit);
+            var reason = reader.GetString(11).TrimEnd(' ', '·');
+            if (query.Ocr.Trim().Length > 0) reason += (reason.Length > 0 ? " · " : "") + "Text in photograph";
+            if (personIndex > 0) reason += (reason.Length > 0 ? " · " : "") + "Confirmed people filter";
+            if (query.Path.Trim().Length > 0) reason += (reason.Length > 0 ? " · " : "") + "Path filter";
+            if (query.Camera.Trim().Length > 0) reason += (reason.Length > 0 ? " · " : "") + "Camera filter";
+            if (reason.Length > 0) hit = hit with { Match = reason };
+            if (semantic is null)
+            {
+                total = reader.GetInt64(10);
+                hits.Add(hit);
+            }
             else
             {
                 var score = SemanticVectors.Cosine(vector!, SemanticVectors.Decode((byte[])reader[10], semantic.Space.Dimensions));
-                top.Enqueue(hit with { Score = score }, (score, -hit.Row)); if (top.Count > Math.Min(100, query.Size + query.Offset + 1)) top.Dequeue();
+                total++;
+                var ranking = score >= 0.3 ? "Stronger visual similarity" : "Weak visual similarity";
+                top.Enqueue(hit with { Score = score, Match = reason.Length == 0 ? ranking : ranking + " · " + reason }, (score, -hit.Row)); if (top.Count > Math.Min(100, query.Size + query.Offset + 1)) top.Dequeue();
             }
         }
         if (semantic is not null) hits = top.UnorderedItems.Select(x => x.Element).OrderByDescending(h => h.Score).ThenBy(h => h.Row).Skip(query.Offset).ToList();
-        var more = hits.Count > query.Size; return new(hits.Take(query.Size).ToArray(), more);
+        var more = hits.Count > query.Size; return new(hits.Take(query.Size).ToArray(), more, total);
     }
 }

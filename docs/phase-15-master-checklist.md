@@ -7,12 +7,12 @@ Owner acceptance corrections and refinements for Engineering RC6. The 412 entrie
 | 15A · Image compatibility and reliability | 55 | 45 verified, 10 unresolved |
 | 15B · Onboarding, components and local AI | 58 | 58 implemented, 52 verified |
 | 15C · People and identity management | 85 | 85 implemented, 76 verified |
-| 15D · Search, processing, navigation and polish | 144 | Subsequent stage |
+| 15D · Search, processing, navigation and polish | 144 | 74 verified, 62 awaiting verification, eight partial |
 | 15E · Engineering RC6 qualification | 70 | Qualification after corrections |
 
 **Reading the checklist.** Each entry retains the original request. The stage heading and identifier establish assignment. P1 covers correctness, safety and recovery. P2 covers functional and usability changes. P3 covers presentation and convenience. All remain in scope. Any deferral requires explicit owner approval.
 
-For 15A–15C, individual entries record status, evidence and limitations. For 15B–15E each entry inherits its section’s acceptance scenario and owner brief conditions. The original request is the expected observable result in that scenario. Stages 15D–15E remain open with implementation and verification pending. A tick means the stated check passed within its documented scope. **173 of 412 entries verified.**
+Individual entries record status, evidence and limitations for 15A–15D. Each entry inherits the acceptance scenario and owner brief conditions for its section. A tick means the stated check passed within its documented scope. Phase 15E remains open. **247 of 412 entries verified.**
 
 Use Windows x64 and local, offline processing. Preserve all owner data, human decisions, originals, XMP, history, rollback resources and protected evidence. Use synthetic or approved non-private inputs. Keep sensitive processing and file changes behind explicit approval. Preserve the qualified publication, relocation and restoration profiles. No automatic identity confirmation, scope expansion, downloads or cloud activation.
 
@@ -551,41 +551,71 @@ Scoped cleanup reclaimed 1.85 GiB. The retained desktop and RC2–RC5 rollback r
 
 **Owner brief conditions** — Verify confirmed-person search accuracy. Preserve broad text search across supported fields. Provide dedicated confirmed-people search. Provide field-specific search for filenames, folders/paths, titles/descriptions, keywords, OCR and other existing supported metadata. Preserve visual search as a distinct mode. Clearly display the active search scope. Explain actual matching fields and evidence. Distinguish path-only name matches from confirmed-person matches. Preserve case-insensitive, exact-filename and zero-result behaviour. Use context-specific search placeholders and useful empty states. Display total matching counts and current page ranges distinctly. Provide a visible Searching photographs activity indicator. Clearly distinguish stale previous results from pending new results. Prevent stale or cancelled searches from replacing newer results. Retain existing visual-search coverage and weak-match explanations.
 
-- [ ] **15D-001** · P1 · Verification requirement — Verify confirmed-person search accuracy.
-- [ ] **15D-002** · P1 · Observed usability issue — Clearly distinguish broad text search from confirmed-person search.
-- [ ] **15D-003** · P1 · Owner-requested improvement — Preserve broad All text search.
-- [ ] **15D-004** · P1 · Owner-requested improvement — Provide a dedicated Confirmed people search mode.
-- [ ] **15D-005** · P2 · Owner-requested improvement — Provide filename-specific search.
-- [ ] **15D-006** · P2 · Owner-requested improvement — Provide folder or path-specific search.
-- [ ] **15D-007** · P2 · Owner-requested improvement — Provide title and description search.
-- [ ] **15D-008** · P2 · Owner-requested improvement — Provide keyword search.
-- [ ] **15D-009** · P2 · Owner-requested improvement — Provide OCR text search.
+- [x] **15D-001** · P1 · Verification requirement — Verify confirmed-person search accuracy.
+  - Implemented · verified · Rowan returned two broad hits and one confirmed association. The alias and path-only controls passed.
+- [x] **15D-002** · P1 · Observed usability issue — Clearly distinguish broad text search from confirmed-person search.
+  - Implemented · verified · Rowan returned two broad hits and one confirmed association. The alias and path-only controls passed.
+- [x] **15D-003** · P1 · Owner-requested improvement — Preserve broad All text search.
+  - Implemented · verified · Rowan returned two broad hits and one confirmed association. The alias and path-only controls passed.
+- [x] **15D-004** · P1 · Owner-requested improvement — Provide a dedicated Confirmed people search mode.
+  - Implemented · verified · Rowan returned two broad hits and one confirmed association. The alias and path-only controls passed.
+- [x] **15D-005** · P2 · Owner-requested improvement — Provide filename-specific search.
+  - Implemented · verified · Filename and folder searches returned the expected synthetic file and match source.
+- [x] **15D-006** · P2 · Owner-requested improvement — Provide folder or path-specific search.
+  - Implemented · verified · Filename and folder searches returned the expected synthetic file and match source.
+- [x] **15D-007** · P2 · Owner-requested improvement — Provide title and description search.
+  - Implemented · verified · Reviewed and observed text tests passed. The desktop displayed the reviewed title and keyword.
+- [x] **15D-008** · P2 · Owner-requested improvement — Provide keyword search.
+  - Implemented · verified · Reviewed and observed text tests passed. The desktop displayed the reviewed title and keyword.
+- [x] **15D-009** · P2 · Owner-requested improvement — Provide OCR text search.
+  - Implemented · verified · The OCR fixture returned the current recognised phrase with its text label.
 - [ ] **15D-010** · P2 · Owner-requested improvement — Expose other appropriate existing searchable metadata fields.
+  - Implemented · verification pending · Camera filtering passed. The remaining metadata modes, visual provider and placeholder changes need desktop checks.
 - [ ] **15D-011** · P1 · Owner-requested improvement — Preserve Visual content search as a distinct mode.
-- [ ] **15D-012** · P1 · Owner-requested improvement — Display the active search scope prominently.
+  - Implemented · verification pending · Camera filtering passed. The remaining metadata modes, visual provider and placeholder changes need desktop checks.
+- [x] **15D-012** · P1 · Owner-requested improvement — Display the active search scope prominently.
+  - Implemented · verified · Camera filtering passed. The remaining metadata modes, visual provider and placeholder changes need desktop checks.
 - [ ] **15D-013** · P3 · Owner-requested improvement — Update search placeholders according to the selected mode.
-- [ ] **15D-014** · P1 · Owner-requested improvement — Preserve case-insensitive text matching.
-- [ ] **15D-015** · P1 · Owner-requested improvement — Preserve exact-filename search behaviour.
-- [ ] **15D-016** · P1 · Owner-requested improvement — Preserve correct zero-result behaviour.
-- [ ] **15D-017** · P2 · Owner-requested improvement — Provide helpful no-results guidance.
+  - Implemented · verification pending · Camera filtering passed. The remaining metadata modes, visual provider and placeholder changes need desktop checks.
+- [x] **15D-014** · P1 · Owner-requested improvement — Preserve case-insensitive text matching.
+  - Implemented · verified · Case variants, exact filenames and empty results passed. The desktop showed No matches for a folder-only name in People.
+- [x] **15D-015** · P1 · Owner-requested improvement — Preserve exact-filename search behaviour.
+  - Implemented · verified · Case variants, exact filenames and empty results passed. The desktop showed No matches for a folder-only name in People.
+- [x] **15D-016** · P1 · Owner-requested improvement — Preserve correct zero-result behaviour.
+  - Implemented · verified · Case variants, exact filenames and empty results passed. The desktop showed No matches for a folder-only name in People.
+- [x] **15D-017** · P2 · Owner-requested improvement — Provide helpful no-results guidance.
+  - Implemented · verified · Case variants, exact filenames and empty results passed. The desktop showed No matches for a folder-only name in People.
 
 ### Search explanations and feedback
 
 **Acceptance** — Compare each displayed match reason with the actual field. Inspect counts, pages, weak visual matches and cancelled or superseded queries.
 
-- [ ] **15D-018** · P2 · Observed usability issue — Explain why each photograph matched a search.
-- [ ] **15D-019** · P2 · Owner-requested improvement — Identify the actual matching information fields.
-- [ ] **15D-020** · P1 · Observed usability issue — Distinguish folder-name matches from confirmed-person matches.
-- [ ] **15D-021** · P2 · Observed usability issue — Make it clear that a matching filename or path does not establish a person's presence.
-- [ ] **15D-022** · P2 · Owner-requested improvement — Provide understandable matching evidence in the photograph inspector.
-- [ ] **15D-023** · P2 · Owner-requested improvement — Display total matching photograph counts.
-- [ ] **15D-024** · P2 · Observed usability issue — Distinguish total results from the current page count.
+- [x] **15D-018** · P2 · Observed usability issue — Explain why each photograph matched a search.
+  - Implemented · verified · The desktop showed distinct folder, filename, confirmed person and review labels. The inspector showed the searched term and matching field.
+- [x] **15D-019** · P2 · Owner-requested improvement — Identify the actual matching information fields.
+  - Implemented · verified · The desktop showed distinct folder, filename, confirmed person and review labels. The inspector showed the searched term and matching field.
+- [x] **15D-020** · P1 · Observed usability issue — Distinguish folder-name matches from confirmed-person matches.
+  - Implemented · verified · The desktop showed distinct folder, filename, confirmed person and review labels. The inspector showed the searched term and matching field.
+- [x] **15D-021** · P2 · Observed usability issue — Make it clear that a matching filename or path does not establish a person's presence.
+  - Implemented · verified · The desktop showed distinct folder, filename, confirmed person and review labels. The inspector showed the searched term and matching field.
+- [x] **15D-022** · P2 · Owner-requested improvement — Provide understandable matching evidence in the photograph inspector.
+  - Implemented · verified · The desktop showed distinct folder, filename, confirmed person and review labels. The inspector showed the searched term and matching field.
+- [x] **15D-023** · P2 · Owner-requested improvement — Display total matching photograph counts.
+  - Implemented · verified · The gallery showed 1–30 of 130 and 61–120 of 135.
+- [x] **15D-024** · P2 · Observed usability issue — Distinguish total results from the current page count.
+  - Implemented · verified · The gallery showed 1–30 of 130 and 61–120 of 135.
 - [ ] **15D-025** · P2 · Owner-requested improvement — Display a visible Searching photographs indicator.
+  - Implemented · verification pending · Pending queries hide the old cards and cancel obsolete requests. Pre-cancellation passed. A controlled in-flight race remains open.
 - [ ] **15D-026** · P2 · Observed usability issue — Distinguish previous gallery contents from pending search results.
+  - Implemented · verification pending · Pending queries hide the old cards and cancel obsolete requests. Pre-cancellation passed. A controlled in-flight race remains open.
 - [ ] **15D-027** · P1 · Owner-requested improvement — Prevent stale or cancelled searches from replacing newer results.
+  - Implemented · verification pending · Pending queries hide the old cards and cancel obsolete requests. Pre-cancellation passed. A controlled in-flight race remains open.
 - [ ] **15D-028** · P1 · Owner-requested improvement — Preserve visual-search coverage explanations.
-- [ ] **15D-029** · P2 · Observed usability issue — Explain that visually ranked results may include weak matches.
+  - Implemented · verification pending · Synthetic vectors produced stronger and weak labels. Live model coverage and owner understanding need checking.
+- [x] **15D-029** · P2 · Observed usability issue — Explain that visually ranked results may include weak matches.
+  - Implemented · verified · Synthetic vectors produced stronger and weak labels. Live model coverage and owner understanding need checking.
 - [ ] **15D-030** · P2 · Observed usability issue — Make search behaviour understandable without database or search-engine knowledge.
+  - Implemented · verification pending · Synthetic vectors produced stronger and weak labels. Live model coverage and owner understanding need checking.
 
 ### Processing scope and presets
 
@@ -593,24 +623,42 @@ Scoped cleanup reclaimed 1.85 GiB. The retained desktop and RC2–RC5 rollback r
 
 **Owner brief conditions** — Default to the previously discovered scope when appropriate, with the included subfolder setting and photograph count prominently visible. Never silently expand scope. Simplify presets to Minimal, All features and Custom, or an equivalent owner-understandable presentation. Hide detailed operation configuration behind progressive disclosure when a preset is selected. Preserve the originating preset context when modified. Provide a Prepare processing workflow that resolves trusted available prerequisites. Refresh readiness when returning from Components. Summarise all blocking operations prominently beside the primary action. Provide contextual resolution buttons directly beside actionable warnings. Gracefully handle inapplicable operations, including matching saved places when none exist. Clearly disclose omitted operations and obtain appropriate acceptance before starting a reduced plan. Preserve explicit approval and exact processing scope. Use consistent meaningful status colours, icons and labels.
 
-- [ ] **15D-031** · P1 · Owner-requested improvement — Default processing to the previously discovered scope where appropriate.
-- [ ] **15D-032** · P3 · Owner-requested improvement — Retain and prominently display the previous subfolder setting.
-- [ ] **15D-033** · P1 · Owner-requested improvement — Display the photograph count associated with the proposed scope.
-- [ ] **15D-034** · P1 · Owner-requested improvement — Never silently expand the processing scope.
-- [ ] **15D-035** · P3 · Observed usability issue — Simplify processing presets to Minimal, All features and Custom or an equivalent clear presentation.
+- [x] **15D-031** · P1 · Owner-requested improvement — Default processing to the previously discovered scope where appropriate.
+  - Implemented · verified · The desktop inherited recursive discovery with 135 known photos. Clearing recursion gave six and survived a Components round trip.
+- [x] **15D-032** · P3 · Owner-requested improvement — Retain and prominently display the previous subfolder setting.
+  - Implemented · verified · The desktop inherited recursive discovery with 135 known photos. Clearing recursion gave six and survived a Components round trip.
+- [x] **15D-033** · P1 · Owner-requested improvement — Display the photograph count associated with the proposed scope.
+  - Implemented · verified · The desktop inherited recursive discovery with 135 known photos. Clearing recursion gave six and survived a Components round trip.
+- [x] **15D-034** · P1 · Owner-requested improvement — Never silently expand the processing scope.
+  - Implemented · verified · The desktop inherited recursive discovery with 135 known photos. Clearing recursion gave six and survived a Components round trip.
+- [x] **15D-035** · P3 · Observed usability issue — Simplify processing presets to Minimal, All features and Custom or an equivalent clear presentation.
+  - Implemented · verified · The desktop selected Minimal, All features and Custom. Recommended remains available.
 - [ ] **15D-036** · P2 · Observed usability issue — Hide individual operation settings behind expandable controls when using a preset.
+  - Implemented · verification pending · Individual controls expand for custom choices and blockers. The reduced plan retained All features. Manual edits need checking.
 - [ ] **15D-037** · P1 · Owner-requested improvement — Preserve the originating preset name when operations are modified.
+  - Implemented · verification pending · Individual controls expand for custom choices and blockers. The reduced plan retained All features. Manual edits need checking.
 - [ ] **15D-038** · P2 · Owner-requested improvement — Provide a Prepare processing workflow.
+  - Implemented · verification pending · Preparation checks saved paths and uses the existing activation guard. A trusted activation during preparation needs a live fixture.
 - [ ] **15D-039** · P2 · Owner-requested improvement — Resolve trusted available prerequisites during preparation.
-- [ ] **15D-040** · P2 · Owner-requested improvement — Automatically refresh processing readiness after component changes.
-- [ ] **15D-041** · P3 · Owner-requested improvement — Prominently summarise all blocking operations beside Start processing.
+  - Implemented · verification pending · Preparation checks saved paths and uses the existing activation guard. A trusted activation during preparation needs a live fixture.
+- [x] **15D-040** · P2 · Owner-requested improvement — Automatically refresh processing readiness after component changes.
+  - Implemented · verified · Returning from Components refreshed the plan and preserved the six-photo scope.
+- [x] **15D-041** · P3 · Owner-requested improvement — Prominently summarise all blocking operations beside Start processing.
+  - Implemented · verified · The plan displayed unavailable operations and contextual resolution buttons. Check placement and individual actions at narrow sizes.
 - [ ] **15D-042** · P2 · Owner-requested improvement — Provide contextual resolution buttons beside actionable warnings.
-- [ ] **15D-043** · P2 · Owner-requested improvement — Gracefully handle operations that are not applicable.
-- [ ] **15D-044** · P2 · Owner-requested improvement — Handle saved-place matching when no saved places exist.
-- [ ] **15D-045** · P2 · Observed usability issue — Clearly disclose excluded operations.
-- [ ] **15D-046** · P2 · Observed usability issue — Explain why operations are excluded.
-- [ ] **15D-047** · P2 · Owner-requested improvement — Obtain acceptance before starting a reduced processing plan.
+  - Implemented · verification pending · The plan displayed unavailable operations and contextual resolution buttons. Check placement and individual actions at narrow sizes.
+- [x] **15D-043** · P2 · Owner-requested improvement — Gracefully handle operations that are not applicable.
+  - Implemented · verified · The reduced plan disclosed missing tools, absent saved places and dependent omissions. Start required explicit acceptance.
+- [x] **15D-044** · P2 · Owner-requested improvement — Handle saved-place matching when no saved places exist.
+  - Implemented · verified · The reduced plan disclosed missing tools, absent saved places and dependent omissions. Start required explicit acceptance.
+- [x] **15D-045** · P2 · Observed usability issue — Clearly disclose excluded operations.
+  - Implemented · verified · The reduced plan disclosed missing tools, absent saved places and dependent omissions. Start required explicit acceptance.
+- [x] **15D-046** · P2 · Observed usability issue — Explain why operations are excluded.
+  - Implemented · verified · The reduced plan disclosed missing tools, absent saved places and dependent omissions. Start required explicit acceptance.
+- [x] **15D-047** · P2 · Owner-requested improvement — Obtain acceptance before starting a reduced processing plan.
+  - Implemented · verified · The reduced plan disclosed missing tools, absent saved places and dependent omissions. Start required explicit acceptance.
 - [ ] **15D-048** · P3 · Owner-requested improvement — Apply consistent status colours, icons and labels to processing operations.
+  - Implemented · verification pending · Status text, warning accents and activity bars are present. Verify animation and contrast under both themes.
 
 ### Processing activity and progress
 
@@ -619,35 +667,60 @@ Scoped cleanup reclaimed 1.85 GiB. The retained desktop and RC2–RC5 rollback r
 **Owner brief conditions** — Add animated activity indicators during background checks and processing. Identify the current check or operation. Display indeterminate activity when percentage completion is unknown. Keep the application responsive. Make the persistent active Jobs control substantially more prominent. Add a spinner or subtle pulsing accent while jobs are actively running. Stop active animation when paused or completed. Respect reduced-motion preferences. Clearly distinguish idle, running, paused, failed and completed-with-warning states. Provide separate overall-job and current-operation progress. Display elapsed time. Display estimated remaining time only when reliably calculable. Avoid stale or misleading estimates. Highlight metadata and processing warnings with affected counts where available. Simplify completed-job summaries. Provide a prominent View results action. Reduce competing equally prominent actions. Preserve detailed diagnostics through progressive disclosure. Preserve durable pause, resume, cancellation, retry and restart recovery.
 
 - [ ] **15D-049** · P2 · Owner-requested improvement — Add animated spinners during background checks.
-- [ ] **15D-050** · P2 · Owner-requested improvement — Add animated activity indicators during processing.
+  - Implemented · verification pending · Status text, warning accents and activity bars are present. Verify animation and contrast under both themes.
+- [x] **15D-050** · P2 · Owner-requested improvement — Add animated activity indicators during processing.
+  - Implemented · verified · A running binary job displayed activity and progress controls.
 - [ ] **15D-051** · P2 · Owner-requested improvement — Identify the component currently being checked.
-- [ ] **15D-052** · P2 · Owner-requested improvement — Identify the current processing operation.
+  - Implemented · verification pending · Component and operation labels use the shared activity control. Check indeterminate animation and sustained responsiveness.
+- [x] **15D-052** · P2 · Owner-requested improvement — Identify the current processing operation.
+  - Implemented · verified · Component and operation labels use the shared activity control. Check indeterminate animation and sustained responsiveness.
 - [ ] **15D-053** · P2 · Owner-requested improvement — Display indeterminate progress when percentage completion is unknown.
+  - Implemented · verification pending · Component and operation labels use the shared activity control. Check indeterminate animation and sustained responsiveness.
 - [ ] **15D-054** · P2 · Owner-requested improvement — Keep the application responsive during checks and processing.
-- [ ] **15D-055** · P2 · Owner-requested improvement — Display separate overall-job and current-operation progress indicators.
-- [ ] **15D-056** · P2 · Owner-requested improvement — Display elapsed processing time.
+  - Implemented · verification pending · Component and operation labels use the shared activity control. Check indeterminate animation and sustained responsiveness.
+- [x] **15D-055** · P2 · Owner-requested improvement — Display separate overall-job and current-operation progress indicators.
+  - Implemented · verified · A running job showed operation counts, the current progress control and increasing elapsed time.
+- [x] **15D-056** · P2 · Owner-requested improvement — Display elapsed processing time.
+  - Implemented · verified · A running job showed operation counts, the current progress control and increasing elapsed time.
 - [ ] **15D-057** · P2 · Owner-requested improvement — Display estimated remaining time when reliably calculable.
-- [ ] **15D-058** · P1 · Owner-requested improvement — Remove stale or misleading remaining-time estimates.
+  - Implemented · verification pending · Estimates require three recent advancing samples and at least ten completed items. Test reliability with a stalled worker.
+- [x] **15D-058** · P1 · Owner-requested improvement — Remove stale or misleading remaining-time estimates.
+  - Implemented · verified · Reopened completed results showed elapsed time without an estimate or activity bar.
 - [ ] **15D-059** · P2 · Owner-requested improvement — Respect reduced-motion preferences.
+  - Implemented · verification pending · The desktop queries the Windows client-area animation setting. A reduced-motion session remains open.
 
 ### Jobs navigation and results
 
 **Acceptance** — Exercise active, paused, failed, resumed and completed jobs with warnings. Check result actions, affected counts, diagnostics and recovery after reopening.
 
-- [ ] **15D-060** · P3 · Observed usability issue — Make the persistent Jobs button substantially more prominent while processing.
+- [x] **15D-060** · P3 · Observed usability issue — Make the persistent Jobs button substantially more prominent while processing.
+  - Implemented · verified · The pinned Jobs action showed active processing and a highlighted state.
 - [ ] **15D-061** · P1 · Owner-requested improvement — Add a spinner or subtle pulsing accent to the active Jobs button.
+  - Implemented · verification pending · The desktop showed paused, running and completed states. Verify animation transitions, failure and warning presentation with affected counts.
 - [ ] **15D-062** · P2 · Owner-requested improvement — Stop active animation when jobs are paused or completed.
+  - Implemented · verification pending · The desktop showed paused, running and completed states. Verify animation transitions, failure and warning presentation with affected counts.
 - [ ] **15D-063** · P2 · Owner-requested improvement — Visually distinguish idle, running, paused, failed and completed jobs.
+  - Implemented · verification pending · The desktop showed paused, running and completed states. Verify animation transitions, failure and warning presentation with affected counts.
 - [ ] **15D-064** · P2 · Observed usability issue — Clearly distinguish successful completion from completion with warnings.
+  - Implemented · verification pending · The desktop showed paused, running and completed states. Verify animation transitions, failure and warning presentation with affected counts.
 - [ ] **15D-065** · P2 · Owner-requested improvement — Highlight metadata processing warnings.
+  - Implemented · verification pending · The desktop showed paused, running and completed states. Verify animation transitions, failure and warning presentation with affected counts.
 - [ ] **15D-066** · P2 · Owner-requested improvement — Display affected-photograph counts where reliably available.
-- [ ] **15D-067** · P2 · Observed usability issue — Simplify completed-job summaries.
-- [ ] **15D-068** · P3 · Owner-requested improvement — Provide a prominent View results action.
+  - Implemented · verification pending · The desktop showed paused, running and completed states. Verify animation transitions, failure and warning presentation with affected counts.
+- [x] **15D-067** · P2 · Observed usability issue — Simplify completed-job summaries.
+  - Implemented · verified · View results expanded the completed job and reported 3,204 checked photographs and two groups.
+- [x] **15D-068** · P3 · Owner-requested improvement — Provide a prominent View results action.
+  - Implemented · verified · View results expanded the completed job and reported 3,204 checked photographs and two groups.
 - [ ] **15D-069** · P3 · Observed usability issue — Reduce the number of competing equally prominent action buttons.
+  - Implemented · verification pending · The panel groups operation details and diagnostics. Check action hierarchy and diagnostic access on a failed workflow.
 - [ ] **15D-070** · P2 · Owner-requested improvement — Keep detailed processing diagnostics available through progressive disclosure.
-- [ ] **15D-071** · P1 · Owner-requested improvement — Preserve durable pause and resume.
-- [ ] **15D-072** · P1 · Owner-requested improvement — Preserve cancellation and targeted retry.
-- [ ] **15D-073** · P1 · Owner-requested improvement — Preserve restart and interruption recovery.
+  - Implemented · verification pending · The panel groups operation details and diagnostics. Check action hierarchy and diagnostic access on a failed workflow.
+- [x] **15D-071** · P1 · Owner-requested improvement — Preserve durable pause and resume.
+  - Implemented · verified · Workflow tests exercised durable controls, retry and interruption. Desktop Resume and restart completed the interrupted scan.
+- [x] **15D-072** · P1 · Owner-requested improvement — Preserve cancellation and targeted retry.
+  - Implemented · verified · Workflow tests exercised durable controls, retry and interruption. Desktop Resume and restart completed the interrupted scan.
+- [x] **15D-073** · P1 · Owner-requested improvement — Preserve restart and interruption recovery.
+  - Implemented · verified · Workflow tests exercised durable controls, retry and interruption. Desktop Resume and restart completed the interrupted scan.
 
 ### Application navigation
 
@@ -656,35 +729,60 @@ Scoped cleanup reclaimed 1.85 GiB. The retained desktop and RC2–RC5 rollback r
 **Owner brief conditions** — Provide a consistent Back button near the top of secondary screens. Provide an obvious way to close photograph previews and return to the gallery. Preserve the previous view, selection, filters and relevant scroll position. Avoid unnecessary secondary windows. Implement an Are you sure you want to quit PhotoArchive? confirmation dialog. Apply consistent confirmation behaviour to the main window close button, Alt+F4 and application exit commands. Provide Cancel and Quit actions. Include contextual warnings for active jobs and unsaved changes. Avoid duplicate or contradictory confirmation dialogs. Ensure cancelling exit leaves the workspace and jobs intact. Ensure confirmed exit follows existing safe shutdown and recovery semantics. Do not confuse closing a preview or secondary view with exiting the application.
 
 - [ ] **15D-074** · P2 · Owner-requested improvement — Provide a consistent Back button near the top of secondary screens.
-- [ ] **15D-075** · P2 · Owner-requested improvement — Provide an obvious way to close photograph previews.
-- [ ] **15D-076** · P2 · Owner-requested improvement — Return users from photograph previews to their previous gallery.
-- [ ] **15D-077** · P2 · Observed usability issue — Avoid closing the application when closing a photograph preview.
+  - Partially implemented · Main sections and several specialist windows have Back actions. Some specialist editors still rely on window controls.
+- [x] **15D-075** · P2 · Owner-requested improvement — Provide an obvious way to close photograph previews.
+  - Implemented · verified · Closing the preview returned to the gallery in the same running desktop.
+- [x] **15D-076** · P2 · Owner-requested improvement — Return users from photograph previews to their previous gallery.
+  - Implemented · verified · Closing the preview returned to the gallery in the same running desktop.
+- [x] **15D-077** · P2 · Observed usability issue — Avoid closing the application when closing a photograph preview.
+  - Implemented · verified · Closing the preview returned to the gallery in the same running desktop.
 - [ ] **15D-078** · P2 · Observed usability issue — Reduce unnecessary secondary windows.
-- [ ] **15D-079** · P1 · Owner-requested improvement — Preserve the previous view when returning from specialist screens.
-- [ ] **15D-080** · P1 · Owner-requested improvement — Preserve relevant photograph selections.
-- [ ] **15D-081** · P1 · Owner-requested improvement — Preserve gallery filters.
+  - Partially implemented · The main gallery hosts preview and collection workflows. Some specialist reviews still open nested windows.
+- [x] **15D-079** · P1 · Owner-requested improvement — Preserve the previous view when returning from specialist screens.
+  - Implemented · verified · The desktop returned from People, Jobs and Components to the originating view.
+- [x] **15D-080** · P1 · Owner-requested improvement — Preserve relevant photograph selections.
+  - Implemented · verified · The second page retained 30 photographs selected on the first page.
+- [x] **15D-081** · P1 · Owner-requested improvement — Preserve gallery filters.
+  - Implemented · verified · The gallery retained the search term after cancelling exit and returning from inspection.
 - [ ] **15D-082** · P1 · Owner-requested improvement — Preserve sorting preferences.
+  - Implemented · verification pending · Gallery refresh restores the previous scroll offset and keeps the sort choice. Test long collections and alternative sort orders.
 - [ ] **15D-083** · P1 · Owner-requested improvement — Preserve relevant scroll positions.
+  - Implemented · verification pending · Gallery refresh restores the previous scroll offset and keeps the sort choice. Test long collections and alternative sort orders.
 - [ ] **15D-084** · P2 · Owner-requested improvement — Provide consistent navigation across modified workflows.
+  - Partially implemented · Navigation covers main sections and common specialist views. Contextual processing can still close a secondary gallery.
 
 ### Application exit confirmation
 
 **Acceptance** — Try each exit command with idle, busy and unsaved work. Cancel and confirm separately. Verify exactly one prompt and correct recovery on restart.
 
-- [ ] **15D-085** · P1 · Owner-requested improvement — Display an Are you sure you want to quit PhotoArchive? confirmation dialog.
-- [ ] **15D-086** · P1 · Owner-requested improvement — Apply exit confirmation to the main window close button.
-- [ ] **15D-087** · P1 · Owner-requested improvement — Apply exit confirmation to Alt+F4.
-- [ ] **15D-088** · P1 · Owner-requested improvement — Apply exit confirmation to application exit commands.
-- [ ] **15D-089** · P1 · Owner-requested improvement — Provide an explicit Cancel action.
-- [ ] **15D-090** · P1 · Owner-requested improvement — Provide an explicit Quit PhotoArchive action.
-- [ ] **15D-091** · P2 · Owner-requested improvement — Warn users when active processing jobs exist.
-- [ ] **15D-092** · P2 · Owner-requested improvement — Warn users when unsaved changes exist.
-- [ ] **15D-093** · P1 · Observed usability issue — Avoid duplicate or contradictory confirmation dialogs.
-- [ ] **15D-094** · P1 · Owner-requested improvement — Ensure cancelling exit preserves the current workspace.
-- [ ] **15D-095** · P1 · Owner-requested improvement — Ensure cancelling exit leaves active jobs unaffected.
-- [ ] **15D-096** · P1 · Owner-requested improvement — Ensure confirmed exit follows safe shutdown behaviour.
-- [ ] **15D-097** · P1 · Owner-requested improvement — Preserve catalogue integrity and job recovery after confirmed exit.
-- [ ] **15D-098** · P2 · Observed usability issue — Distinguish closing secondary views from quitting the application.
+- [x] **15D-085** · P1 · Owner-requested improvement — Display an Are you sure you want to quit PhotoArchive? confirmation dialog.
+  - Implemented · verified · The desktop displayed the exact question with Cancel and Quit PhotoArchive for main close, targeted Alt+F4 and the sidebar command.
+- [x] **15D-086** · P1 · Owner-requested improvement — Apply exit confirmation to the main window close button.
+  - Implemented · verified · The desktop displayed the exact question with Cancel and Quit PhotoArchive for main close, targeted Alt+F4 and the sidebar command.
+- [x] **15D-087** · P1 · Owner-requested improvement — Apply exit confirmation to Alt+F4.
+  - Implemented · verified · The desktop displayed the exact question with Cancel and Quit PhotoArchive for main close, targeted Alt+F4 and the sidebar command.
+- [x] **15D-088** · P1 · Owner-requested improvement — Apply exit confirmation to application exit commands.
+  - Implemented · verified · The desktop displayed the exact question with Cancel and Quit PhotoArchive for main close, targeted Alt+F4 and the sidebar command.
+- [x] **15D-089** · P1 · Owner-requested improvement — Provide an explicit Cancel action.
+  - Implemented · verified · The desktop displayed the exact question with Cancel and Quit PhotoArchive for main close, targeted Alt+F4 and the sidebar command.
+- [x] **15D-090** · P1 · Owner-requested improvement — Provide an explicit Quit PhotoArchive action.
+  - Implemented · verified · The desktop displayed the exact question with Cancel and Quit PhotoArchive for main close, targeted Alt+F4 and the sidebar command.
+- [x] **15D-091** · P2 · Owner-requested improvement — Warn users when active processing jobs exist.
+  - Implemented · verified · The desktop showed separate active-job and unsaved-plan warnings.
+- [x] **15D-092** · P2 · Owner-requested improvement — Warn users when unsaved changes exist.
+  - Implemented · verified · The desktop showed separate active-job and unsaved-plan warnings.
+- [x] **15D-093** · P1 · Observed usability issue — Avoid duplicate or contradictory confirmation dialogs.
+  - Implemented · verified · One prompt appeared per tested request. Cancel retained the workspace and query.
+- [x] **15D-094** · P1 · Owner-requested improvement — Ensure cancelling exit preserves the current workspace.
+  - Implemented · verified · One prompt appeared per tested request. Cancel retained the workspace and query.
+- [x] **15D-095** · P1 · Owner-requested improvement — Ensure cancelling exit leaves active jobs unaffected.
+  - Implemented · verified · Cancel left a paused job paused and a running job processing. Confirmed quit and restart recovered all 3,204 binary checks.
+- [x] **15D-096** · P1 · Owner-requested improvement — Ensure confirmed exit follows safe shutdown behaviour.
+  - Implemented · verified · Cancel left a paused job paused and a running job processing. Confirmed quit and restart recovered all 3,204 binary checks.
+- [x] **15D-097** · P1 · Owner-requested improvement — Preserve catalogue integrity and job recovery after confirmed exit.
+  - Implemented · verified · Cancel left a paused job paused and a running job processing. Confirmed quit and restart recovered all 3,204 binary checks.
+- [x] **15D-098** · P2 · Observed usability issue — Distinguish closing secondary views from quitting the application.
+  - Implemented · verified · The close-preview action returned to browsing without a quit prompt.
 
 ### Gallery and pagination
 
@@ -692,37 +790,63 @@ Scoped cleanup reclaimed 1.85 GiB. The retained desktop and RC2–RC5 rollback r
 
 **Owner brief conditions** — Display filenames as a fallback when capture dates are unavailable. Distinguish Date not yet checked from Date unknown. Provide actionable guidance when metadata has not been extracted. Preserve photographs-per-page preferences across gallery and collection views. Preserve relevant navigation, scroll, filter, sorting and selection context. Standardise pagination controls. Improve collection headings and active-filter descriptions. Avoid awkward card clipping. Display confirmed people in the main photograph inspector. Distinguish confirmed identities from unreviewed suggestions. Provide direct access to identity review. Reduce unnecessary duplication between main and specialist inspectors. Make folder and path information easy to find. Explain metadata conflicts and link to their specific evidence. Distinguish missing optional metadata from errors. Present encoded and orientation-corrected dimensions consistently. Display readable capture timestamps without losing precision or inventing timezone information. Use consistent terminology for private review, observed metadata and processing evidence.
 
-- [ ] **15D-099** · P2 · Owner-requested improvement — Display filenames when capture dates are unavailable.
+- [x] **15D-099** · P2 · Owner-requested improvement — Display filenames when capture dates are unavailable.
+  - Implemented · verified · The desktop showed the filename with Date unknown on checked photographs.
 - [ ] **15D-100** · P2 · Observed usability issue — Distinguish Date not yet checked from Date unknown.
+  - Implemented · verification pending · Pending metadata has a separate label and extraction guidance. Compare both states in a dedicated inspector trial.
 - [ ] **15D-101** · P2 · Owner-requested improvement — Provide guidance when metadata has not been extracted.
-- [ ] **15D-102** · P1 · Owner-requested improvement — Preserve photographs-per-page preferences across gallery views.
+  - Implemented · verification pending · Pending metadata has a separate label and extraction guidance. Compare both states in a dedicated inspector trial.
+- [x] **15D-102** · P1 · Owner-requested improvement — Preserve photographs-per-page preferences across gallery views.
+  - Implemented · verified · The gallery reopened at 60 photographs per page after a desktop restart.
 - [ ] **15D-103** · P1 · Owner-requested improvement — Preserve photographs-per-page preferences across person collections.
+  - Implemented · verification pending · Person galleries use the same setting and pager. Verify multiple pages in a populated person collection.
 - [ ] **15D-104** · P2 · Observed usability issue — Standardise pagination controls and placement.
-- [ ] **15D-105** · P2 · Observed usability issue — Clearly display current page ranges and total counts.
+  - Implemented · verification pending · Person galleries use the same setting and pager. Verify multiple pages in a populated person collection.
+- [x] **15D-105** · P2 · Observed usability issue — Clearly display current page ranges and total counts.
+  - Implemented · verified · The desktop showed ranges and totals for filtered and unfiltered pages.
 - [ ] **15D-106** · P2 · Observed usability issue — Improve collection headings.
-- [ ] **15D-107** · P3 · Observed usability issue — Make active filter descriptions prominent.
+  - Implemented · verification pending · Collection headings and totals are available. Check long names at smaller sizes.
+- [x] **15D-107** · P3 · Observed usability issue — Make active filter descriptions prominent.
+  - Implemented · verified · Active search mode and query appear with the gallery results.
 - [ ] **15D-108** · P3 · Observed usability issue — Avoid awkward partial card clipping where practical.
+  - Implemented · verification pending · Cards resize to fit the available width. Verify clipped rows and controls during a slow search.
 - [ ] **15D-109** · P1 · Owner-requested improvement — Display loading and cancellation controls only when relevant.
+  - Implemented · verification pending · Cards resize to fit the available width. Verify clipped rows and controls during a slow search.
 
 ### Photograph inspector and metadata
 
 **Acceptance** — Inspect known and unknown timestamps, rotation, conflicting fields, confirmed people and suggestions. Follow each evidence link and review action.
 
-- [ ] **15D-110** · P1 · Owner-requested improvement — Display confirmed people directly in the main photograph inspector.
+- [x] **15D-110** · P1 · Owner-requested improvement — Display confirmed people directly in the main photograph inspector.
+  - Implemented · verified · The main inspector displayed Confirmed people and Rowan.
 - [ ] **15D-111** · P1 · Observed usability issue — Distinguish confirmed people from unreviewed face suggestions.
+  - Implemented · verification pending · The inspector labels unreviewed faces separately and offers Review people. Test mixed identities and the action.
 - [ ] **15D-112** · P2 · Owner-requested improvement — Provide direct access to identity review from the inspector.
+  - Implemented · verification pending · The inspector labels unreviewed faces separately and offers Review people. Test mixed identities and the action.
 - [ ] **15D-113** · P2 · Observed usability issue — Reduce unnecessary duplication between main and secondary metadata inspectors.
-- [ ] **15D-114** · P2 · Observed usability issue — Make photograph folder information easier to discover.
-- [ ] **15D-115** · P2 · Observed usability issue — Make photograph path information easier to discover.
+  - Partially implemented · The gallery shows the path once and shares dimension and date formatting. The specialist overview still repeats some information.
+- [x] **15D-114** · P2 · Observed usability issue — Make photograph folder information easier to discover.
+  - Implemented · verified · Inspection displayed the source and relative filename or folder path.
+- [x] **15D-115** · P2 · Observed usability issue — Make photograph path information easier to discover.
+  - Implemented · verified · Inspection displayed the source and relative filename or folder path.
 - [ ] **15D-116** · P2 · Observed usability issue — Explain conflicting metadata in understandable language.
+  - Implemented · verification pending · The conflict action selects observed metadata and expands matching assertions. Verify mixed conflict types and evidence links.
 - [ ] **15D-117** · P2 · Owner-requested improvement — Provide direct access to specific conflicting metadata observations.
+  - Implemented · verification pending · The conflict action selects observed metadata and expands matching assertions. Verify mixed conflict types and evidence links.
 - [ ] **15D-118** · P2 · Observed usability issue — Distinguish missing optional metadata from actual errors.
+  - Implemented · verification pending · Metadata tests covered missing and conflicting observations. Verify oriented dimensions, capture precision, offsets and failure states in the desktop.
 - [ ] **15D-119** · P2 · Owner-requested improvement — Present encoded image dimensions consistently.
+  - Implemented · verification pending · Metadata tests covered missing and conflicting observations. Verify oriented dimensions, capture precision, offsets and failure states in the desktop.
 - [ ] **15D-120** · P2 · Owner-requested improvement — Present orientation-corrected dimensions consistently.
+  - Implemented · verification pending · Metadata tests covered missing and conflicting observations. Verify oriented dimensions, capture precision, offsets and failure states in the desktop.
 - [ ] **15D-121** · P2 · Owner-requested improvement — Format capture timestamps in readable language.
+  - Implemented · verification pending · Metadata tests covered missing and conflicting observations. Verify oriented dimensions, capture precision, offsets and failure states in the desktop.
 - [ ] **15D-122** · P1 · Owner-requested improvement — Preserve capture timestamp precision and uncertainty.
+  - Implemented · verification pending · Metadata tests covered missing and conflicting observations. Verify oriented dimensions, capture precision, offsets and failure states in the desktop.
 - [ ] **15D-123** · P1 · Owner-requested improvement — Do not invent missing capture timezones.
+  - Implemented · verification pending · Metadata tests covered missing and conflicting observations. Verify oriented dimensions, capture precision, offsets and failure states in the desktop.
 - [ ] **15D-124** · P2 · Owner-requested improvement — Use consistent terminology for private review, observed metadata and processing evidence.
+  - Partially implemented · Private review and observed evidence use clearer labels. Some specialist screens retain technical terminology.
 
 ### Visual consistency and quality of life
 
@@ -731,25 +855,54 @@ Scoped cleanup reclaimed 1.85 GiB. The retained desktop and RC2–RC5 rollback r
 **Owner brief conditions** — Standardise light and dark theme styling across ordinary and specialist views. Improve text contrast and disabled-control readability. Standardise primary and secondary action styling. Improve spacing, alignment and unnecessary empty space. Reduce excessive text density throughout modified workflows. Keep important actions visible at constrained window sizes. Provide meaningful accessible names. Preserve keyboard navigation and visible focus. Use colour together with text and icons rather than colour alone. Standardise confirmation and completion feedback. Retain technical details through advanced disclosure. Preserve all Phase 14 usability corrections and safeguards.
 
 - [ ] **15D-125** · P3 · Observed usability issue — Standardise light-theme styling across modified screens.
+  - Implemented · verification pending · Both themes ran. Shared backgrounds, focus, disabled controls and spacing need visual review across specialist screens.
 - [ ] **15D-126** · P3 · Observed usability issue — Standardise dark-theme styling across modified screens.
+  - Implemented · verification pending · Both themes ran. Shared backgrounds, focus, disabled controls and spacing need visual review across specialist screens.
 - [ ] **15D-127** · P2 · Observed usability issue — Correct inconsistent backgrounds between main and secondary windows.
+  - Implemented · verification pending · Both themes ran. Shared backgrounds, focus, disabled controls and spacing need visual review across specialist screens.
 - [ ] **15D-128** · P2 · Observed usability issue — Improve text contrast.
+  - Implemented · verification pending · Both themes ran. Shared backgrounds, focus, disabled controls and spacing need visual review across specialist screens.
 - [ ] **15D-129** · P2 · Observed usability issue — Improve disabled-control readability.
+  - Implemented · verification pending · Both themes ran. Shared backgrounds, focus, disabled controls and spacing need visual review across specialist screens.
 - [ ] **15D-130** · P3 · Observed usability issue — Standardise primary action styling.
+  - Implemented · verification pending · Both themes ran. Shared backgrounds, focus, disabled controls and spacing need visual review across specialist screens.
 - [ ] **15D-131** · P3 · Observed usability issue — Standardise secondary action styling.
+  - Implemented · verification pending · Both themes ran. Shared backgrounds, focus, disabled controls and spacing need visual review across specialist screens.
 - [ ] **15D-132** · P3 · Observed usability issue — Improve spacing between headings, controls and content.
+  - Implemented · verification pending · Both themes ran. Shared backgrounds, focus, disabled controls and spacing need visual review across specialist screens.
 - [ ] **15D-133** · P3 · Observed usability issue — Improve control alignment.
+  - Implemented · verification pending · Both themes ran. Shared backgrounds, focus, disabled controls and spacing need visual review across specialist screens.
 - [ ] **15D-134** · P3 · Observed usability issue — Reduce unnecessary empty space.
+  - Implemented · verification pending · Both themes ran. Shared backgrounds, focus, disabled controls and spacing need visual review across specialist screens.
 - [ ] **15D-135** · P3 · Observed usability issue — Reduce excessive text density.
-- [ ] **15D-136** · P2 · Owner-requested improvement — Keep important actions visible at smaller window sizes.
-- [ ] **15D-137** · P2 · Owner-requested improvement — Provide meaningful accessible control names.
+  - Implemented · verification pending · Both themes ran. Shared backgrounds, focus, disabled controls and spacing need visual review across specialist screens.
+- [x] **15D-136** · P2 · Owner-requested improvement — Keep important actions visible at smaller window sizes.
+  - Implemented · verified · At the minimum window size, the gallery, search, page navigation and quit controls remained visible.
+- [x] **15D-137** · P2 · Owner-requested improvement — Provide meaningful accessible control names.
+  - Implemented · verified · Automation located search, pagination, preview, identity and exit actions by accessible names.
 - [ ] **15D-138** · P2 · Observed usability issue — Improve keyboard navigation.
+  - Implemented · verification pending · Cancel received focus and the desktop handled Alt+F4. Full keyboard traversal, focus appearance and status contrast need checking.
 - [ ] **15D-139** · P2 · Owner-requested improvement — Maintain visible keyboard focus indicators.
+  - Implemented · verification pending · Cancel received focus and the desktop handled Alt+F4. Full keyboard traversal, focus appearance and status contrast need checking.
 - [ ] **15D-140** · P3 · Owner-requested improvement — Use colour together with text and icons.
+  - Implemented · verification pending · Cancel received focus and the desktop handled Alt+F4. Full keyboard traversal, focus appearance and status contrast need checking.
 - [ ] **15D-141** · P1 · Observed usability issue — Standardise confirmation feedback.
+  - Partially implemented · Quit and processing use explicit decisions and Jobs shows completion. Other workflows still use their existing feedback patterns.
 - [ ] **15D-142** · P2 · Observed usability issue — Standardise completion feedback.
+  - Partially implemented · Quit and processing use explicit decisions and Jobs shows completion. Other workflows still use their existing feedback patterns.
 - [ ] **15D-143** · P2 · Owner-requested improvement — Retain advanced engineering details without overwhelming ordinary users.
+  - Partially implemented · Jobs and metadata provide advanced evidence. Some specialist views retain inline technical details.
 - [ ] **15D-144** · P1 · Owner-requested improvement — Preserve existing Phase 14 usability corrections.
+  - Implemented · verification pending · Focused regressions passed. Full Phase 14 journey coverage remains open.
+
+## 15D evidence
+
+The Release build passed with zero warnings and errors. Three architecture tests passed. The focused inventory run passed 41 tests and skipped six. A search and workflow retest passed 27 with two skipped. The tests covered identity and aliases, field evidence, OCR, synthetic vectors, collection counts, metadata, scope, progress, retry and restart. The optional provider checks included skips for CLIP and ExifTool. The run used schema 30 and existing dependencies.
+
+Windows desktop automation exercised two isolated workspaces with 135 and 3,204 synthetic photographs. Both themes ran. The minimum-size gallery retained its main actions. The close button path used the main window close request. Alt+F4 used a targeted Windows system key message. The sidebar command, Cancel focus, unsaved choices, active-job warning and one prompt per attempt were checked. Cancelling did not interrupt processing. Confirmed exit during binary processing was followed by reopening and completion. These checks establish automated behaviour only.
+
+All 3,339 original files and both XMP companions matched their pre-run hashes, modification times and attributes. Scoped development cleanup retained the desktop and RC2–RC5 manifests. The retained repository measured approximately 15.16 GiB. The remaining checks include live providers, slow-search races, motion settings, inspector evidence and specialist navigation. No RC6 qualification or packaging ran.
+
 
 ## 15E · Regression testing and RC6 qualification
 

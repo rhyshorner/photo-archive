@@ -22,13 +22,16 @@
       <Grid Grid.Column="1" RowDefinitions="Auto,*,Auto" RowSpacing="10">
         <StackPanel Spacing="5">
           <TextBlock x:Name="Outcome" FontWeight="SemiBold" FontSize="21" TextWrapping="Wrap"/>
+          <TextBlock x:Name="Elapsed" Classes="muted" TextWrapping="Wrap"/>
+          <ProgressBar x:Name="Overall" Height="6" AutomationProperties.Name="Completed operations"/>
           <local:SetupActivity x:Name="Current"/>
         </StackPanel>
-        <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+        <ScrollViewer x:Name="JobScroll" Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
           <StackPanel Spacing="10" Margin="0,0,8,0">
             <TextBlock x:Name="Totals" TextWrapping="Wrap"/>
             <TextBlock x:Name="Advice" TextWrapping="Wrap" Classes="muted"/>
             <WrapPanel x:Name="Actions" ItemSpacing="8" LineSpacing="6"/>
+            <Button x:Name="Results" Content="View results" Classes="accent" Click="ViewResults"/>
             <StackPanel x:Name="Sequence" Spacing="8"/>
             <Expander x:Name="Details" Header="Advanced diagnostics" HorizontalAlignment="Stretch">
               <SelectableTextBlock x:Name="Diagnostics" TextWrapping="Wrap"/>

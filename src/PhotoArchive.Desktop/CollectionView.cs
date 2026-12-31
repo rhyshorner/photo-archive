@@ -151,7 +151,7 @@ internal sealed class CollectionView : UserControl, IDisposable
 
     public async Task ActivateAsync()
     {
-        if (detail is not null) return;
+        if (detail is not null) { gallery?.SyncPageSize(); return; }
         await LoadAsync(restore: true);
     }
 
@@ -254,8 +254,8 @@ internal sealed class CollectionView : UserControl, IDisposable
                 token.ThrowIfCancellationRequested();
                 foreach (var item in result.Items) AddCollection(item, token);
                 next.IsVisible = result.More;
-                if (queue is not null && result.Items.Count > 0)
-                    range.Text = $"{page + 1}–{page + result.Items.Count}" + (words.Length == 0 ? $" of {queue.Named:N0}" : " matching");
+                if (result.Items.Count > 0)
+                    range.Text = $"{page + 1}–{page + result.Items.Count} of {result.Total:N0}";
             }
             previous.IsVisible = offset > 0;
             message.IsVisible = !string.IsNullOrWhiteSpace(message.Text);
@@ -308,7 +308,8 @@ internal sealed class CollectionView : UserControl, IDisposable
         };
         var count = item.Count == 1 ? "1 photograph" : $"{item.Count:N0} photographs";
         if (item.AwaitingReview > 0) count += $" · {item.AwaitingReview:N0} to review";
-        var dates = item.FirstDate is null ? "Date unknown" : PhotoGallery.DateLabel(item.FirstDate);
+        var dates = item.FirstDate is null && item.Cover?.Metadata == Application.Metadata.MetadataStatus.Pending
+            ? "Date not yet checked" : PhotoGallery.DateLabel(item.FirstDate);
         if (item.LastDate is not null && PhotoGallery.DateLabel(item.LastDate) != dates)
             dates += " – " + PhotoGallery.DateLabel(item.LastDate);
         var heading = Label(item.Name, "");
@@ -317,7 +318,7 @@ internal sealed class CollectionView : UserControl, IDisposable
         var side = kind == CollectionKind.People ? thumbnail : 156;
         var image = new Image { Height = side, Stretch = Stretch.Uniform };
         var placeholder = Label(item.Cover is null ? "No photographs yet" :
-            item.Cover.Availability == FileAvailability.Present ? "Loading preview…" : "Photograph unavailable");
+            item.Cover.Availability == FileAvailability.Present ? "Loading preview…" : item.Cover.Name + "\nPhotograph unavailable");
         var card = new StackPanel { Width = kind == CollectionKind.People ? side + 36 : 226, Spacing = 6, Children = {
             new Border { CornerRadius = new CornerRadius(6), ClipToBounds = true, Height = side,
                 Child = new Grid { Children = { image, placeholder } } }, heading, Label(count) } };
@@ -442,7 +443,7 @@ internal sealed class CollectionView : UserControl, IDisposable
         catch (OperationCanceledException) { }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InventoryPolicyException or Microsoft.Data.Sqlite.SqliteException)
         {
-            if (!token.IsCancellationRequested) placeholder.Text = "Preview unavailable";
+            if (!token.IsCancellationRequested) placeholder.Text = (photograph is null ? "" : photograph.Name + "\n") + "Preview unavailable";
         }
     }
 

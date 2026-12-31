@@ -20,4 +20,6 @@ There are three places information can live.
 
 **Metadata** means information about a photograph, such as its date, camera, title or location. Confirming a description privately and publishing it are separate actions. Face comparison data stays private. Review names and locations carefully before publishing them.
 
+To close a preview, choose **Back to gallery** or press Esc. To leave PhotoArchive, choose **Quit PhotoArchive**, close the main window or press Alt+F4. The confirmation warns about active jobs and unsaved choices. **Cancel** keeps the workspace open and jobs running. After quitting during processing, reopen the same workspace and check **Jobs** for recovery.
+
 [Previous](README.md) · [Contents](README.md) · [Next](02-installation.md)

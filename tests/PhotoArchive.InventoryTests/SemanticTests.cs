@@ -1,5 +1,6 @@
 using PhotoArchive.Application.Inventory;
 using PhotoArchive.Application.Semantics;
+using PhotoArchive.Application.Discovery;
 using Xunit;
 
 namespace PhotoArchive.InventoryTests;
@@ -51,6 +52,12 @@ public sealed class SemanticTests
         var second = targets.Single(t => t.RelativePath.StartsWith("outside/", StringComparison.Ordinal));
         Assert.True(fixture.Store.SaveSemantic(lease, first, Space, new string('a', 64), [1, 0, 0]));
         Assert.True(fixture.Store.SaveSemantic(lease, second, Space, new string('b', 64), [0, 1, 0]));
+        var ranked = fixture.Store.SearchPhotos(new(Size: 1), new(Space, [1, 0, 0]));
+        Assert.Equal(2, ranked.Total);
+        Assert.True(ranked.More);
+        Assert.Equal("Stronger visual similarity", Assert.Single(ranked.Items).Match);
+        Assert.Equal("Weak visual similarity", Assert.Single(fixture.Store.SearchPhotos(new(Size: 1, Offset: 1),
+            new(Space, [1, 0, 0])).Items).Match);
         Assert.NotNull(fixture.Store.ReusableSemantic(Space, new string('a', 64)));
         Assert.Equal(new string('a',64),fixture.Store.CurrentSemanticInput(first.OccurrenceId,Space)!.Value.Identity);
         Assert.Null(fixture.Store.CurrentSemanticInput(first.OccurrenceId,Space with {Preprocessing="changed"}));

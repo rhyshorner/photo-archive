@@ -26,8 +26,16 @@
         <TextBox x:Name="SearchText" PlaceholderText="Search names, filenames and descriptions"
                  AutomationProperties.Name="Search photographs" MaxLength="512" />
         <ComboBox x:Name="Mode" Grid.Column="1" SelectedIndex="0" AutomationProperties.Name="Search mode">
-          <ComboBoxItem>Text</ComboBoxItem>
+          <ComboBoxItem>All text</ComboBoxItem>
           <ComboBoxItem>Visual meaning</ComboBoxItem>
+          <ComboBoxItem>Confirmed people</ComboBoxItem>
+          <ComboBoxItem>Filenames</ComboBoxItem>
+          <ComboBoxItem>Folders</ComboBoxItem>
+          <ComboBoxItem>Titles and descriptions</ComboBoxItem>
+          <ComboBoxItem>Keywords</ComboBoxItem>
+          <ComboBoxItem>Text in photographs (OCR)</ComboBoxItem>
+          <ComboBoxItem>Camera</ComboBoxItem>
+          <ComboBoxItem>Observed metadata</ComboBoxItem>
         </ComboBox>
         <Button Grid.Column="2" x:Name="Search" Content="Search photos" Classes="accent" />
       </Grid>
@@ -84,6 +92,8 @@
                                  HorizontalAlignment="Center" VerticalAlignment="Center" Classes="muted" />
                     </Grid>
                   </Border>
+                  <TextBlock Text="{Binding Photo.Match}" IsVisible="{Binding Photo.Match, Converter={x:Static ObjectConverters.IsNotNull}}"
+                             TextTrimming="CharacterEllipsis" Foreground="{DynamicResource LibraryAccent}" Margin="3,0" />
                   <TextBlock Text="{Binding Caption}" TextTrimming="CharacterEllipsis" Classes="muted" Margin="3,0" />
                   <TextBlock Text="{Binding Photo.ProcessingIssue}" IsVisible="{Binding Photo.ProcessingIssue, Converter={x:Static ObjectConverters.IsNotNull}}"
                              TextWrapping="Wrap" Classes="muted" Margin="3,0" />
@@ -170,7 +180,7 @@
     </Grid>
     <Grid x:Name="Detail" IsVisible="False" RowDefinitions="Auto,*" RowSpacing="12">
       <WrapPanel ItemSpacing="8" LineSpacing="6">
-        <Button x:Name="Back" Content="Back to gallery" />
+        <Button x:Name="Back" Content="Back to gallery" AutomationProperties.Name="Close preview and return to gallery" ToolTip.Tip="Close preview (Esc)" />
         <Button x:Name="PriorPhoto" Content="Previous photograph" />
         <Button x:Name="NextPhoto" Content="Next photograph" />
         <Button x:Name="DetailSimilar" Content="Find similar photographs" />
@@ -186,8 +196,11 @@
         <ScrollViewer Grid.Column="1" x:Name="DetailsScroll" HorizontalScrollBarVisibility="Disabled">
           <StackPanel Spacing="10" Margin="0,0,8,0">
             <TextBlock x:Name="FileName" Classes="section detail" />
+            <TextBlock x:Name="MatchReason" Classes="detail" Foreground="{DynamicResource LibraryAccent}" />
+            <TextBlock x:Name="FolderInfo" Classes="detail muted" />
             <TextBlock x:Name="Information" Classes="detail" />
             <TextBlock x:Name="Warnings" Classes="detail" Foreground="{DynamicResource LibraryAccent}" />
+            <Button x:Name="Conflicts" Content="Compare conflicting observations" IsVisible="False" />
             <WrapPanel x:Name="PreviewActions" ItemSpacing="6" LineSpacing="6" IsVisible="False">
               <Button x:Name="RetryPreview" Content="Retry preview"/>
               <Button x:Name="SourceInfo" Content="Source information"/>

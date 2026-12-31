@@ -33,6 +33,40 @@ public sealed class CompletionDiscoveryTests
     }
 
     [Fact]
+    public async Task Confirmed_search_distinguishes_paths_aliases_and_private_review_text()
+    {
+        using var fixture = new Fixture();
+        var (source, files) = await Seed(fixture);
+        var store = fixture.Store;
+        var person = store.SaveNamedPerson(new(Guid.NewGuid(), "Rowan", ["Ro"]));
+        var face = store.IdentityFaces().First();
+        store.ReviewFaces([new(face.Face, face.DecisionVersion)], person.Id);
+        var folder = Directory.CreateDirectory(Path.Combine(fixture.Archive, "Rowan"));
+        File.Copy(Path.Combine(fixture.Archive, "one.png"), Path.Combine(folder.FullName, "tree.png"));
+        store.Enqueue(source);
+        while (await fixture.Worker(files).RunNextAsync()) { }
+
+        var broad = store.SearchPhotos(new(Text: "rOwAn", Size: 1));
+        Assert.Equal(2, broad.Total);
+        Assert.True(broad.More);
+        var path = Assert.Single(store.SearchPhotos(new(Text: "Rowan", Field: SearchField.Folder)).Items);
+        Assert.Equal("Folder", path.Match);
+        var confirmed = Assert.Single(store.SearchPhotos(new(Text: "ROWAN", Field: SearchField.ConfirmedPeople)).Items);
+        Assert.Equal(face.Photograph, confirmed.Id);
+        Assert.Equal("Confirmed person", confirmed.Match);
+        Assert.Equal(confirmed.Id, Assert.Single(store.SearchPhotos(new(Text: "Ro", Field: SearchField.ConfirmedPeople)).Items).Id);
+        Assert.Empty(store.SearchPhotos(new(Text: "tree.png", Field: SearchField.ConfirmedPeople)).Items);
+        Assert.Equal(path.Id, Assert.Single(store.SearchPhotos(new(Text: "TREE.PNG", Field: SearchField.Filename)).Items).Id);
+
+        store.SaveReviewedDescription(new(path.Id, path.Revision, 0, "Rowan", "On holiday", ["coast"], "human", fixture.Clock.GetUtcNow()));
+        Assert.Equal("Reviewed title or description", Assert.Single(store.SearchPhotos(new(Text: "Holiday", Field: SearchField.Description)).Items).Match);
+        Assert.Equal("Reviewed description", Assert.Single(store.SearchPhotos(new(Text: "holiday")).Items).Match);
+        Assert.Equal("Reviewed keywords", Assert.Single(store.SearchPhotos(new(Text: "Coast", Field: SearchField.Keywords)).Items).Match);
+        Assert.Empty(store.SearchPhotos(new(Text: "Rowan", Field: SearchField.Keywords)).Items);
+        Assert.Equal(confirmed.Id, Assert.Single(store.SearchPhotos(new(Text: "Rowan", Field: SearchField.ConfirmedPeople)).Items).Id);
+    }
+
+    [Fact]
     public async Task Human_identity_group_confirmation_correction_merge_archive_search_and_stale_fencing()
     {
         using var f = new Fixture(); var (source, files) = await Seed(f); var store = f.Store;
@@ -147,7 +181,12 @@ public sealed class CompletionDiscoveryTests
         using var f = new Fixture(); var (source, files) = await Seed(f); var store = f.Store;
         var photos = store.SearchPhotos(new(Sort: PhotoSort.Name)).Items;
         Metadata(f, photos[0].Id, "2026-01-01T10:00:00", "red bicycle"); Metadata(f, photos[1].Id, "2026-01-01T10:30:00", "blue bicycle"); Metadata(f, photos[2].Id, "2026-02-01T10:00:00", "red bicycle");
-        Assert.Equal(2, store.SearchPhotos(new(Text: "red bicycle")).Items.Count);
+        var captions = store.SearchPhotos(new(Text: "red bicycle"));
+        Assert.Equal(2, captions.Items.Count);
+        Assert.All(captions.Items, item => Assert.Equal("Observed caption", item.Match));
+        Assert.All(store.SearchPhotos(new(Text: "RED Bicycle", Field: SearchField.Description)).Items,
+            item => Assert.Equal("Observed title or description", item.Match));
+        Assert.Equal(3, store.SearchPhotos(new(Text: "synthetic", Field: SearchField.Camera)).Total);
         var hit = Assert.Single(store.SearchPhotos(new(Text: "red bicycle", From: new(2026, 1, 1), Through: new(2026, 1, 31), Source: source, Camera: "synthetic")).Items); Assert.Equal(photos[0].Id, hit.Id);
         var page = store.SearchPhotos(new(Text: "bicycle", Size: 1, Sort: PhotoSort.Name)); Assert.True(page.More); Assert.NotEqual(page.Items[0].Id, store.SearchPhotos(new(Text: "bicycle", Size: 1, Offset: 1, Sort: PhotoSort.Name)).Items[0].Id);
         var album=store.SaveAlbum(new VirtualAlbum(Guid.NewGuid(),"Fixture album"));store.AddToAlbum(album.Id,[photos[0],photos[1]]);

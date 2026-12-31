@@ -24,9 +24,11 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
         public double Height => Math.Round((Width - 12) * 0.73);
         public string PreviewName => $"Preview: {Photo.Name}";
         public string Tooltip => $"{Photo.Name}\n{Photo.Source} · {Photo.Path}" +
+            (Photo.Match is { } reason ? "\nMatched · " + reason : "") +
             (Photo.ProcessingIssue is { } issue ? "\n" + issue : "");
         public string Caption => Photo.Availability == FileAvailability.Present
-            ? DateLabel(Photo.CaptureDate) : AvailabilityLabel(Photo.Availability);
+            ? Photo.CaptureDate is null ? $"{Photo.Name} · {DateFor(Photo)}" : DateLabel(Photo.CaptureDate)
+            : AvailabilityLabel(Photo.Availability);
         public string PreviewStatus { get; private set; } = photo.Availability == FileAvailability.Present
             ? "Loading preview…" : photo.Name + "\n" + AvailabilityLabel(photo.Availability);
         public override string ToString() => Photo.Name;
@@ -99,7 +101,8 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
         if (eventId.HasValue) EventChoice.IsVisible = false;
         if (albumId.HasValue) AlbumChoice.IsVisible = false;
         PageSize.ItemsSource = new[] { 30, 60, 100 };
-        PageSize.SelectedIndex = 0;
+        PageSize.SelectedItem = WorkspacePreferences.Active.PhotosPerPage;
+        if (PageSize.SelectedIndex < 0) PageSize.SelectedIndex = 0;
         Availability.ItemsSource = new[] { "Any availability", "Available", "Missing", "Source unavailable", "Previous folder binding" };
         Metadata.ItemsSource = new[] { "Any metadata status" }.Concat(Enum.GetNames<MetadataStatus>()).ToArray();
         ReviewStatus.ItemsSource = new[] { "Any review status" }.Concat(Enum.GetNames<DescriptionReviewState>()).ToArray();
@@ -108,6 +111,10 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
         {
             if (searching) request?.Cancel();
             UpdateMode();
+        };
+        SearchText.TextChanged += (_, _) =>
+        {
+            if (searching) request?.Cancel();
         };
         SearchText.KeyDown += async (_, e) =>
         {
@@ -122,8 +129,11 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
         };
         PageSize.SelectionChanged += async (_, _) =>
         {
-            if (last is not null && PageSize.SelectedItem is int size && size != last.Size)
-                await LoadAsync(reload: true, size: size);
+            if (last is null || PageSize.SelectedItem is not int size || size == last.Size) return;
+            await LoadAsync(reload: true, size: size);
+            if (last.Size != size || disposed) return;
+            try { WorkspacePreferences.Save(main.Model.Workspace, WorkspacePreferences.Active with { PhotosPerPage = size }); }
+            catch (Exception ex) when (IsReadError(ex)) { Summary.Text += " · Could not save page size."; }
         };
         Configure.Click += async (_, _) =>
         {
@@ -161,6 +171,7 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
             ZoomControls.IsVisible = Bounds.Width >= 740 && Bounds.Height >= 500;
             UpdateEditPlacement();
             Heading.IsVisible = Bounds.Width >= 640 || contextual;
+            Mode.MaxWidth = Math.Max(145, Bounds.Width * 0.38);
         };
         Similar.Click += async (_, _) => await CompareAsync(Similar);
         DetailSimilar.Click += async (_, _) => await CompareAsync(DetailSimilar);
@@ -216,6 +227,7 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
         };
         PriorPhoto.Click += async (_, _) => await ShowDetailAsync(detailIndex - 1);
         NextPhoto.Click += async (_, _) => await ShowDetailAsync(detailIndex + 1);
+        Conflicts.Click += async (_, _) => await ShowEvidenceAsync(conflicts: true);
         Advanced.Click += async (_, _) => await ShowEvidenceAsync();
         Identity.Click += async (_, _) => await OpenActionAsync(new NamedPeopleWindow(store, detailPhoto!.Id));
         Review.Click += async (_, _) => await ManageAsync(PhotoAction.Edit);
@@ -251,9 +263,15 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
 
     private Window Owner => (Window)TopLevel.GetTopLevel(this)!;
 
+    internal void SyncPageSize()
+    {
+        if (last is not null && !searching && PageSize.Items.Contains(WorkspacePreferences.Active.PhotosPerPage))
+            PageSize.SelectedItem = WorkspacePreferences.Active.PhotosPerPage;
+    }
+
     public async Task StartAsync()
     {
-        if (await RefreshOptionsAsync()) await LoadAsync();
+        if (await RefreshOptionsAsync() && !searching) await LoadAsync();
         else if (!disposed)
         {
             EmptyTitle.Text = "Library unavailable";
@@ -318,12 +336,24 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
         VisualExplanation.Text = main.Model.Semantic is null
             ? "Visual search needs a local model. Activate it in Components, then process your photographs."
             : VisualAdvice;
-        SearchText.PlaceholderText = visual ? "Describe a scene or subject" : "Search names, filenames and descriptions";
+        SearchText.PlaceholderText = Mode.SelectedIndex switch
+        {
+            1 => "Describe a scene or subject",
+            2 => "Confirmed name or alias",
+            3 => "Filename or extension",
+            4 => "Folder name or relative path",
+            5 => "Title, caption or description",
+            6 => "Enter a keyword",
+            7 => "Words visible in the photograph",
+            8 => "Camera make or model",
+            9 => "Recorded caption, place, creator or other text",
+            _ => "Search names, paths, descriptions and text"
+        };
         Search.IsEnabled = !visual || main.Model.Semantic is not null;
         Sort.IsEnabled = !visual;
     }
 
-    private const string VisualAdvice = "Ranked by approximate visual similarity. Even the closest match may be poor. " +
+    private const string VisualAdvice = "Ranked by approximate visual similarity. Stronger and weak labels use a rough score threshold. Even the closest match may be poor. " +
         "Unsupported or failed images may be missing. Check Jobs for details.";
 
     private void CloseFilters()
@@ -374,7 +404,7 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
         }
         var people = People.SelectedItems!.OfType<NamedPerson>().Select(p => p.Id).ToHashSet();
         if (initialPerson is { } person) people.Add(person);
-        return new(Mode.SelectedIndex == 0 ? SearchText.Text ?? "" : "", PathFilter.Text ?? "", Ocr.Text ?? "",
+        return new(Mode.SelectedIndex != 1 ? SearchText.Text ?? "" : "", PathFilter.Text ?? "", Ocr.Text ?? "",
             SelectedId(SourceChoice), FromDate.SelectedDate is { } f ? DateOnly.FromDateTime(f.Date) : null,
             ThroughDate.SelectedDate is { } t ? DateOnly.FromDateTime(t.Date) : null, Camera.Text ?? "",
             people.ToArray(), initialPlace ?? SelectedId(PlaceChoice),
@@ -383,14 +413,15 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
             Metadata.SelectedIndex > 0 ? (MetadataStatus)(Metadata.SelectedIndex - 1) : null,
             (PhotoSort)Sort.SelectedIndex, Size: (int)PageSize.SelectedItem!,
             Review: ReviewStatus.SelectedIndex > 0 ? (DescriptionReviewState)(ReviewStatus.SelectedIndex - 1) : null,
-            Album: initialAlbum ?? SelectedId(AlbumChoice), Location: location, Pack: pack, AffectedWorkflow: affectedWorkflow);
+            Album: initialAlbum ?? SelectedId(AlbumChoice), Location: location, Pack: pack, AffectedWorkflow: affectedWorkflow,
+            Field: Mode.SelectedIndex < 2 ? SearchField.All : (SearchField)(Mode.SelectedIndex - 1));
     }
 
     private string FilterLabels(PhotoQuery query, string? visual)
     {
         var labels = new List<string>();
         if (visual is not null) labels.Add($"Visual meaning · {visual}");
-        if (!string.IsNullOrWhiteSpace(query.Text)) labels.Add($"Text · {query.Text}");
+        if (!string.IsNullOrWhiteSpace(query.Text)) labels.Add($"{((ComboBoxItem)Mode.SelectedItem!).Content} · {query.Text}");
         foreach (var box in new[] { SourceChoice, PlaceChoice, EventChoice, AlbumChoice, Availability, Metadata, ReviewStatus })
             if (box.IsVisible && box.SelectedIndex > 0) labels.Add(box.SelectedItem!.ToString()!);
         labels.AddRange(People.SelectedItems!.OfType<NamedPerson>().Select(p => p.Name));
@@ -406,7 +437,7 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
     public async Task RefreshAsync()
     {
         if (last is null || disposed || searching) return;
-        if (await RefreshOptionsAsync()) await LoadAsync(reload: true);
+        if (await RefreshOptionsAsync() && !searching) await LoadAsync(reload: true);
     }
 
     private async Task LoadAsync(int direction = 0, bool reload = false, int? offset = null, int? size = null)
@@ -425,12 +456,21 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
         }
         catch (Exception e) when (e is ArgumentException or FormatException or OverflowException)
         {
+            request?.Cancel();
             Summary.Text = "Check the dates and coordinate bounds, then try again.";
             return;
         }
         var visual = reuse ? visualText : Mode.SelectedIndex == 1 ? SearchText.Text?.Trim() ?? "" : null;
+        if (!reuse && query.Field != SearchField.All && string.IsNullOrWhiteSpace(query.Text))
+        {
+            request?.Cancel();
+            Summary.Text = SearchText.PlaceholderText + " · Enter a search term or clear filters.";
+            SearchText.Focus();
+            return;
+        }
         if (visual is not null && (visual.Length == 0 || main.Model.Semantic is null))
         {
+            request?.Cancel();
             Summary.Text = "Enter a description and check that a local model is available.";
             return;
         }
@@ -447,7 +487,10 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
         var token = request.Token;
         Previous.IsEnabled = Next.IsEnabled = PageSize.IsEnabled = false;
         Cancel.IsVisible = true;
-        Summary.Text = "Searching your library…";
+        Summary.Text = "Searching photographs…";
+        Cards.IsVisible = Empty.IsVisible = false;
+        var scroll = Cards.Scroll as ScrollViewer;
+        var savedOffset = scroll?.Offset;
         try
         {
             var semantic = reuse ? similarity : null;
@@ -460,7 +503,7 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
             var page = await Task.Run(() => store.SearchPhotos(pageQuery, semantic, token), token);
             if (reload && page.Items.Count == 0 && query.Offset > 0)
             {
-                query = query with { Offset = Math.Max(0, query.Offset - query.Size) };
+                query = query with { Offset = 0 };
                 page = await Task.Run(() => store.SearchPhotos(query, semantic, token), token);
             }
             token.ThrowIfCancellationRequested();
@@ -482,11 +525,15 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
             visualText = visual;
             FilterSummary.Text = labels;
             Active.IsVisible = !string.IsNullOrEmpty(labels);
-            Sort.IsEnabled = semantic is null && Mode.SelectedIndex == 0;
+            Sort.IsEnabled = semantic is null && Mode.SelectedIndex != 1;
             changingPage = true;
             ClearCards(keepDetail: valid && reload && detailPhoto is not null);
             visible = page.Items.Select(hit => new Card(hit, CardWidth())).ToArray();
             Cards.ItemsSource = visible;
+            Cards.IsVisible = true;
+            if (reload && !size.HasValue && !offset.HasValue && savedOffset is { } origin && scroll is not null)
+                Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (!token.IsCancellationRequested) scroll.Offset = origin; },
+                    Avalonia.Threading.DispatcherPriority.Loaded);
             foreach (var card in visible.Where(c => retained.ContainsKey(c.Photo.Id))) Cards.SelectedItems!.Add(card);
             changingPage = searching = false;
             Cards.IsEnabled = SelectAll.IsEnabled = true;
@@ -507,19 +554,20 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
             EmptyTitle.Text = AddFolder.IsVisible ? "Your photograph library" : contextual || Active.IsVisible ? "No matches" : "No photographs yet";
             EmptyMessage.Text = AddFolder.IsVisible ? "Choose a folder to browse photographs in their original location."
                 : semantic is not null ? "No indexed photographs match these filters. Review indexing or clear filters."
-                : Active.IsVisible ? "Try different words or clear your filters."
+                : query.Field == SearchField.ConfirmedPeople ? "Try a confirmed name or alias. Review faces in People to confirm more photographs."
+                : Active.IsVisible ? "Try another search mode, fewer words or clear your filters."
                 : location == LocationScope.Recorded ? "No plottable recorded GPS. Return to Places to check unknown references, conflicting records and photos awaiting processing."
                 : affectedWorkflow.HasValue ? "No matching revisions remain. Changed photographs may no longer match these results."
                 : contextual ? "There are no photographs in this collection yet."
                 : "Check Jobs for scan progress or choose a folder to process.";
             var end = query.Offset + visible.Length;
-            var total = page.More && !Active.IsVisible && !contextual ? main.Model.Overview.Candidates : end;
             var result = visible.Length == 0 ? "0 photographs"
-                : !page.More && end == 1 ? "1 photograph"
-                : $"Page {query.Offset / query.Size + 1:N0} · Showing {query.Offset + 1:N0}–{end:N0}" +
-                  (page.More && total <= end ? " photographs" : $" of {Math.Max(end, total):N0} photographs");
+                : $"Showing {query.Offset + 1:N0}–{end:N0} of {page.Total:N0} photographs";
             if (page.More && !hasNext) result += " · Narrow filters to continue";
-            if (semantic is not null) result += " · Up to 100 closest matches";
+            if (semantic is not null && page.Total > 100) result += " · Best 100 ranked";
+            ToolTip.SetTip(Summary, explanation);
+            if (query.Field == SearchField.All && query.Text.Trim().Length > 0)
+                result += " · Only confirmed person matches establish identity";
             var missing = visible.Count(c => c.Photo.Availability != FileAvailability.Present);
             if (missing > 0) result += $" · {missing} unavailable";
             position = result;
@@ -537,7 +585,7 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
         {
             if (!token.IsCancellationRequested)
             {
-                Summary.Text = "Search unavailable. Check your filters and local components and try again.";
+                Summary.Text = "Search unavailable. Check filters and local components. " + (last is null ? "" : "Previous results · " + position);
                 if (last is null) EmptyTitle.Text = "Could not open your photographs";
             }
         }
@@ -547,6 +595,8 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
             {
                 if (searching)
                 {
+                    Cards.IsVisible = true;
+                    Empty.IsVisible = visible.Length == 0;
                     searching = false;
                     Cards.IsEnabled = SelectAll.IsEnabled = true;
                     UpdateSelection();
@@ -558,7 +608,7 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
                 Next.IsEnabled = hasNext;
                 if (token.IsCancellationRequested)
                 {
-                    Summary.Text = "Search cancelled.";
+                    Summary.Text = "Search cancelled. " + (last is null ? "" : "Previous results · " + position);
                     foreach (var card in visible.Where(c => c.Image is null && c.Photo.Availability == FileAvailability.Present))
                         card.SetPreview(null);
                 }
@@ -705,11 +755,10 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
         else
         {
             await RefreshAsync();
-            if (Cards.SelectedItem is Card card) Cards.ScrollIntoView(card);
         }
     }
 
-    private async Task ShowEvidenceAsync(bool locationReview = false)
+    private async Task ShowEvidenceAsync(bool locationReview = false, bool conflicts = false)
     {
         var hit = detailPhoto!;
         var token = previewRequest!.Token;
@@ -728,6 +777,7 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
                 hit.Availability.ToString(), hit.Metadata, ""), data.Metadata, data.Description, data.Ocr,
                 data.Geography, data.Enrichment, data.Temporal, store, () => geocoder?.Availability.Identity);
             if (locationReview) inspector.ShowLocationReview();
+            if (conflicts) inspector.ShowConflicts();
             await OpenActionAsync(inspector);
         }
         catch (Exception error) when (IsReadError(error))
@@ -746,6 +796,8 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
         image?.Dispose();
     }
 
+    private Avalonia.Vector? galleryOffset;
+
     private void BackToGallery()
     {
         selectionVersion++;
@@ -753,9 +805,10 @@ internal sealed partial class PhotoGallery : UserControl, IDisposable
         ClearPreview();
         Detail.IsVisible = false;
         Browse.IsVisible = true;
-        if (Cards.SelectedItem is Card card)
+        if (Cards.SelectedItem is Card)
         {
-            Cards.ScrollIntoView(card);
+            if (Cards.Scroll is ScrollViewer scroll && galleryOffset is { } origin)
+                Avalonia.Threading.Dispatcher.UIThread.Post(() => scroll.Offset = origin, Avalonia.Threading.DispatcherPriority.Loaded);
             if (Inspect.Focus(NavigationMethod.Tab)) return;
         }
         if (ShowSelection.IsVisible) ShowSelection.Focus(NavigationMethod.Tab);

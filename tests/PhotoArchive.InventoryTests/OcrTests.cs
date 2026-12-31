@@ -77,6 +77,10 @@ public sealed class OcrTests
         Assert.Equal(1, provider.Calls);
         var first = Assert.Single(fixture.Store.SearchOcr("Australia Zoo", source.Id, "selected"));
         Assert.NotNull(fixture.Store.ReadOcr(first.Occurrence));
+        var ocrHit = Assert.Single(fixture.Store.SearchPhotos(new(Text: "australia zoo",
+            Field: PhotoArchive.Application.Discovery.SearchField.Ocr)).Items);
+        Assert.Equal(first.Occurrence, ocrHit.Id);
+        Assert.Equal("Text in photograph", ocrHit.Match);
         Assert.Empty(fixture.Store.SearchOcr("Australia Zoo", folder: "selected/nested"));
         Assert.Equal(1, fixture.Store.OcrCounts().Complete);
         job = fixture.Store.EnqueueProcessing(source.Id, scope with { Recursive = true }, false, false, false, false,

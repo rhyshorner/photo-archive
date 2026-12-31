@@ -1,5 +1,13 @@
 # PhotoArchive programme checkpoint
 
+## Phase 15D · Search, processing and navigation · 31 December 2026
+
+The [master checklist](phase-15-master-checklist.md#15d-evidence) records 74 verified entries, 62 implemented with verification pending and eight partial. Overall verification stands at 247 of 412. The baseline was `fc0020d` with schema 30. The earlier 25 open entries retain their evidence.
+
+Search now distinguishes confirmed people from textual mentions. The gallery shows match evidence and totals, remembers page size and restores navigation context. Processing uses the last discovery scope, discloses exclusions and asks for explicit approval. Jobs show elapsed time and separate operation progress. Main-window exit requires confirmation.
+
+Release and three architecture tests passed. Focused tests passed 41 with six skipped. Desktop automation exercised both themes, search, paging, inspection, processing preparation, navigation and exit. Restart recovered an interrupted job. Synthetic photographs and XMP files retained their hashes. Open checks include live components, reduced motion, inspector conflicts and broader specialist navigation. RC6 qualification remains pending.
+
 ## Phase 15C · People and identity management · 31 December 2026
 
 The [master checklist](phase-15-master-checklist.md#15c-evidence) records 85 implemented changes and 76 verified entries for Phase 15C. Overall coverage is 173 of 412. The 16 earlier outstanding items remain open. The baseline was clean at `93f2d31`.
@@ -22,7 +30,7 @@ The [Phase 15 master checklist](phase-15-master-checklist.md) tracks 412 require
 
 Bounded JPEG analysis supports the synthetic 50-megapixel case. Schema 29 separates reduced fingerprints from exact matches and records the prior operation for targeted retry. Release built with zero warnings and errors. Three architecture tests, focused regression retests and local provider checks passed. The [development desktop](../src/PhotoArchive.Desktop/bin/Release/net10.0/PhotoArchive.Desktop.exe) remains available. RC2–RC5 manifests matched after scoped cleanup.
 
-Phase 15B covers setup, components and local AI. Phase 15C covers people and identity review. Phase 15D covers search, processing, navigation and accessibility. Phase 15E covers RC6 qualification and preparation for a fresh manual owner trial. These stages remain pending. RC5 remains the qualified private evaluation release.
+Phase 15B covers setup, components and local AI. Phase 15C covers people and identity review. Phase 15D covers search, processing, navigation and accessibility. Phase 15E covers RC6 qualification and preparation for a fresh manual owner trial. Phase 15E remains pending. RC5 remains the qualified private evaluation release.
 
 ## Phase 14E · Integrated qualification and Engineering RC5 · 30 December 2026
 
