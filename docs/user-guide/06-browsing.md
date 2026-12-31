@@ -1,5 +1,7 @@
 # 6. Browse and inspect photographs
 
+The workspace remembers the selected sort order and photographs per page when you reopen it.
+
 The gallery presents photographs with catalogue information. Inspection helps you check an image before naming a person, correcting text or preparing a publication.
 
 1. Open **All photographs** from the sidebar.
