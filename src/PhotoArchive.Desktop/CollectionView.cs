@@ -2,12 +2,14 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.VisualTree;
 using Avalonia.Data;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using PhotoArchive.Application.Discovery;
 using PhotoArchive.Application.Inventory;
+using PhotoArchive.Application.Faces;
 using PhotoArchive.Infrastructure.Inventory;
 
 namespace PhotoArchive.Desktop;
@@ -36,6 +38,13 @@ internal sealed class CollectionView : UserControl, IDisposable
     private Control? detail;
     private int offset;
     private bool groups;
+    private bool peopleOpened;
+    private int thumbnail = 164;
+    private readonly ComboBox filter = new() { ItemsSource = new[] { "Awaiting review", "Reviewed", "All" }, SelectedIndex = 0 };
+    private readonly TextBlock range = Label("");
+    private readonly WrapPanel peopleTools = new() { ItemSpacing = 6, LineSpacing = 4 };
+    private readonly TextBlock outstanding = Label("");
+    private Vector savedPosition;
     private bool disposed;
     private string? pack;
 
@@ -65,9 +74,16 @@ internal sealed class CollectionView : UserControl, IDisposable
         switch (kind)
         {
             case CollectionKind.People:
+                search.PlaceholderText = "Find a person";
+                AutomationProperties.SetName(search, "Find a person");
+                AutomationProperties.SetName(filter, "Review filter");
+                filter.SelectionChanged += async (_, _) => await FindAsync();
+                peopleTools.Children.AddRange([filter, outstanding,
+                    Action("Smaller thumbnails", () => ResizePeople(-24)), Action("Larger thumbnails", () => ResizePeople(24))]);
                 browse.Click += async (_, _) => await SwitchPeopleAsync(false);
                 suggested.Click += async (_, _) => await SwitchPeopleAsync(true);
                 actions.Children.AddRange([browse, suggested, Action("Manage identities", () => ShowAsync(new NamedPeopleWindow(store))),
+                    Action("Discover recurring people", () => ShowAsync(new PeopleWindow(store))),
                     Action("Faces awaiting review", () => ShowAsync(new PeopleWindow(store, awaitingReview: true)))]);
                 break;
             case CollectionKind.Places:
@@ -98,10 +114,11 @@ internal sealed class CollectionView : UserControl, IDisposable
                 return Task.CompletedTask;
             }));
         var top = new StackPanel { Spacing = 9, Children = { heading, actions, explanation, searchRow, feedback } };
+        if (kind == CollectionKind.People) top.Children.Add(peopleTools);
         explanation.IsVisible = !string.IsNullOrEmpty(explanation.Text);
         var body = new StackPanel { Spacing = 12, Children = { message, cards } };
         scroll.Content = body;
-        var pagination = new WrapPanel { ItemSpacing = 8, Children = { previous, next } };
+        var pagination = new WrapPanel { ItemSpacing = 8, Children = { previous, range, next } };
         previous.Click += async (_, _) => { offset = Math.Max(0, offset - 24); await LoadAsync(); };
         next.Click += async (_, _) => { offset += 24; await LoadAsync(); };
         root.RowDefinitions = new RowDefinitions("Auto,*,Auto");
@@ -141,10 +158,22 @@ internal sealed class CollectionView : UserControl, IDisposable
     private async Task SwitchPeopleAsync(bool suggestions)
     {
         groups = suggestions;
+        SetPeopleMode();
+        await FindAsync();
+    }
+
+    private Task ResizePeople(int delta)
+    {
+        thumbnail = Math.Clamp(thumbnail + delta, 116, 260);
+        return LoadAsync(restore: true);
+    }
+
+    private void SetPeopleMode()
+    {
+        filter.IsVisible = groups;
         browse.Classes.Set("accent", !groups);
         suggested.Classes.Set("accent", groups);
         searchRow.IsVisible = !groups;
-        await FindAsync();
     }
 
     private Task FindAsync()
@@ -176,26 +205,38 @@ internal sealed class CollectionView : UserControl, IDisposable
         var words = search.Text?.Trim() ?? "";
         var order = (CollectionSort)sort.SelectedIndex;
         var page = offset;
+        range.Text = "";
         try
         {
-            if (groups)
+            PeopleQueue? queue = null;
+            if (kind == CollectionKind.People)
             {
-                var result = await Task.Run(() =>
-                {
-                    var run = store.PeopleRuns().FirstOrDefault(r => r.Current);
-                    if (run is null) return (Current: false, Groups: Array.Empty<SuggestedGroup>());
-                    var current = store.PeopleRunCurrent(run, token);
-                    return (Current: current, Groups: current ? store.SuggestedPeople(run.Id, page, token).ToArray() : []);
-                }, token);
+                queue = await Task.Run(() => store.PeopleQueue((ReviewFilter)filter.SelectedIndex, page, token), token);
                 token.ThrowIfCancellationRequested();
-                message.Text = result.Groups.Length > 0 ? "Suggested faces need your confirmation. Review only the faces you recognise."
-                    : main.Model.Faces is null || main.Model.Facial is null
-                        ? "To find recurring faces, check both face tools in Components, then process photographs."
-                        : "Discover recurring people from processed photographs. Check the scope before starting.";
-                cards.Children.Add(Action("Discover recurring people", () => ShowAsync(new PeopleWindow(store))));
-                if (!result.Current) cards.Children.Add(Action("Components", () => { main.Model.Tab = 10; return Task.CompletedTask; }));
-                foreach (var group in result.Groups) AddSuggested(group, token);
-                next.IsVisible = result.Groups.Length == 24;
+                if (!peopleOpened)
+                {
+                    peopleOpened = true;
+                    groups = queue.Named == 0 && queue.Suggested > 0;
+                }
+                browse.Content = $"Named people ({queue.Named:N0})";
+                suggested.Content = $"Suggested people ({queue.Suggested:N0})";
+                outstanding.Text = $"{queue.Outstanding:N0} faces awaiting review";
+                SetPeopleMode();
+            }
+            if (groups && queue is not null)
+            {
+                if (page > 0 && queue.Groups.Count == 0)
+                {
+                    offset = Math.Max(0, page - 24);
+                    await LoadAsync();
+                    return;
+                }
+                message.Text = queue.Groups.Count > 0 ? "" : queue.Suggested > 0
+                    ? "No groups in this view. Choose another review filter."
+                    : "Process face comparisons, then discover recurring people. Check both face tools in Components.";
+                foreach (var group in queue.Groups) AddSuggested(group, token);
+                next.IsVisible = page + queue.Groups.Count < queue.Matching;
+                range.Text = queue.Groups.Count == 0 ? "" : $"{page + 1}–{page + queue.Groups.Count} of {queue.Matching:N0}";
             }
             else
             {
@@ -213,6 +254,8 @@ internal sealed class CollectionView : UserControl, IDisposable
                 token.ThrowIfCancellationRequested();
                 foreach (var item in result.Items) AddCollection(item, token);
                 next.IsVisible = result.More;
+                if (queue is not null && result.Items.Count > 0)
+                    range.Text = $"{page + 1}–{page + result.Items.Count}" + (words.Length == 0 ? $" of {queue.Named:N0}" : " matching");
             }
             previous.IsVisible = offset > 0;
             message.IsVisible = !string.IsNullOrWhiteSpace(message.Text);
@@ -271,12 +314,14 @@ internal sealed class CollectionView : UserControl, IDisposable
         var heading = Label(item.Name, "");
         heading.FontWeight = FontWeight.SemiBold;
         heading.FontSize = 17;
-        var image = new Image { Height = 156, Stretch = Stretch.Uniform };
-        var placeholder = Label(item.Cover is null ? "No photographs yet" : "Loading preview…");
-        var card = new StackPanel { Width = 226, Spacing = 6, Children = {
-            new Border { CornerRadius = new CornerRadius(6), ClipToBounds = true, Height = 156,
+        var side = kind == CollectionKind.People ? thumbnail : 156;
+        var image = new Image { Height = side, Stretch = Stretch.Uniform };
+        var placeholder = Label(item.Cover is null ? "No photographs yet" :
+            item.Cover.Availability == FileAvailability.Present ? "Loading preview…" : "Photograph unavailable");
+        var card = new StackPanel { Width = kind == CollectionKind.People ? side + 36 : 226, Spacing = 6, Children = {
+            new Border { CornerRadius = new CornerRadius(6), ClipToBounds = true, Height = side,
                 Child = new Grid { Children = { image, placeholder } } }, heading, Label(count) } };
-        if (item.Cover is not null) card.Children.Add(Label(dates));
+        if (item.Cover is not null && kind != CollectionKind.People) card.Children.Add(Label(dates));
         if (status.Length > 0) card.Children.Add(Label(status));
         if (!string.IsNullOrWhiteSpace(item.Description))
         {
@@ -294,12 +339,28 @@ internal sealed class CollectionView : UserControl, IDisposable
         AutomationProperties.SetName(manage, "Manage " + item.Name);
         var buttons = new WrapPanel { ItemSpacing = 6, LineSpacing = 6, Children = { primary, manage } };
         if (kind == CollectionKind.Events && !item.Confirmed) manage.IsVisible = false;
-        card.Children.Add(buttons);
+        if (kind == CollectionKind.People)
+        {
+            heading.MaxLines = 1;
+            heading.TextTrimming = TextTrimming.CharacterEllipsis;
+            var cover = Action("Change cover photograph", () => OpenPersonTool(item, true));
+            var more = Action("Find more photographs of this person", () => OpenPersonTool(item, false));
+            AutomationProperties.SetName(cover, "Change cover photograph · " + item.Name);
+            AutomationProperties.SetName(more, "Find more photographs of this person · " + item.Name);
+            card.Children.Add(buttons);
+            card.Children.Add(cover);
+            card.Children.Add(more);
+        }
+        else card.Children.Add(buttons);
         var frame = Frame(card);
-        image.Tapped += async (_, _) => await OpenCollectionAsync(item);
-        heading.Tapped += async (_, _) => await OpenCollectionAsync(item);
+        frame.Tapped += async (_, e) =>
+        {
+            if (e.Source is Control source && source.GetSelfAndVisualAncestors().OfType<Button>().Any()) return;
+            await OpenCollectionAsync(item);
+        };
         cards.Children.Add(frame);
-        if (item.Cover is not null) _ = LoadPreviewAsync(image, placeholder, item.Cover, item.Face, token);
+        if (item.Cover is { Availability: FileAvailability.Present })
+            _ = LoadPreviewAsync(image, placeholder, item.Cover, item.Face, token, kind == CollectionKind.People ? item : null);
     }
 
     private static Border Frame(Control content)
@@ -311,28 +372,65 @@ internal sealed class CollectionView : UserControl, IDisposable
 
     private void AddSuggested(SuggestedGroup group, CancellationToken token)
     {
-        var image = new Image { Height = 156, Stretch = Stretch.Uniform };
+        var image = new Image { Height = thumbnail, Stretch = Stretch.Uniform };
         var placeholder = Label("Loading face…");
-        var remaining = group.Faces - group.Confirmed - group.Rejected;
-        var title = $"Suggested person {offset + cards.Children.Count}";
-        var view = Action("Review faces", () => ShowAsync(new NamedPeopleWindow(store, run: group.Run, group: group.Id)));
+        var title = group.Remaining == 0 && group.AssignedName is not null ? group.AssignedName :
+            $"Suggested person {offset + cards.Children.Count + 1}";
+        var view = Action("Review faces", () => OpenReview(group));
         AutomationProperties.SetName(view, "Review " + title);
         view.Classes.Add("accent");
-        var body = new StackPanel { Width = 226, Spacing = 6, Children = {
-            new Grid { Height = 156, Children = { image, placeholder } },
-            Label(title, ""), Label($"{group.Faces} faces · {group.Photographs} photographs"),
-            Label($"{group.Confirmed} confirmed · {group.Rejected} rejected"),
-            Label(remaining == 0 ? "Review complete" : $"{remaining} awaiting review"), view } };
-        cards.Children.Add(Frame(body));
+        var heading = Label(title, "");
+        heading.MaxLines = 1;
+        heading.TextTrimming = TextTrimming.CharacterEllipsis;
+        var body = new StackPanel { Width = thumbnail + 36, Spacing = 6, Children = {
+            new Grid { Height = thumbnail, Children = { image, placeholder } },
+            heading, Label($"{group.Faces} faces · {group.Photographs} photographs"),
+            Label($"{group.Status} · {group.Remaining} remaining"), view } };
+        var frame = Frame(body);
+        frame.Tapped += async (_, e) =>
+        {
+            if (e.Source is Control source && source.GetSelfAndVisualAncestors().OfType<Button>().Any()) return;
+            await OpenReview(group);
+        };
+        cards.Children.Add(frame);
         if (group.Representative is { } face) _ = LoadPreviewAsync(image, placeholder, null, face, token);
         else placeholder.Text = "No remaining faces";
     }
 
-    private async Task LoadPreviewAsync(Image image, TextBlock placeholder, PhotoHit? photograph, long? face, CancellationToken token)
+    private async Task OpenPersonTool(CollectionSummary item, bool cover)
+    {
+        if (detail is not null) return;
+        var person = await Task.Run(() => store.NamedPersonById(item.Id));
+        if (person is null || disposed || detail is not null) return;
+        savedPosition = scroll.Offset;
+        detail = cover ? new PersonCoverEditor(store, person, BackAsync) :
+            new IdentityReview(store, null, person, _ => BackAsync());
+        Content = detail;
+    }
+
+    private Task OpenReview(SuggestedGroup group)
+    {
+        if (detail is not null) return Task.CompletedTask;
+        savedPosition = scroll.Offset;
+        detail = new IdentityReview(store, group, null, next => ReturnFromReview(group, next));
+        Content = detail;
+        return Task.CompletedTask;
+    }
+
+    private async Task ReturnFromReview(SuggestedGroup current, bool advance)
+    {
+        await BackAsync();
+        if (!advance || disposed) return;
+        var queue = await Task.Run(() => store.PeopleQueue(ReviewFilter.AwaitingReview, 0, default));
+        var nextGroup = queue.Groups.FirstOrDefault(g => g.Id != current.Id || g.Run != current.Run);
+        if (nextGroup is not null) await OpenReview(nextGroup);
+    }
+
+    private async Task LoadPreviewAsync(Image image, TextBlock placeholder, PhotoHit? photograph, long? face, CancellationToken token, CollectionSummary? person = null)
     {
         try
         {
-            var bytes = face is { } id ? await thumbnails.ReadFace(id, token)
+            var bytes = face is { } id ? await thumbnails.ReadFace(id, token, person?.Id, person?.CustomCover)
                 : await thumbnails.Read(new(photograph!.Row, photograph.Id, photograph.SourceId, photograph.Name, photograph.Path, ""), token, 360);
             token.ThrowIfCancellationRequested();
             using var stream = new MemoryStream(bytes);
@@ -375,6 +473,7 @@ internal sealed class CollectionView : UserControl, IDisposable
         Guid? place = null, LocationScope? location = null)
     {
         if (disposed || detail is not null) return;
+        savedPosition = scroll.Offset;
         loading?.Cancel();
         gallery = new PhotoGallery(main, store, person, eventId, album, place, location, pack, title);
         var back = Action("Back to " + kind.ToString().ToLowerInvariant(), BackAsync);
@@ -401,6 +500,7 @@ internal sealed class CollectionView : UserControl, IDisposable
         detail = null;
         Content = root;
         await LoadAsync(restore: true);
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => scroll.Offset = savedPosition, Avalonia.Threading.DispatcherPriority.Loaded);
     }
 
     public void Dispose()

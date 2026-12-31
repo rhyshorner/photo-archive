@@ -1,5 +1,13 @@
 # PhotoArchive programme checkpoint
 
+## Phase 15C · People and identity management · 31 December 2026
+
+The [master checklist](phase-15-master-checklist.md#15c-evidence) records 85 implemented changes and 76 verified entries for Phase 15C. Overall coverage is 173 of 412. The 16 earlier outstanding items remain open. The baseline was clean at `93f2d31`.
+
+People now shows outstanding counts and a review-priority queue. Face review stays in the originating view. Additional matches use compatible confirmed references and require explicit human confirmation. Schema 30 stores private face cover and crop preferences. The migration test verified the prior backup and retained decisions.
+
+The Release build, three architecture tests and focused regression retests passed. Light and dark desktop checks covered selection, skipping, confirmation, correction, match review, cover editing and reopening. Original and XMP hashes matched. The synthetic samples establish workflow behaviour within the tested cases. Recognition accuracy and owner-library fragmentation remain open. Phase 15D and RC6 qualification are pending.
+
 ## Phase 15B · Onboarding, Components and local AI · 31 December 2026
 
 The [master checklist](phase-15-master-checklist.md#15b-evidence) records all 58 Phase 15B changes, with 52 verified and six awaiting further verification. Overall coverage is 97 of 412. The 10 unresolved Phase 15A entries remain open. The baseline was clean at `1086043`.

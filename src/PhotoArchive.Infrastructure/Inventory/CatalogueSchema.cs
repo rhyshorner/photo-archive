@@ -4,7 +4,7 @@ namespace PhotoArchive.Infrastructure.Inventory;
 
 public sealed partial class SqliteCatalogue
 {
-    private const int SchemaVersion = 29;
+    private const int SchemaVersion = 30;
 
     private static void Migrate(SqliteConnection connection, Action<long, int> backup)
     {
@@ -439,6 +439,20 @@ public sealed partial class SqliteCatalogue
                 PRAGMA user_version=29;
                 """);
             analysis.ExecuteNonQuery();
+        }
+        if (current < 30)
+        {
+            using var covers = Command(transaction, """
+                CREATE TABLE IF NOT EXISTS person_covers(
+                    person TEXT PRIMARY KEY REFERENCES named_people(id),
+                    photograph TEXT NOT NULL REFERENCES occurrences(id),
+                    face INTEGER NOT NULL REFERENCES face_detections(id),
+                    horizontal REAL NOT NULL CHECK(horizontal BETWEEN -1 AND 1),
+                    vertical REAL NOT NULL CHECK(vertical BETWEEN -1 AND 1),
+                    zoom REAL NOT NULL CHECK(zoom BETWEEN 1 AND 4));
+                PRAGMA user_version=30;
+                """);
+            covers.ExecuteNonQuery();
         }
         transaction.Commit();
     }

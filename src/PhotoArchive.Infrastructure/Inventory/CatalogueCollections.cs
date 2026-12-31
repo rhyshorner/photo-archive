@@ -106,10 +106,12 @@ public sealed partial class SqliteCatalogue
                 SELECT a.collection,a.photo,a.face,a.pending,
                     CASE WHEN ({MetadataStatusSql}) IN (1,2) THEN m.capture_date END capture,
                     ROW_NUMBER() OVER(PARTITION BY a.collection ORDER BY
-                        a.pending,CASE WHEN a.photo=d.preferred THEN 0 ELSE 1 END,
-                        CASE WHEN ({AvailabilitySql})=0 THEN 0 ELSE 1 END,i.row_id,a.face) priority
+                        a.pending,CASE WHEN ({AvailabilitySql})=0 THEN 0 ELSE 1 END,
+                        CASE WHEN a.photo=d.preferred THEN 0 ELSE 1 END,
+                        CASE WHEN a.face=pc.face THEN 0 ELSE 1 END,i.row_id,a.face) priority
                 FROM members a JOIN collections d ON d.id=a.collection
                 JOIN occurrences i ON i.id=a.photo JOIN sources s ON s.id=i.source_id
+                LEFT JOIN person_covers pc ON pc.person=a.collection AND pc.photograph=d.preferred
                 LEFT JOIN metadata_current m ON m.occurrence_id=i.id
             ), summary AS (
                 SELECT d.id,d.name,d.detail,d.confirmed,
@@ -121,8 +123,10 @@ public sealed partial class SqliteCatalogue
                 FROM collections d LEFT JOIN ranked a ON a.collection=d.id GROUP BY d.id
                 ORDER BY {order} LIMIT @limit OFFSET @offset
             )
-            SELECT {EventPhotoColumns},d.id,d.name,d.detail,d.confirmed,d.photos,d.waiting,d.first_date,d.last_date,d.representative
+            SELECT {EventPhotoColumns},d.id,d.name,d.detail,d.confirmed,d.photos,d.waiting,d.first_date,d.last_date,d.representative,
+                pc.horizontal,pc.vertical,pc.zoom
             FROM summary d LEFT JOIN occurrences i ON i.id=d.cover LEFT JOIN sources s ON s.id=i.source_id
+            LEFT JOIN person_covers pc ON pc.person=d.id AND pc.face=d.representative AND pc.photograph=d.cover
             LEFT JOIN metadata_current m ON m.occurrence_id=i.id
             ORDER BY {order.Replace("name ", "d.name ").Replace(",id", ",d.id")}
             """, ("text", search.Trim()), ("limit", limit + 1), ("offset", offset));
@@ -132,36 +136,68 @@ public sealed partial class SqliteCatalogue
         while (reader.Read())
         {
             token.ThrowIfCancellationRequested();
+            var custom = reader.IsDBNull(19) || reader.GetInt32(7) != (int)FileAvailability.Present ? null :
+                new PersonCover(Guid.Parse(reader.GetString(1)), reader.GetInt64(18),
+                reader.GetDouble(19), reader.GetDouble(20), reader.GetDouble(21));
             result.Add(new(Guid.Parse(reader.GetString(10)), reader.GetString(11), Text(reader, 12), reader.GetInt64(14),
                 reader.GetInt64(15), reader.GetBoolean(13), Text(reader, 16), Text(reader, 17),
-                reader.IsDBNull(0) ? null : ReadEventPhoto(reader), reader.IsDBNull(18) ? null : reader.GetInt64(18)));
+                reader.IsDBNull(0) ? null : ReadEventPhoto(reader), reader.IsDBNull(18) ? null : reader.GetInt64(18), custom));
         }
         return new(result.Take(limit).ToArray(), result.Count > limit);
     }
 
-    public IReadOnlyList<SuggestedGroup> SuggestedPeople(long run, int offset, CancellationToken token)
+    public IReadOnlyList<SuggestedGroup> SuggestedPeople(long run, int offset, CancellationToken token) =>
+        PeopleQueue(ReviewFilter.All, offset, token, run).Groups;
+
+    public PeopleQueue PeopleQueue(ReviewFilter filter, int offset, CancellationToken token, long? run = null, int limit = 24)
     {
+        if (offset < 0 || limit is < 1 or > 50 || !Enum.IsDefined(filter)) throw new ArgumentException("Invalid review page.");
         using var c = Open();
         using var q = Command(c, $"""
-            SELECT g.group_id,COUNT(*),COUNT(DISTINCT pm.photograph),
-                SUM(CASE WHEN x.face IS NULL AND ({ConfirmedIdentitySql}) THEN 1 ELSE 0 END),
-                SUM(CASE WHEN x.face IS NOT NULL OR ir.rejected=1 THEN 1 ELSE 0 END),
-                COALESCE(MAX(CASE WHEN x.face IS NULL AND pm.face_id=g.representative THEN pm.face_id END),
-                         MIN(CASE WHEN x.face IS NULL THEN pm.face_id END))
-            FROM people_groups g JOIN people_members pm ON pm.run_id=g.run_id AND pm.group_id=g.group_id
-            JOIN occurrences i ON i.id=pm.photograph JOIN sources s ON s.id=i.source_id
-            JOIN face_detections fd ON fd.id=pm.face_id JOIN face_runs fr ON fr.id=fd.run_id
-            LEFT JOIN identity_current ic ON ic.occurrence=i.id AND ic.revision=fr.revision AND ic.binding=i.binding AND ic.detection=fd.detection_id
-            LEFT JOIN identity_reviews ir ON ir.id=ic.review
-            LEFT JOIN identity_group_rejections x ON x.face=pm.face_id AND x.group_id=pm.group_id
-            WHERE g.run_id=@run GROUP BY g.group_id ORDER BY g.anchor LIMIT 24 OFFSET @offset
-            """, ("run", run), ("offset", Math.Max(0, offset)));
+            WITH decisions AS (
+                SELECT g.run_id,g.group_id,g.anchor,pm.photograph,pm.face_id,g.representative,
+                    CASE WHEN x.face IS NULL AND ({ConfirmedIdentitySql}) THEN ir.person END person,
+                    CASE WHEN x.face IS NOT NULL OR ir.rejected=1 THEN 1 ELSE 0 END rejected
+                FROM people_groups g JOIN people_runs r ON r.id=g.run_id
+                JOIN people_members pm ON pm.run_id=g.run_id AND pm.group_id=g.group_id
+                JOIN occurrences i ON i.id=pm.photograph JOIN sources s ON s.id=i.source_id
+                JOIN face_detections fd ON fd.id=pm.face_id JOIN face_runs fr ON fr.id=fd.run_id
+                JOIN jobs j ON j.id=fr.job_id
+                LEFT JOIN identity_current ic ON ic.occurrence=i.id AND ic.revision=fr.revision AND ic.binding=j.binding AND ic.detection=fd.detection_id
+                LEFT JOIN identity_reviews ir ON ir.id=ic.review
+                LEFT JOIN identity_group_rejections x ON x.face=pm.face_id AND x.group_id=pm.group_id
+                WHERE (@run IS NULL AND r.current=1 OR r.id=@run)
+            ), groups AS (
+                SELECT run_id,group_id,anchor,COUNT(*) faces,COUNT(DISTINCT photograph) photos,
+                    COUNT(person) confirmed,SUM(rejected) rejected,COUNT(*)-COUNT(person)-SUM(rejected) remaining,
+                    CASE WHEN COUNT(DISTINCT person)=1 THEN MIN(person) END assigned,
+                    COALESCE(MIN(CASE WHEN rejected=0 AND person IS NULL THEN face_id END),
+                             MAX(CASE WHEN rejected=0 AND face_id=representative THEN face_id END),
+                             MIN(CASE WHEN rejected=0 THEN face_id END)) preview
+                FROM decisions GROUP BY run_id,group_id
+            ), filtered AS (
+                SELECT * FROM groups WHERE @filter=2 OR (@filter=0 AND remaining>0) OR (@filter=1 AND remaining=0)
+            ), page AS (
+                SELECT * FROM filtered ORDER BY remaining DESC,anchor,run_id,group_id LIMIT @limit OFFSET @offset
+            )
+            SELECT (SELECT COUNT(*) FROM named_people WHERE archived=0),
+                (SELECT COUNT(*) FROM groups), (SELECT COALESCE(SUM(remaining),0) FROM groups),
+                (SELECT COUNT(*) FROM filtered),p.run_id,p.group_id,p.faces,p.photos,p.confirmed,p.rejected,p.preview,n.name
+            FROM (SELECT 1) LEFT JOIN page p ON 1=1 LEFT JOIN named_people n ON n.id=p.assigned
+            ORDER BY p.remaining DESC,p.anchor,p.run_id,p.group_id
+            """, ("run", run), ("offset", offset), ("filter", (int)filter), ("limit", limit));
         using var registration = token.Register(q.Cancel);
         using var reader = q.ExecuteReader();
         var result = new List<SuggestedGroup>();
-        while (reader.Read())
-            result.Add(new(run, reader.GetString(0), reader.GetInt64(1), reader.GetInt64(2), reader.GetInt64(3),
-                reader.GetInt64(4), reader.IsDBNull(5) ? null : reader.GetInt64(5)));
-        return result;
+        reader.Read();
+        var queue = new PeopleQueue(reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2), reader.GetInt64(3), result);
+        do
+        {
+            token.ThrowIfCancellationRequested();
+            if (!reader.IsDBNull(4))
+                result.Add(new(reader.GetInt64(4), reader.GetString(5), reader.GetInt64(6), reader.GetInt64(7),
+                    reader.GetInt64(8), reader.GetInt64(9), reader.IsDBNull(10) ? null : reader.GetInt64(10), Text(reader, 11)));
+        } while (reader.Read());
+        return queue;
     }
 }

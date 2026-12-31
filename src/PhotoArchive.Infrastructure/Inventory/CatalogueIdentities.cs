@@ -49,7 +49,9 @@ public sealed partial class SqliteCatalogue
         using var r = q.ExecuteReader(); return r.Read() ? ReadNamedPerson(r) : null;
     }
 
-    public NamedPerson SaveNamedPerson(NamedPerson input) => Write(t =>
+    public NamedPerson SaveNamedPerson(NamedPerson input) => Write(t => SaveNamedPerson(t, input));
+
+    private static NamedPerson SaveNamedPerson(SqliteTransaction t, NamedPerson input)
     {
         var person = input.Normalised();
         if (person.Representative is { } photograph)
@@ -72,28 +74,33 @@ public sealed partial class SqliteCatalogue
             if (q.ExecuteNonQuery() != 1) throw new InventoryPolicyException("Person changed. Refresh before editing.");
         }
         return person with { Version = person.Version + 1 };
-    });
+    }
 
     private const string ConfirmedIdentitySql = "ic.revision=i.revision AND ic.binding=i.binding AND i.binding=s.binding AND i.last_job>=s.authoritative_job AND ir.person IS NOT NULL AND ir.rejected=0";
-    private const string FaceIdentitySelect = """
+    private const string FaceIdentityColumns = """
         SELECT fd.id,i.id,fr.revision,fd.detection_id,i.file_name,i.relative_path,s.name,s.id,ir.person,COALESCE(ir.id,0),
             COALESCE(fr.revision=i.revision AND j.binding=i.binding AND i.binding=s.binding AND i.last_job>=s.authoritative_job AND fc.run_id=fr.id AND fr.profile=(SELECT profile FROM face_settings WHERE id=1),0),COALESCE(ir.rejected,0)
+        """;
+    private const string FaceIdentityJoins = """
         FROM face_detections fd JOIN face_runs fr ON fr.id=fd.run_id JOIN jobs j ON j.id=fr.job_id
         JOIN occurrences i ON i.id=fr.occurrence_id JOIN sources s ON s.id=i.source_id LEFT JOIN face_current fc ON fc.occurrence_id=i.id
         LEFT JOIN identity_current ic ON ic.occurrence=i.id AND ic.revision=fr.revision AND ic.binding=j.binding AND ic.detection=fd.detection_id
         LEFT JOIN identity_reviews ir ON ir.id=ic.review
         """;
+    private const string FaceIdentitySelect = FaceIdentityColumns + "\n" + FaceIdentityJoins;
 
     private static IdentityFace ReadIdentityFace(SqliteDataReader r) => new(r.GetInt64(0), Guid.Parse(r.GetString(1)), r.GetInt64(2), r.GetString(3),
         r.GetString(4), r.GetString(5), r.GetString(6), Guid.Parse(r.GetString(7)), r.IsDBNull(8) ? null : Guid.Parse(r.GetString(8)), r.GetInt64(9), r.GetBoolean(10), r.GetBoolean(11));
 
-    public IReadOnlyList<IdentityFace> IdentityFaces(Guid? photograph = null, Guid? person = null, int offset = 0)
+    public IReadOnlyList<IdentityFace> IdentityFaces(Guid? photograph = null, Guid? person = null, int offset = 0, bool currentOnly = false)
     {
         using var c = Open();
-        using var q = Command(c, FaceIdentitySelect + "\n" + """
+        using var q = Command(c, FaceIdentitySelect + "\n" + $"""
             WHERE (@photo IS NULL OR i.id=@photo) AND ((@person IS NULL AND fc.run_id=fr.id) OR (@person IS NOT NULL AND ir.person=@person AND ir.face=fd.id))
+                AND (NOT @currentOnly OR ({ConfirmedIdentitySql}))
             ORDER BY fd.id LIMIT 100 OFFSET @offset
-            """, ("photo", photograph is { } photo ? Id(photo) : null), ("person", person is { } p ? Id(p) : null), ("offset", Math.Max(0, offset)));
+            """, ("photo", photograph is { } photo ? Id(photo) : null), ("person", person is { } p ? Id(p) : null),
+            ("offset", Math.Max(0, offset)), ("currentOnly", currentOnly));
         using var r = q.ExecuteReader(); var result = new List<IdentityFace>(); while (r.Read()) result.Add(ReadIdentityFace(r)); return result;
     }
 
@@ -129,14 +136,17 @@ public sealed partial class SqliteCatalogue
             """, ("id", id)); pointer.ExecuteNonQuery();
     }
 
-    public void ReviewFaces(IReadOnlyList<IdentityChoice> choices, Guid? person, bool reject = false, bool replace = false) => Write(t =>
+    public void ReviewFaces(IReadOnlyList<IdentityChoice> choices, Guid? person, bool reject = false, bool replace = false) =>
+        Write(t => ReviewFaces(t, choices, person, reject, replace));
+
+    private bool ReviewFaces(SqliteTransaction t, IReadOnlyList<IdentityChoice> choices, Guid? person, bool reject, bool replace)
     {
         if (choices.Count is < 1 or > 100 || choices.Select(c => c.Face).Distinct().Count() != choices.Count || person is not null && reject)
             throw new InventoryPolicyException("Select 1–100 distinct reviewed faces.");
         if (person is { } p) RequireActivePerson(t, p);
         foreach (var choice in choices) RecordIdentity(t, choice, person, reject, replace, "manual face review");
         return true;
-    });
+    }
 
     public void ConfirmPeopleGroup(long run, string group, IReadOnlyList<IdentityChoice> reviewed, Guid person) => Write(t =>
     {

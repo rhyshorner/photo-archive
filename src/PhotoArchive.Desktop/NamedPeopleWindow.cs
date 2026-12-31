@@ -13,7 +13,7 @@ namespace PhotoArchive.Desktop;
 
 internal sealed class NamedPeopleWindow : Window
 {
-    public NamedPeopleWindow(SqliteCatalogue store, Guid? photograph = null, long? face = null, long? run = null, string? group = null, Guid? initial = null)
+    public NamedPeopleWindow(SqliteCatalogue store, Guid? photograph = null, long? face = null, Guid? initial = null)
     {
         Title = "Named people"; Width = 1040; Height = 750; MinWidth = 680; MinHeight = 480;
         var status = new TextBlock { Text = "Create a person, select reviewed faces and confirm their association. Every identity is a private human decision.", TextWrapping = TextWrapping.Wrap };
@@ -57,9 +57,7 @@ internal sealed class NamedPeopleWindow : Window
         gallery.Click += async (_, _) => { if (Selected() is { } p) await PhotoExplorerWindow.OpenAsync(this, store, person: p.Id); };
         var browse = new Button { Content = "Browse selected person's associations" };
         var back = new Button { Content = "Previous page" }; var next = new Button { Content = "Next page" };
-        var confirmGroup = new Button { Content = "Confirm entire displayed candidate group", IsVisible = run.HasValue && group is not null };
-        var rejectGroup = new Button { Content = "Reject selected candidate memberships", IsVisible = confirmGroup.IsVisible };
-        var groupMode = run.HasValue && group is not null; var browsePerson = photograph is null && !groupMode;
+        var browsePerson = photograph is null;
         var offset = 0; var personOffset = 0; var membersGeneration = 0; var lifetime = new CancellationTokenSource(); var token = lifetime.Token;
         var thumbs = new MapThumbnails(store); Bitmap? bitmap = null; var previewVersion = 0; bool busy = false;
         members.ItemTemplate = new FuncDataTemplate<IdentityFace>((item, _) =>
@@ -124,11 +122,10 @@ internal sealed class NamedPeopleWindow : Window
         }
         async Task LoadMembers()
         {
-            var person = Selected()?.Id; var loadGroup = groupMode; var loadPerson = browsePerson; var generation = ++membersGeneration;
+            var person = Selected()?.Id; var loadPerson = browsePerson; var generation = ++membersGeneration;
             var page = await Task.Run(() =>
             {
-                if (loadGroup) return Enumerable.Range(0, 2).SelectMany(n => store.PeopleMembers(run!.Value, group, offset: offset + n * 50))
-                    .Select(m => store.IdentityFace(m.Evidence.Face)).OfType<IdentityFace>().ToArray();
+
                 if (loadPerson && person is null) return [];
                 return store.IdentityFaces(loadPerson ? null : photograph, loadPerson ? person : null, offset).ToArray();
             }, token);
@@ -138,14 +135,13 @@ internal sealed class NamedPeopleWindow : Window
             members.ItemsSource = page;
             next.IsEnabled = page.Length == 100;
             back.IsEnabled = offset > 0;
-            confirmGroup.IsVisible = loadGroup && offset == 0 && page.Length is >= 2 and < 100;
             foreach (var item in page.Where(f => f.Current && selection.Contains(f.Face))) members.SelectedItems!.Add(item);
             UpdateCounts();
         }
         people.SelectionChanged += async (_, _) =>
         {
             correction.IsChecked = false;
-            if (Selected() is { } p && !groupMode) { name.Text = p.Name; aliases.Text = string.Join(", ", p.Aliases); }
+            if (Selected() is { } p) { name.Text = p.Name; aliases.Text = string.Join(", ", p.Aliases); }
             UpdateCounts();
             if (!browsePerson) return;
             members.ItemsSource = null; offset = 0;
@@ -190,17 +186,9 @@ internal sealed class NamedPeopleWindow : Window
             await Review(null, false, true);
         });
         reject.Click += async (_, _) => await Guard(() => Review(null, true, correction.IsChecked == true));
-        confirmGroup.Click += async (_, _) => await Guard(async () =>
-        {
-            if (Selected() is not { } p || members.ItemsSource is not IdentityFace[] rows) return;
-            if (SelectedFaces().Length != rows.Length) { status.Text = "Review and select every displayed face before confirming the group."; return; }
-            await Task.Run(() => store.ConfirmPeopleGroup(run!.Value, group!, rows.Select(f => new IdentityChoice(f.Face, f.DecisionVersion)).ToArray(), p.Id), token);
-            await LoadMembers(); status.Text = "Candidate group explicitly confirmed.";
-        });
-        rejectGroup.Click += async (_, _) => await Guard(async () => { var rows = SelectedFaces(); if (rows.Length == 0) { status.Text = "Select candidate faces to reject."; return; } await Task.Run(() => { store.RejectGroupMembers(run!.Value, group!, rows.Select(f => f.Face).ToArray()); }, token); await LoadMembers(); status.Text = "Selected candidate memberships rejected."; });
         rep.Click += async (_, _) => await Guard(async () => { if (Selected() is not { } p || SelectedFaces().FirstOrDefault() is not { } f) return; await Task.Run(() => store.SaveNamedPerson(p with { Representative = f.Photograph }), token); await LoadPeople(p.Id); status.Text = "Representative photograph saved."; });
         enrich.Click += async (_, _) => await Guard(async () => { if (SelectedFaces().FirstOrDefault() is not { } f) return; var result = await Task.Run(() => store.EnrichWithConfirmedPeople(f.Photograph), token); status.Text = result.Text; });
-        browse.Click += async (_, _) => await Guard(async () => { groupMode = false; browsePerson = true; offset = 0; confirmGroup.IsVisible = rejectGroup.IsVisible = false; await LoadMembers(); });
+        browse.Click += async (_, _) => await Guard(async () => { browsePerson = true; offset = 0; await LoadMembers(); });
         back.Click += async (_, _) => await Guard(async () => { offset = Math.Max(0, offset - 100); await LoadMembers(); });
         next.Click += async (_, _) => await Guard(async () => { offset += 100; await LoadMembers(); });
         void UpdateCounts()
@@ -208,7 +196,7 @@ internal sealed class NamedPeopleWindow : Window
             var current = (members.ItemsSource as IdentityFace[] ?? []).Where(f => f.Current).ToArray();
             var confirmed = current.Count(f => f.Person is not null && !f.Rejected);
             var rejected = current.Count(f => f.Rejected);
-            selectionDecision.Text = $"{SelectedFaces().Length} selected · {confirmed} confirmed · {rejected} rejected · {current.Length - confirmed - rejected} remaining on this page";
+            selectionDecision.Text = $"{SelectedFaces().Length} selected · {Selected()?.Name ?? "Choose a person"} · {confirmed} confirmed · {rejected} rejected · {current.Length - confirmed - rejected} remaining on this page";
             assign.IsEnabled = SelectedFaces().Length > 0 && Selected() is { Archived: false };
             selectAll.IsEnabled = current.Length > 0;
             clear.IsEnabled = SelectedFaces().Length > 0;
@@ -240,12 +228,13 @@ internal sealed class NamedPeopleWindow : Window
         var mergePanel = new Expander { Header = "Merge identities", Content = new StackPanel { Spacing = 6, Children = {
             new TextBlock { Text = "Move the selected person's reviewed associations to another identity and archive the old name. Review history is retained.", TextWrapping = TextWrapping.Wrap },
             destination, confirmMerge, merge } } };
+        mergePanel.IsVisible = photograph is null;
         var left = new StackPanel { Spacing = 8, Children = { search, archived, new WrapPanel { Children = { find, firstPeople, morePeople } }, people,
-            new TextBlock { Text = groupMode ? "Or create a new name" : "Person name" }, name, new TextBlock { Text = "Aliases" }, aliases,
+            new TextBlock { Text = "Person name" }, name, new TextBlock { Text = "Aliases" }, aliases,
             new WrapPanel { Children = { newPerson, save, archive } }, mergePanel } };
         assign.Classes.Add("accent");
         var advanced = new Expander { Header = "Correct or manage associations", Content = new StackPanel { Spacing = 6,
-            Children = { correction, new WrapPanel { Children = { remove, reject, confirmGroup, rejectGroup, rep, enrich, browse } } } } };
+            Children = { correction, new WrapPanel { Children = { remove, reject, rep, enrich, browse } } } } };
         var right = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 8 };
         var header = new StackPanel { Spacing = 6, Children = {
             new WrapPanel { ItemSpacing = 8, LineSpacing = 6, Children = { selectAll, clear, back, next } }, selectionDecision } };
@@ -256,9 +245,9 @@ internal sealed class NamedPeopleWindow : Window
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = actions }]);
         Grid.SetRow(members, 1);
         Grid.SetRow(right.Children[2], 2);
-        foreach (var button in new[] { find, firstPeople, morePeople, newPerson, save, archive, merge, back, next, assign, remove, reject, confirmGroup, rejectGroup, rep, enrich, inspect }) button.Margin = new Thickness(0, 0, 5, 5);
+        foreach (var button in new[] { find, firstPeople, morePeople, newPerson, save, archive, merge, back, next, assign, remove, reject, rep, enrich, inspect }) button.Margin = new Thickness(0, 0, 5, 5);
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("2*,3*"), ColumnSpacing = 16, Children = { new ScrollViewer { HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled, Content = left }, right } }; Grid.SetColumn(grid.Children[1], 1);
-        var root = new Grid { Margin = new Thickness(16), RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 8, Children = { new TextBlock { Text = groupMode ? "Review suggested faces" : "Named people and identity review", FontSize = 22 }, grid, status } };
+        var root = new Grid { Margin = new Thickness(16), RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 8, Children = { new TextBlock { Text = "Named people and identity review", FontSize = 22 }, grid, status } };
         Grid.SetRow(grid, 1); Grid.SetRow(status, 2); Content = root;
         Opened += async (_, _) => await Guard(async () => { await LoadPeople(initial); if (!browsePerson) await LoadMembers(); });
         Closed += (_, _) => { lifetime.Cancel(); bitmap?.Dispose(); thumbs.Clear(); };

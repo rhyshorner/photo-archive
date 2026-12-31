@@ -6,6 +6,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using PhotoArchive.Application.Faces;
+using PhotoArchive.Application.Discovery;
 using PhotoArchive.Application.Inventory;
 using PhotoArchive.Infrastructure.Inventory;
 
@@ -13,8 +14,14 @@ namespace PhotoArchive.Desktop;
 
 internal sealed class PeopleWindow : Window
 {
-    private sealed record GroupCard(PeopleGroup Group, string Label);
-    private sealed record MemberCard(PeopleBrowseMember Member, Bitmap? Preview);
+    private sealed record GroupCard(SuggestedGroup Group, string Label)
+    {
+        public override string ToString() => $"{Label} · {Group.Status} · {Group.Remaining} remaining";
+    }
+    private sealed record MemberCard(PeopleBrowseMember Member, Bitmap? Preview)
+    {
+        public override string ToString() => $"{Member.Source} / {Member.Path}";
+    }
     public PeopleWindow(SqliteCatalogue store, bool awaitingReview = false)
     {
         Title = "Recurring people"; Width = 1120; Height = 790; MinWidth = 680; MinHeight = 480;
@@ -28,10 +35,15 @@ internal sealed class PeopleWindow : Window
         var status = new TextBlock { Text = "Choose a folder or explicitly select the entire catalogue. This uses existing compatible face comparisons. To analyse new photographs, choose Find suggested people in Process photographs.", TextWrapping = TextWrapping.Wrap };
         var processing = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var provenance = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        var filterGroups = new ComboBox { ItemsSource = new[] { "Awaiting review", "Reviewed", "All" }, SelectedIndex = 0 };
+        Avalonia.Automation.AutomationProperties.SetName(filterGroups, "Review filter");
+        string ScopeLabel(PeopleScope scope) => scope.Source is null ? "Entire catalogue" :
+            (registered.FirstOrDefault(s => s.Id == scope.Source)?.Name ?? "Unavailable folder") +
+            (scope.Folder.Length == 0 ? "" : " / " + scope.Folder) + (scope.Recursive ? " · including subfolders" : "");
         var runs = new ComboBox { PlaceholderText = "Completed discovery runs" };
-        runs.ItemTemplate = new FuncDataTemplate<PeopleRun>((run, _) => new TextBlock { Text = run is null ? "" : $"Run {run.Id} · {PhotoArchive.Application.Inventory.ProcessingFeedback.OperationTime(run.CreatedAt)} · {(run.Current ? "published" : "superseded")} · {run.Scope.Label}", TextWrapping = TextWrapping.Wrap });
+        runs.ItemTemplate = new FuncDataTemplate<PeopleRun>((run, _) => new TextBlock { Text = run is null ? "" : $"{ScopeLabel(run.Scope)} · {ProcessingFeedback.OperationTime(run.CreatedAt)} · {(run.Current ? "published" : "superseded")}", TextWrapping = TextWrapping.Wrap });
         var groups = new ListBox();
-        groups.ItemTemplate = new FuncDataTemplate<GroupCard>((card, _) => new Border { Padding = new Thickness(8), Child = new TextBlock { Text = card is null ? "" : $"{card.Label}\n{card.Group.Faces} face instances · {card.Group.Photographs} distinct photographs" + (WorkspacePreferences.Active.Mode == ExperienceMode.Developer ? $"\nReference {card.Group.Id}" : "") , TextWrapping = TextWrapping.Wrap } });
+        groups.ItemTemplate = new FuncDataTemplate<GroupCard>((card, _) => new Border { Padding = new Thickness(8), Child = new TextBlock { Text = card is null ? "" : $"{card.Label}\n{card.Group.Faces} face instances · {card.Group.Photographs} photographs\n{card.Group.Status} · {card.Group.Remaining} remaining" , TextWrapping = TextWrapping.Wrap } });
         var representative = new Image { Height = 80, Stretch = Stretch.Uniform, IsVisible = false };
         var mode = new ComboBox { ItemsSource = new[] { "Selected candidate group", "Unassigned faces", "Ambiguous faces" }, SelectedIndex = awaitingReview ? 1 : 0 };
         var photographs = new CheckBox { Content = "Distinct photograph gallery (clear for face instances)", IsChecked = !awaitingReview };
@@ -39,7 +51,7 @@ internal sealed class PeopleWindow : Window
         members.ItemsPanel = new FuncTemplate<Panel?>(() => new WrapPanel { Orientation = Orientation.Horizontal });
         members.ItemTemplate = new FuncDataTemplate<MemberCard>((card, _) => new StackPanel { Width = 180, Margin = new Thickness(5), Spacing = 4, Children = {
             new Image { Source = card?.Preview, Height = 100, Stretch = Stretch.Uniform },
-            new TextBlock { Text = card is null ? "" : $"{card.Member.Name}\n{card.Member.Evidence.Strength} · face {card.Member.Evidence.Face}", TextWrapping = TextWrapping.Wrap } } });
+            new TextBlock { Text = card is null ? "" : $"{card.Member.Name}\n{card.Member.Source} / {card.Member.Path}", TextWrapping = TextWrapping.Wrap } } });
         var review = new Button { Content = "Review / name selected candidate group or face" };
         var evidence = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var inspect = new Button { Content = "Inspect photo", IsEnabled = false };
@@ -98,8 +110,8 @@ internal sealed class PeopleWindow : Window
                     members.SelectedItem = cards[^1];
             }
             status.Text = page.Count == 0 ? "No remaining candidates in this view." :
-                $"{page.Count} {(distinct ? "distinct photographs" : "face instances")} on this page · offset {memberOffset}. Groups are experimental suggestions requiring review.";
-            review.IsEnabled = page.Count != 0;
+                $"{page.Count} {(distinct ? "distinct photographs" : "face instances")} on this page. Groups are experimental suggestions requiring review.";
+            review.IsEnabled = mode.SelectedIndex == 0 ? selected is not null : page.Count != 0;
             nextMembers.IsEnabled = page.Count == 50; priorMembers.IsEnabled = memberOffset > 0;
         }
         var groupsGeneration = 0;
@@ -108,13 +120,14 @@ internal sealed class PeopleWindow : Window
         {
             if (runs.SelectedItem is not PeopleRun run) return;
             var request = ++groupsGeneration;
-            var page = await Task.Run(() => store.PeopleGroups(run.Id, groupOffset), token);
+            var filter = (ReviewFilter)filterGroups.SelectedIndex;
+            var page = await Task.Run(() => store.PeopleQueue(filter, groupOffset, token, run.Id, 50), token);
             if (closed || request != groupsGeneration || (runs.SelectedItem as PeopleRun)?.Id != run.Id) return;
-            var restoring = selectedGroup is not null && page.Any(g => g.Id == selectedGroup);
+            var restoring = selectedGroup is not null && page.Groups.Any(g => g.Id == selectedGroup);
             replacingGroups = true;
-            var cards = page.Select((g, n) => new GroupCard(g, $"Candidate person {groupOffset + n + 1:000}")).ToArray();
+            var cards = page.Groups.Select((g, n) => new GroupCard(g, g.Remaining == 0 && g.AssignedName is not null ? g.AssignedName : $"Candidate person {groupOffset + n + 1}")).ToArray();
             groups.ItemsSource = cards;
-            nextGroups.IsEnabled = page.Count == 50; priorGroups.IsEnabled = groupOffset > 0;
+            nextGroups.IsEnabled = groupOffset + cards.Length < page.Matching; priorGroups.IsEnabled = groupOffset > 0;
             groups.SelectedItem = cards.FirstOrDefault(c => c.Group.Id == selectedGroup) ?? cards.FirstOrDefault();
             replacingGroups = false;
             if (!restoring) memberOffset = 0;
@@ -143,6 +156,7 @@ internal sealed class PeopleWindow : Window
             if (group is null) groupOffset = memberOffset = 0;
             await LoadGroups(group, selectedFace);
         }
+        filterGroups.SelectionChanged += async (_, _) => await Safe(() => LoadRun());
         runs.SelectionChanged += async (_, _) => { if (!replacingRuns) await Safe(() => LoadRun()); };
         async Task LoadSelectedGroup(long? selectedFace = null)
         {
@@ -185,7 +199,17 @@ internal sealed class PeopleWindow : Window
         {
             var selected = (members.SelectedItem as MemberCard)?.Member.Evidence.Face;
             if (mode.SelectedIndex == 0 && runs.SelectedItem is PeopleRun run && groups.SelectedItem is GroupCard card)
-                await new NamedPeopleWindow(store, run: run.Id, group: card.Group.Id).ShowDialog(this);
+            {
+                var original = Content;
+                Content = new IdentityReview(store, card.Group, null, async advance =>
+                {
+                    Content = original;
+                    await LoadGroups(advance ? null : card.Group.Id, selected);
+                    if (advance && groups.SelectedItem is GroupCard next && next.Group.Id == card.Group.Id)
+                        groups.SelectedIndex = groups.ItemCount > 1 ? 1 : 0;
+                });
+                return;
+            }
             else if (members.SelectedItem is MemberCard member)
                 await new NamedPeopleWindow(store, member.Member.Evidence.Photograph, member.Member.Evidence.Face).ShowDialog(this);
             if (mode.SelectedIndex == 0) await LoadSelectedGroup(selected); else await LoadMembers(selected);
@@ -195,7 +219,7 @@ internal sealed class PeopleWindow : Window
             if (source.SelectedIndex < 0) { status.Text = "Choose the discovery scope explicitly."; return; }
             var scope = source.SelectedIndex == 0 ? new PeopleScope(null) : new(registered[source.SelectedIndex - 1].Id, folder.Text?.Trim() ?? "", recursive.IsChecked == true);
             var force = rebuild.IsChecked == true; job = await Task.Run(() => store.EnqueuePeople(scope, force), token);
-            status.Text = $"Discovery queued for {scope.Label}. Large scopes can take minutes; progress and controls remain available in Jobs. Refresh people after completion.";
+            status.Text = $"Discovery queued for {ScopeLabel(scope)}. Large scopes can take minutes; progress and controls remain available in Jobs. Refresh people after completion.";
         });
         source.SelectionChanged += (_, _) => { folder.IsEnabled = recursive.IsEnabled = source.SelectedIndex > 0; };
         var controls = new WrapPanel { Children = { discover, refresh } };
@@ -208,7 +232,7 @@ internal sealed class PeopleWindow : Window
             button.Margin = new Thickness(0, 0, 6, 5);
         var discoverPanel = new Expander { Header = "Discover candidate groups", IsExpanded = false, Content = new StackPanel { Spacing = 6,
             Children = { source, folder, new WrapPanel { Children = { recursive, rebuild } }, controls, processing } } };
-        var runPanel = new StackPanel { Spacing = 5, Children = { runs, discoverPanel } };
+        var runPanel = new StackPanel { Spacing = 5, Children = { runs, filterGroups, discoverPanel } };
         var left = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 6, Children = {
             new TextBlock { Text = "Candidate people", FontWeight = FontWeight.SemiBold }, groups,
             new StackPanel { Children = { representative, new WrapPanel { Children = { priorGroups, nextGroups } } } } } };

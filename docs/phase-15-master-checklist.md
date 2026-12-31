@@ -6,13 +6,13 @@ Owner acceptance corrections and refinements for Engineering RC6. The 412 entrie
 | --- | ---: | --- |
 | 15A · Image compatibility and reliability | 55 | 45 verified, 10 unresolved |
 | 15B · Onboarding, components and local AI | 58 | 58 implemented, 52 verified |
-| 15C · People and identity management | 85 | Subsequent stage |
+| 15C · People and identity management | 85 | 85 implemented, 76 verified |
 | 15D · Search, processing, navigation and polish | 144 | Subsequent stage |
 | 15E · Engineering RC6 qualification | 70 | Qualification after corrections |
 
 **Reading the checklist.** Each entry retains the original request. The stage heading and identifier establish assignment. P1 covers correctness, safety and recovery. P2 covers functional and usability changes. P3 covers presentation and convenience. All remain in scope. Any deferral requires explicit owner approval.
 
-For 15A and 15B, individual entries record status, evidence and limitations. For 15B–15E each entry inherits its section’s acceptance scenario and owner brief conditions. The original request is the expected observable result in that scenario. Stages 15C–15E remain open with implementation and verification pending. A tick means the stated check passed within its documented scope. **97 of 412 entries verified.**
+For 15A–15C, individual entries record status, evidence and limitations. For 15B–15E each entry inherits its section’s acceptance scenario and owner brief conditions. The original request is the expected observable result in that scenario. Stages 15D–15E remain open with implementation and verification pending. A tick means the stated check passed within its documented scope. **173 of 412 entries verified.**
 
 Use Windows x64 and local, offline processing. Preserve all owner data, human decisions, originals, XMP, history, rollback resources and protected evidence. Use synthetic or approved non-private inputs. Keep sensitive processing and file changes behind explicit approval. Preserve the qualified publication, relocation and restoration profiles. No automatic identity confirmation, scope expansion, downloads or cloud activation.
 
@@ -318,23 +318,40 @@ The Release build passed with zero warnings and errors. Three architecture tests
 
 **Owner brief conditions** — Display live counts for named people, suggested people and relevant outstanding reviews. When no named people exist but suggestions are available, guide users directly to suggestions. Provide useful empty states. Use context-specific search placeholders such as Find a person. Move Discover recurring people out of the card grid into an appropriate toolbar. Sort outstanding groups by useful review priority, normally largest outstanding group first. Provide adjustable thumbnail sizes. Display collection counts and pagination clearly. Make person and candidate cards conveniently clickable. Improve card sizing, spacing, alignment and representative thumbnail presentation.
 
-- [ ] **15C-001** · P2 · Owner-requested improvement — Display live counts beside Named people and Suggested people.
-- [ ] **15C-002** · P2 · Owner-requested improvement — Display outstanding identity-review counts.
+- [x] **15C-001** · P2 · Owner-requested improvement — Display live counts beside Named people and Suggested people.
+  - **Implemented · verified** · [People evidence](#c1). Live counts showed one named person and one suggestion on first entry.
+- [x] **15C-002** · P2 · Owner-requested improvement — Display outstanding identity-review counts.
+  - **Implemented · verified** · [People evidence](#c1). Two outstanding faces fell to zero as decisions were made.
 - [ ] **15C-003** · P2 · Owner-requested improvement — Open or guide users to Suggested people when no named people exist but suggestions are available.
-- [ ] **15C-004** · P2 · Owner-requested improvement — Provide useful guidance when no people have been identified.
-- [ ] **15C-005** · P3 · Owner-requested improvement — Use context-specific search placeholders such as Find a person.
-- [ ] **15C-006** · P2 · Observed usability issue — Move Discover recurring people into a dedicated toolbar.
-- [ ] **15C-007** · P1 · Owner-requested improvement — Prevent discovery controls from occupying person-card grid positions.
-- [ ] **15C-008** · P2 · Owner-requested improvement — Sort outstanding suggested people by useful review priority.
-- [ ] **15C-009** · P2 · Owner-requested improvement — Prefer larger outstanding candidate groups first.
-- [ ] **15C-010** · P3 · Owner-requested improvement — Provide adjustable People thumbnail sizes.
+  - **Implemented · verification pending** · [People evidence](#c1). The empty named collection selects suggestions on first entry when available. Suggestions-only desktop entry was not exercised.
+- [x] **15C-004** · P2 · Owner-requested improvement — Provide useful guidance when no people have been identified.
+  - **Implemented · verified** · [People evidence](#c1). The empty desktop showed the review and management guidance.
+- [x] **15C-005** · P3 · Owner-requested improvement — Use context-specific search placeholders such as Find a person.
+  - **Implemented · verified** · [People evidence](#c1). The named view displayed Find a person.
+- [x] **15C-006** · P2 · Observed usability issue — Move Discover recurring people into a dedicated toolbar.
+  - **Implemented · verified** · [People evidence](#c1). Discover recurring people was visible in the toolbar.
+- [x] **15C-007** · P1 · Owner-requested improvement — Prevent discovery controls from occupying person-card grid positions.
+  - **Implemented · verified** · [People evidence](#c1). The queue showed cards without a discovery tile.
+- [x] **15C-008** · P2 · Owner-requested improvement — Sort outstanding suggested people by useful review priority.
+  - **Implemented · verified** · [People evidence](#c1). The two-group test returned the higher remaining count first.
+- [x] **15C-009** · P2 · Owner-requested improvement — Prefer larger outstanding candidate groups first.
+  - **Implemented · verified** · [People evidence](#c1). A three-face group preceded a two-face group.
+- [x] **15C-010** · P3 · Owner-requested improvement — Provide adjustable People thumbnail sizes.
+  - **Implemented · verified** · [People evidence](#c1). Both thumbnail size actions ran on the populated collection.
 - [ ] **15C-011** · P2 · Observed usability issue — Make entire suggested-person cards clickable.
+  - **Implemented · verification pending** · [People evidence](#c1). The review button opened the card. Pointer activation outside its button was not exercised.
 - [ ] **15C-012** · P2 · Observed usability issue — Make named-person cards conveniently clickable.
-- [ ] **15C-013** · P1 · Owner-requested improvement — Provide direct access to confirmed photographs.
-- [ ] **15C-014** · P3 · Observed usability issue — Improve person-card alignment and spacing.
-- [ ] **15C-015** · P3 · Observed usability issue — Standardise person-card sizes.
-- [ ] **15C-016** · P3 · Observed usability issue — Improve representative thumbnail presentation.
-- [ ] **15C-017** · P2 · Owner-requested improvement — Display collection counts and pagination clearly.
+  - **Implemented · verification pending** · [People evidence](#c1). The named card opened the confirmed gallery by button. Pointer activation outside its button was not exercised.
+- [x] **15C-013** · P1 · Owner-requested improvement — Provide direct access to confirmed photographs.
+  - **Implemented · verified** · [People evidence](#c1). Browse Rowan opened the confirmed gallery and returned to People.
+- [x] **15C-014** · P3 · Observed usability issue — Improve person-card alignment and spacing.
+  - **Implemented · verified** · [People evidence](#c1). The constrained capture showed aligned thumbnails and consistent spacing.
+- [x] **15C-015** · P3 · Observed usability issue — Standardise person-card sizes.
+  - **Implemented · verified** · [People evidence](#c1). Card widths track the selected thumbnail size.
+- [x] **15C-016** · P3 · Observed usability issue — Improve representative thumbnail presentation.
+  - **Implemented · verified** · [People evidence](#c1). A square crop centred the synthetic face.
+- [x] **15C-017** · P2 · Owner-requested improvement — Display collection counts and pagination clearly.
+  - **Implemented · verified** · [People evidence](#c1). The page range and total were displayed. The test paged through separate groups.
 
 ### Suggested people and review queue
 
@@ -342,22 +359,38 @@ The Release build passed with zero warnings and errors. Three architecture tests
 
 **Owner brief conditions** — Hide fully reviewed groups from the default outstanding review queue. Apply equivalent behaviour to specialist candidate lists. Provide Awaiting review, Reviewed and All filters. Keep partially reviewed groups visible with accurate remaining counts. Immediately refresh review state following confirmation or rejection. Display completed groups using assigned identity names where unambiguous. Preserve review history and correction access. Offer progression to the next outstanding group. Preserve confirmed decisions across candidate discovery and processing runs.
 
-- [ ] **15C-018** · P2 · Observed usability issue — Hide fully reviewed candidate groups from the default outstanding queue.
-- [ ] **15C-019** · P2 · Owner-requested improvement — Apply equivalent filtering to the Recurring people view.
-- [ ] **15C-020** · P2 · Owner-requested improvement — Provide an Awaiting review filter.
-- [ ] **15C-021** · P2 · Owner-requested improvement — Provide a Reviewed or Completed filter.
-- [ ] **15C-022** · P2 · Owner-requested improvement — Provide an All groups filter.
-- [ ] **15C-023** · P2 · Owner-requested improvement — Keep partially reviewed groups visible.
-- [ ] **15C-024** · P1 · Owner-requested improvement — Display accurate remaining-review counts.
+- [x] **15C-018** · P2 · Observed usability issue — Hide fully reviewed candidate groups from the default outstanding queue.
+  - **Implemented · verified** · [Queue evidence](#c2). Completed groups disappeared from Awaiting review.
+- [x] **15C-019** · P2 · Owner-requested improvement — Apply equivalent filtering to the Recurring people view.
+  - **Implemented · verified** · [Queue evidence](#c2). The specialist list displayed the same reviewed group and filter options.
+- [x] **15C-020** · P2 · Owner-requested improvement — Provide an Awaiting review filter.
+  - **Implemented · verified** · [Queue evidence](#c2). The default queue displayed outstanding suggestions.
+- [x] **15C-021** · P2 · Owner-requested improvement — Provide a Reviewed or Completed filter.
+  - **Implemented · verified** · [Queue evidence](#c2). Reviewed displayed the completed card.
+- [x] **15C-022** · P2 · Owner-requested improvement — Provide an All groups filter.
+  - **Implemented · verified** · [Queue evidence](#c2). All displayed the completed card alongside the shared count.
+- [x] **15C-023** · P2 · Owner-requested improvement — Keep partially reviewed groups visible.
+  - **Implemented · verified** · [Queue evidence](#c2). A group remained visible after a single confirmation.
+- [x] **15C-024** · P1 · Owner-requested improvement — Display accurate remaining-review counts.
+  - **Implemented · verified** · [Queue evidence](#c2). The outstanding count fell from three to two in the catalogue test.
 - [ ] **15C-025** · P2 · Observed usability issue — Clearly distinguish untouched, partially reviewed and completed groups.
-- [ ] **15C-026** · P1 · Owner-requested improvement — Refresh candidate-group status immediately after confirmation.
-- [ ] **15C-027** · P1 · Owner-requested improvement — Refresh candidate-group status immediately after rejection.
-- [ ] **15C-028** · P2 · Owner-requested improvement — Remove completed groups from the outstanding queue without deleting history.
-- [ ] **15C-029** · P2 · Owner-requested improvement — Display assigned identity names on completed groups where unambiguous.
-- [ ] **15C-030** · P1 · Owner-requested improvement — Preserve access to completed review history.
-- [ ] **15C-031** · P1 · Owner-requested improvement — Preserve the ability to correct previous decisions.
+  - **Implemented · verification pending** · [Queue evidence](#c2). Untouched, partial and complete statuses follow decision counts. The untouched desktop label was not exercised.
+- [x] **15C-026** · P1 · Owner-requested improvement — Refresh candidate-group status immediately after confirmation.
+  - **Implemented · verified** · [Queue evidence](#c2). The review returned to the refreshed collection immediately after confirmation.
+- [x] **15C-027** · P1 · Owner-requested improvement — Refresh candidate-group status immediately after rejection.
+  - **Implemented · verified** · [Queue evidence](#c2). Rejecting Casey refreshed the completed card with the remaining assigned name.
+- [x] **15C-028** · P2 · Owner-requested improvement — Remove completed groups from the outstanding queue without deleting history.
+  - **Implemented · verified** · [Queue evidence](#c2). The reviewed filter retained the completed group and its history.
+- [x] **15C-029** · P2 · Owner-requested improvement — Display assigned identity names on completed groups where unambiguous.
+  - **Implemented · verified** · [Queue evidence](#c2). After rejection the remaining unambiguous name was Rowan.
+- [x] **15C-030** · P1 · Owner-requested improvement — Preserve access to completed review history.
+  - **Implemented · verified** · [Queue evidence](#c2). The evidence panel displayed prior decisions and the revision.
+- [x] **15C-031** · P1 · Owner-requested improvement — Preserve the ability to correct previous decisions.
+  - **Implemented · verified** · [Queue evidence](#c2). The correction checkbox enabled explicit replacement. The test retained rejection and correction history.
 - [ ] **15C-032** · P2 · Owner-requested improvement — Provide an obvious way to continue to the next outstanding group.
-- [ ] **15C-033** · P1 · Owner-requested improvement — Preserve confirmed identity associations during recurring-person discovery.
+  - **Implemented · verification pending** · [Queue evidence](#c2). The next-review action advanced to the remaining queue when the single group ended. A multi-group desktop transition was not exercised.
+- [x] **15C-033** · P1 · Owner-requested improvement — Preserve confirmed identity associations during recurring-person discovery.
+  - **Implemented · verified** · [Queue evidence](#c2). Rediscovery preserved five associations across two groups and restart preserved reviewed faces.
 
 ### Integrated identity review workflow
 
@@ -365,34 +398,62 @@ The Release build passed with zero warnings and errors. Three architecture tests
 
 **Owner brief conditions** — Replace stacked ordinary review windows with a coherent integrated workflow. Provide consistent Back navigation and preserve the originating view. Open candidate review directly from its card. Use a searchable existing-person selector. Make creating a person and assigning an existing person clear. Combine naming and confirmation into an understandable guided workflow without weakening explicit confirmation. Display the intended identity and selected-face count before confirmation. Prioritise face thumbnails rather than filenames. Provide explicit selection checkboxes, Select all and Clear selection. Make selected and unselected faces unmistakable. Provide full-photograph context and highlight the relevant detected face. Provide a persistent action bar. Provide Confirm and review next, rejection and Skip for now actions with distinct meanings. Keep identity merging in an appropriate management workflow. Hide GUIDs, candidate identifiers, run numbers, binding details and offsets from ordinary workflows while retaining advanced evidence. Preserve correction, rejection, stale-evidence and identity-integrity safeguards.
 
-- [ ] **15C-034** · P2 · Observed usability issue — Reduce unnecessary navigation between Suggested people, Recurring people and Named people.
-- [ ] **15C-035** · P2 · Owner-requested improvement — Eliminate unnecessary stacked review windows.
-- [ ] **15C-036** · P2 · Owner-requested improvement — Provide a coherent integrated identity-review workflow.
-- [ ] **15C-037** · P2 · Owner-requested improvement — Provide a consistent Back button.
+- [x] **15C-034** · P2 · Observed usability issue — Reduce unnecessary navigation between Suggested people, Recurring people and Named people.
+  - **Implemented · verified** · [Review evidence](#c3). Suggested people opened directly into review.
+- [x] **15C-035** · P2 · Owner-requested improvement — Eliminate unnecessary stacked review windows.
+  - **Implemented · verified** · [Review evidence](#c3). The review used the existing People content area.
+- [x] **15C-036** · P2 · Owner-requested improvement — Provide a coherent integrated identity-review workflow.
+  - **Implemented · verified** · [Review evidence](#c3). The desktop created Casey and assigned Rowan from the same review screen.
+- [x] **15C-037** · P2 · Owner-requested improvement — Provide a consistent Back button.
+  - **Implemented · verified** · [Review evidence](#c3). Back returned to People and preserved its active view.
 - [ ] **15C-038** · P2 · Owner-requested improvement — Return to the previous candidate-group position after review.
-- [ ] **15C-039** · P2 · Owner-requested improvement — Open candidate review directly from its card.
-- [ ] **15C-040** · P2 · Observed usability issue — Clearly distinguish creating a new person from selecting an existing person.
-- [ ] **15C-041** · P2 · Owner-requested improvement — Provide a searchable existing-person selector.
-- [ ] **15C-042** · P2 · Observed usability issue — Simplify assigning additional candidate groups to an existing person.
-- [ ] **15C-043** · P1 · Owner-requested improvement — Combine naming and confirmation into an understandable workflow.
-- [ ] **15C-044** · P1 · Observed usability issue — Clearly display the intended identity before confirmation.
-- [ ] **15C-045** · P1 · Observed usability issue — Clearly display the number of selected faces before confirmation.
-- [ ] **15C-046** · P2 · Owner-requested improvement — Prioritise face thumbnails over filenames.
-- [ ] **15C-047** · P1 · Owner-requested improvement — Provide explicit face-selection checkboxes.
-- [ ] **15C-048** · P2 · Owner-requested improvement — Provide Select all faces.
-- [ ] **15C-049** · P2 · Owner-requested improvement — Provide Clear selection.
-- [ ] **15C-050** · P2 · Observed usability issue — Make selected faces visually unmistakable.
-- [ ] **15C-051** · P2 · Owner-requested improvement — Allow switching between face thumbnails and full photographs.
-- [ ] **15C-052** · P2 · Owner-requested improvement — Highlight the relevant detected face in the full photograph.
-- [ ] **15C-053** · P2 · Owner-requested improvement — Provide a persistent review action bar.
+  - **Implemented · verification pending** · [Review evidence](#c3). The return path restores the collection offset. A long scrolled list was not exercised.
+- [x] **15C-039** · P2 · Owner-requested improvement — Open candidate review directly from its card.
+  - **Implemented · verified** · [Review evidence](#c3). The review action opened the selected group directly.
+- [x] **15C-040** · P2 · Observed usability issue — Clearly distinguish creating a new person from selecting an existing person.
+  - **Implemented · verified** · [Review evidence](#c3). Separate name entry and existing-person controls were visible.
+- [x] **15C-041** · P2 · Owner-requested improvement — Provide a searchable existing-person selector.
+  - **Implemented · verified** · [Review evidence](#c3). The desktop searched for Rowan and selected the result.
+- [x] **15C-042** · P2 · Observed usability issue — Simplify assigning additional candidate groups to an existing person.
+  - **Implemented · verified** · [Review evidence](#c3). The two-group test assigned both groups to one person.
+- [x] **15C-043** · P1 · Owner-requested improvement — Combine naming and confirmation into an understandable workflow.
+  - **Implemented · verified** · [Review evidence](#c3). The name and selected faces were saved together. Invalid membership rolled back creation.
+- [x] **15C-044** · P1 · Observed usability issue — Clearly display the intended identity before confirmation.
+  - **Implemented · verified** · [Review evidence](#c3). The selected name appeared before confirmation.
+- [x] **15C-045** · P1 · Observed usability issue — Clearly display the number of selected faces before confirmation.
+  - **Implemented · verified** · [Review evidence](#c3). The selection summary displayed the number of checked faces.
+- [x] **15C-046** · P2 · Owner-requested improvement — Prioritise face thumbnails over filenames.
+  - **Implemented · verified** · [Review evidence](#c3). The review displayed face crops above the decision text.
+- [x] **15C-047** · P1 · Owner-requested improvement — Provide explicit face-selection checkboxes.
+  - **Implemented · verified** · [Review evidence](#c3). Each face had its own named checkbox.
+- [x] **15C-048** · P2 · Owner-requested improvement — Provide Select all faces.
+  - **Implemented · verified** · [Review evidence](#c3). Select all faces selected eligible rows.
+- [x] **15C-049** · P2 · Owner-requested improvement — Provide Clear selection.
+  - **Implemented · verified** · [Review evidence](#c3). Clear selection removed the checks.
+- [x] **15C-050** · P2 · Observed usability issue — Make selected faces visually unmistakable.
+  - **Implemented · verified** · [Review evidence](#c3). The selected face had a blue border and checkmark.
+- [x] **15C-051** · P2 · Owner-requested improvement — Allow switching between face thumbnails and full photographs.
+  - **Implemented · verified** · [Review evidence](#c3). The full-photo control switched to the image and back to thumbnails.
+- [x] **15C-052** · P2 · Owner-requested improvement — Highlight the relevant detected face in the full photograph.
+  - **Implemented · verified** · [Review evidence](#c3). The context capture showed the detected face outlined in yellow.
+- [x] **15C-053** · P2 · Owner-requested improvement — Provide a persistent review action bar.
+  - **Implemented · verified** · [Review evidence](#c3). The action bar stayed visible during preview and review.
 - [ ] **15C-054** · P1 · Owner-requested improvement — Provide Confirm and review next.
-- [ ] **15C-055** · P2 · Owner-requested improvement — Provide Skip for now.
-- [ ] **15C-056** · P1 · Observed usability issue — Clearly distinguish skipping from rejecting a face.
-- [ ] **15C-057** · P2 · Observed usability issue — Move Merge identities into a dedicated management workflow.
-- [ ] **15C-058** · P2 · Observed usability issue — Replace source GUIDs with understandable folder names and paths.
-- [ ] **15C-059** · P2 · Observed usability issue — Hide candidate identifiers, run numbers, binding details and offsets from ordinary review screens.
-- [ ] **15C-060** · P2 · Owner-requested improvement — Retain technical identity evidence in advanced details.
-- [ ] **15C-061** · P1 · Owner-requested improvement — Preserve explicit human confirmation and stale-evidence safeguards.
+  - **Implemented · verification pending** · [Review evidence](#c3). Confirm and review next saved only checked faces. A second group opening automatically was not exercised.
+- [x] **15C-055** · P2 · Owner-requested improvement — Provide Skip for now.
+  - **Implemented · verified** · [Review evidence](#c3). Skip for now returned to the pending group.
+- [x] **15C-056** · P1 · Observed usability issue — Clearly distinguish skipping from rejecting a face.
+  - **Implemented · verified** · [Review evidence](#c3). A skipped group remained pending. Rejection recorded a separate decision.
+- [x] **15C-057** · P2 · Observed usability issue — Move Merge identities into a dedicated management workflow.
+  - **Implemented · verified** · [Review evidence](#c3). Management retains merging. The identity regression exercised a merge.
+- [x] **15C-058** · P2 · Observed usability issue — Replace source GUIDs with understandable folder names and paths.
+  - **Implemented · verified** · [Review evidence](#c3). The review displayed source names and paths.
+- [x] **15C-059** · P2 · Observed usability issue — Hide candidate identifiers, run numbers, binding details and offsets from ordinary review screens.
+  - **Implemented · verified** · [Review evidence](#c3). Ordinary review displayed no technical identifiers. The specialist accessibility labels were checked again after correction.
+- [x] **15C-060** · P2 · Owner-requested improvement — Retain technical identity evidence in advanced details.
+  - **Implemented · verified** · [Review evidence](#c3). Expanded history displayed detection, source, run and decision details.
+- [x] **15C-061** · P1 · Owner-requested improvement — Preserve explicit human confirmation and stale-evidence safeguards.
+  - **Implemented · verified** · [Review evidence](#c3). Stale group and decision versions were refused. Naming alone made no association.
 
 ### Finding additional photographs of known people
 
@@ -400,13 +461,20 @@ The Release build passed with zero warnings and errors. Three architecture tests
 
 **Owner brief conditions** — Provide a Find more photographs of this person workflow using confirmed reference faces. Investigate and implement useful ranking of additional unassigned candidates where supported. Clearly distinguish potential matches from confirmed identities. Require explicit human confirmation. Do not automatically propagate identity decisions or weaken recognition safeguards.
 
-- [ ] **15C-062** · P2 · Proposed enhancement — Provide a Find more photographs of this person action.
-- [ ] **15C-063** · P1 · Proposed enhancement — Use confirmed faces as references for finding potential matches.
+- [x] **15C-062** · P2 · Proposed enhancement — Provide a Find more photographs of this person action.
+  - **Implemented · verified** · [Matches evidence](#c4). The named card opened the match view.
+- [x] **15C-063** · P1 · Proposed enhancement — Use confirmed faces as references for finding potential matches.
+  - **Implemented · verified** · [Matches evidence](#c4). Confirmed reference faces produced two eligible suggestions.
 - [ ] **15C-064** · P2 · Technical investigation — Investigate useful ranking of additional unassigned candidate faces.
-- [ ] **15C-065** · P2 · Proposed enhancement — Suggest existing named identities for additional candidate groups where supported.
-- [ ] **15C-066** · P1 · Proposed enhancement — Clearly distinguish suggested identities from confirmed identities.
-- [ ] **15C-067** · P1 · Owner-requested improvement — Require explicit human confirmation of additional matches.
-- [ ] **15C-068** · P1 · Owner-requested improvement — Prevent automatic propagation of uncertain identity associations.
+  - **Implemented · verification pending** · [Matches evidence](#c4). The test compared matching vectors and excluded an explicitly rejected pair. Separate distractors were not tested in this workflow.
+- [x] **15C-065** · P2 · Proposed enhancement — Suggest existing named identities for additional candidate groups where supported.
+  - **Implemented · verified** · [Matches evidence](#c4). The group displayed Rowan as a possible identity.
+- [x] **15C-066** · P1 · Proposed enhancement — Clearly distinguish suggested identities from confirmed identities.
+  - **Implemented · verified** · [Matches evidence](#c4). Potential matches were labelled as suggestions.
+- [x] **15C-067** · P1 · Owner-requested improvement — Require explicit human confirmation of additional matches.
+  - **Implemented · verified** · [Matches evidence](#c4). The search left the confirmed count unchanged until a separate confirmation.
+- [x] **15C-068** · P1 · Owner-requested improvement — Prevent automatic propagation of uncertain identity associations.
+  - **Implemented · verified** · [Matches evidence](#c4). The match and reference were checked again before writing.
 
 ### Custom person cover photographs
 
@@ -414,23 +482,66 @@ The Release build passed with zero warnings and errors. Three architecture tests
 
 **Owner brief conditions** — Allow manual selection of a person's cover photograph or confirmed face. Provide a preview before saving. Allow crop, positioning and zoom adjustments. Persist the selection across restarts and processing runs. Provide Restore automatic cover. Handle unavailable or no-longer-associated photographs gracefully. Preserve the user's preference where possible. Keep the preference private in the catalogue. Do not modify originals, sidecars, embeddings or recognition decisions.
 
-- [ ] **15C-069** · P2 · Owner-requested improvement — Allow manually changing a named person's representative photograph.
-- [ ] **15C-070** · P1 · Owner-requested improvement — Allow selecting a cover from existing confirmed photographs.
-- [ ] **15C-071** · P2 · Owner-requested improvement — Allow selecting the representative face within a photograph.
-- [ ] **15C-072** · P2 · Owner-requested improvement — Provide a cover-photograph preview before saving.
-- [ ] **15C-073** · P2 · Owner-requested improvement — Allow manual crop adjustment.
-- [ ] **15C-074** · P3 · Owner-requested improvement — Allow manual positioning.
-- [ ] **15C-075** · P3 · Owner-requested improvement — Allow zoom adjustment.
-- [ ] **15C-076** · P2 · Observed usability issue — Improve automatic face centring and aspect ratios.
-- [ ] **15C-077** · P1 · Owner-requested improvement — Persist the chosen cover across application restarts.
+- [x] **15C-069** · P2 · Owner-requested improvement — Allow manually changing a named person's representative photograph.
+  - **Implemented · verified** · [Covers evidence](#c5). Change cover photograph opened the private editor.
+- [x] **15C-070** · P1 · Owner-requested improvement — Allow selecting a cover from existing confirmed photographs.
+  - **Implemented · verified** · [Covers evidence](#c5). The editor offered confirmed photographs and refused unconfirmed input.
+- [x] **15C-071** · P2 · Owner-requested improvement — Allow selecting the representative face within a photograph.
+  - **Implemented · verified** · [Covers evidence](#c5). The test persisted a specific face in a multi-face photograph. The desktop sample showed one face per photo.
+- [x] **15C-072** · P2 · Owner-requested improvement — Provide a cover-photograph preview before saving.
+  - **Implemented · verified** · [Covers evidence](#c5). The crop preview appeared before saving.
+- [x] **15C-073** · P2 · Owner-requested improvement — Allow manual crop adjustment.
+  - **Implemented · verified** · [Covers evidence](#c5). The editor accepted positioning and zoom adjustments.
+- [x] **15C-074** · P3 · Owner-requested improvement — Allow manual positioning.
+  - **Implemented · verified** · [Covers evidence](#c5). Horizontal and vertical controls were exercised.
+- [x] **15C-075** · P3 · Owner-requested improvement — Allow zoom adjustment.
+  - **Implemented · verified** · [Covers evidence](#c5). Zoom changed to 1.5 and persisted.
+- [x] **15C-076** · P2 · Observed usability issue — Improve automatic face centring and aspect ratios.
+  - **Implemented · verified** · [Covers evidence](#c5). The square preview centred the face with its aspect preserved.
+- [x] **15C-077** · P1 · Owner-requested improvement — Persist the chosen cover across application restarts.
+  - **Implemented · verified** · [Covers evidence](#c5). Reopening the desktop restored the saved zoom.
 - [ ] **15C-078** · P1 · Owner-requested improvement — Preserve manually chosen covers during processing.
-- [ ] **15C-079** · P1 · Owner-requested improvement — Preserve manually chosen covers during recurring-person discovery.
-- [ ] **15C-080** · P2 · Owner-requested improvement — Provide Restore automatic cover.
-- [ ] **15C-081** · P2 · Owner-requested improvement — Handle temporarily unavailable cover photographs gracefully.
-- [ ] **15C-082** · P2 · Owner-requested improvement — Handle removed identity associations safely.
-- [ ] **15C-083** · P2 · Owner-requested improvement — Retain the cover preference where possible.
-- [ ] **15C-084** · P2 · Owner-requested improvement — Store cover preferences privately in the catalogue.
-- [ ] **15C-085** · P1 · Owner-requested improvement — Do not modify original photographs, XMP sidecars, embeddings or identity decisions when changing covers.
+  - **Implemented · verification pending** · [Covers evidence](#c5). The preference is independent of processing rows. Forced detector replacement was not exercised with a saved cover.
+- [x] **15C-079** · P1 · Owner-requested improvement — Preserve manually chosen covers during recurring-person discovery.
+  - **Implemented · verified** · [Covers evidence](#c5). Rediscovery preserved the custom cover.
+- [x] **15C-080** · P2 · Owner-requested improvement — Provide Restore automatic cover.
+  - **Implemented · verified** · [Covers evidence](#c5). Restore automatic cover cleared the selection.
+- [x] **15C-081** · P2 · Owner-requested improvement — Handle temporarily unavailable cover photographs gracefully.
+  - **Implemented · verified** · [Covers evidence](#c5). The collection prioritises available photos. The offline fixture withheld the custom crop and restored it on reconnection.
+- [x] **15C-082** · P2 · Owner-requested improvement — Handle removed identity associations safely.
+  - **Implemented · verified** · [Covers evidence](#c5). Removing the association excluded its custom cover.
+- [x] **15C-083** · P2 · Owner-requested improvement — Retain the cover preference where possible.
+  - **Implemented · verified** · [Covers evidence](#c5). The saved preference survived the unavailable association.
+- [x] **15C-084** · P2 · Owner-requested improvement — Store cover preferences privately in the catalogue.
+  - **Implemented · verified** · [Covers evidence](#c5). The migration created a private cover table and retained the prior catalogue backup.
+- [x] **15C-085** · P1 · Owner-requested improvement — Do not modify original photographs, XMP sidecars, embeddings or identity decisions when changing covers.
+  - **Implemented · verified** · [Covers evidence](#c5). The test compared original and XMP hashes, vectors and human decisions before and after cover changes.
+
+## 15C evidence
+
+### C1 · People
+
+Windows UI Automation exercised an empty library, a populated synthetic collection, both thumbnail controls and confirmed gallery navigation. The light-theme People view was checked at 1,050 × 760. A clipped search prompt was shortened. The desktop captures are in `.artifacts/maintenance/phase15c-33e8f6bdd30148e19bf3a57beb83f070`. The synthetic trial used three copies of one drawing with scripted detections. The owner catalogue was excluded.
+
+### C2 · Queue
+
+The [collection tests](../tests/PhotoArchive.InventoryTests/CollectionTests.cs) exercised untouched, partial, completed and rejected states, paging, descending remaining counts, two separate groups assigned to one person, rediscovery and restart. The desktop checked Awaiting review, Reviewed and All. The specialist list displayed Rowan with two confirmations and one rejection. The saved review history remained accessible.
+
+### C3 · Review
+
+The desktop trial used direct card actions, face checkboxes, select all, clear, a highlighted full photograph, skipping, naming Casey, searching for Rowan, confirming and correcting a decision by rejection. The dark-theme evidence panel showed the prior decision. The name and review write share one transaction. The tests refused stale group evidence and rolled back a new name after a failed selection. A second group opening automatically and restoration of a long scrolled list still need desktop verification.
+
+### C4 · Matches
+
+The matching workflow uses up to 64 confirmed references and returns at most 100 candidates. It excludes existing decisions, rejected pairs, stale evidence and incompatible profiles. A separate group hint compares up to 256 references and uses the existing representative and separation thresholds. The tests exercised duplicate vectors, explicit rejection and confirmation. The desktop displayed a possible identity and a separate match review. These correlated fixtures cannot establish recognition performance or fragmentation in the owner's library. The 15A-053 investigation remains open.
+
+### C5 · Covers
+
+Schema 30 adds private cover preferences. A schema 29 fixture migrated with a verified backup containing the original review. The cover tests checked multi-face selection, reopening, rediscovery, offline fallback, restored availability, removed associations and automatic reset. The desktop saved a zoomed crop, reopened it in dark mode, changed both position controls and restored automatic selection. Original and XMP hashes, embedding bytes and identity decisions matched across cover edits. All three desktop fixture original hashes also matched. Forced analytical replacement with a saved cover remains unverified.
+
+The Release build passed with zero warnings or errors. Three architecture tests passed. The first functional run recorded 67 passes, three gated skips and one SQL failure. The corrected query passed focused retests. A separate migration test exposed a pooled backup handle and passed after disabling pooling in that test. Final focused runs passed 12 identity and grouping checks and three cover and collection checks. Runs overlap. A synthetic PNG with a gamma declaration was excluded by the analytical decoder. The desktop fixture used an untagged synthetic drawing. Full RC6 qualification remains pending.
+
+Scoped cleanup reclaimed 1.85 GiB. The retained desktop and RC2–RC5 rollback resources remain available. The 16 earlier outstanding entries retain their original evidence.
 
 ## 15D · Search, browsing, processing experience and polish
 

@@ -78,6 +78,9 @@ internal sealed partial class MainWindow : Window
         if (previous is { ActiveJobs: > 0 } && lastOverview.ActiveJobs == 0 && Model.Tab == 10 &&
             components is { PendingActivation: true, Busy: false })
             await components.RefreshAsync();
+        if (previous is { ActiveJobs: > 0 } && lastOverview.ActiveJobs == 0 && Model.Tab == 7 &&
+            collections.TryGetValue(CollectionKind.People, out var people))
+            await people.ActivateAsync();
         if (previous is not null && previous != lastOverview &&
             (lastOverview.ActiveJobs == 0 || previous.Candidates == 0 && lastOverview.Candidates > 0))
         {

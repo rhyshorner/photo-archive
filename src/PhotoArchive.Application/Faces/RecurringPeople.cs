@@ -38,7 +38,10 @@ public sealed record PeopleMember(long Face, long VectorId, Guid Photograph, str
 public sealed record PeopleGroup(string Id, long Anchor, long Representative, int Faces, int Photographs);
 public sealed record PeopleResult(IReadOnlyList<PeopleGroup> Groups, IReadOnlyList<PeopleMember> Members, long Comparisons, bool Incremental);
 public sealed record PeopleRun(long Id, long Job, PeopleScope Scope, string Profile, string Fingerprint,
-    DateTimeOffset CreatedAt, bool Current, long Comparisons, bool Incremental);
+    DateTimeOffset CreatedAt, bool Current, long Comparisons, bool Incremental)
+{
+    public override string ToString() => $"{CreatedAt.LocalDateTime:g} · {(Current ? "Published" : "Superseded")}";
+}
 public sealed record PeopleSnapshot(PeopleScope Scope, PeopleProfile Profile, bool Rebuild, string Fingerprint,
     IReadOnlyList<PeopleFace> Faces, PeopleRun? Previous, PeopleResult? PriorResult);
 public sealed record PeopleBrowseMember(PeopleMember Evidence, string Name, string Path, string Source);

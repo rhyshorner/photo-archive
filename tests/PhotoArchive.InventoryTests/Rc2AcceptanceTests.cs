@@ -635,7 +635,7 @@ public sealed class Rc2AcceptanceTests
             if (!desktop.HasExited) desktop.Kill(entireProcessTree: true);
         }
         var backup = Assert.Single(Directory.GetFiles(Path.Combine(workspace, "migration-backups"),
-            "catalogue-schema-27-before-29-*.sqlite"));
+            "catalogue-schema-27-before-30-*.sqlite"));
         var restored = Path.Combine(Directory.CreateDirectory(Path.Combine(fixture.Base, "rollback")).FullName, "catalogue.sqlite");
         File.Copy(backup, restored);
         Assert.Equal(Hash(backup), Hash(restored));

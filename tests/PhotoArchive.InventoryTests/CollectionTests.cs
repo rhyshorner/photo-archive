@@ -16,6 +16,170 @@ namespace PhotoArchive.InventoryTests;
 public sealed class CollectionTests
 {
     [Fact]
+    public async Task People_queue_and_additional_matches_respect_review_decisions()
+    {
+        using var fixture = new Fixture();
+        var store = fixture.Store;
+        Assert.Empty(store.PeopleQueue(ReviewFilter.AwaitingReview, 0, default).Groups);
+        var (source, files) = await CompletionDiscoveryTests.Seed(fixture);
+        var queue = store.PeopleQueue(ReviewFilter.AwaitingReview, 0, default);
+        var group = Assert.Single(queue.Groups);
+        Assert.Equal((0L, 1L, 3L), (queue.Named, queue.Suggested, queue.Outstanding));
+        var rows = store.ReviewCandidates(group.Run, group.Id);
+        var name = new NamedPerson(Guid.NewGuid(), "Synthetic reviewer", []);
+        var choice = new IdentityChoice(rows[0].Face.Face, 0);
+        Assert.Throws<InventoryPolicyException>(() => store.ReviewSelection([choice, new(long.MaxValue, 0)], name, false, false, group.Run, group.Id));
+        Assert.Null(store.NamedPersonById(name.Id));
+        store.ReviewSelection([choice], name, false, false, group.Run, group.Id);
+        name = store.NamedPersonById(name.Id)!;
+        Assert.Equal(2, Assert.Single(store.PeopleQueue(ReviewFilter.AwaitingReview, 0, default).Groups).Remaining);
+        Assert.Equal(name.Id, store.SuggestedIdentity(group.Run, group.Id, default)!.Id);
+        var matches = store.FindMore(name.Id);
+        Assert.Equal(2, matches.Count);
+        Assert.All(matches, m => Assert.Equal(1, m.Score, 5));
+        Assert.Single(store.IdentityFaces(person: name.Id));
+        store.RejectSimilarity(matches[0].Face.Face, choice.Face);
+        Assert.Throws<InventoryPolicyException>(() => store.ReviewSelection([new(matches[0].Face.Face, 0)], name, false, false, matches: [matches[0]]));
+        var match = Assert.Single(store.FindMore(name.Id));
+        store.ReviewSelection([new(match.Face.Face, 0)], name, false, false, matches: [match]);
+        store.ReviewSelection([new(matches[0].Face.Face, 0)], null, true, false, group.Run, group.Id);
+        Assert.Empty(store.FindMore(name.Id));
+        Assert.Empty(store.PeopleQueue(ReviewFilter.AwaitingReview, 0, default).Groups);
+        var completed = Assert.Single(store.PeopleQueue(ReviewFilter.Reviewed, 0, default).Groups);
+        Assert.Equal((2L, 1L, 0L, name.Name), (completed.Confirmed, completed.Rejected, completed.Remaining, completed.AssignedName));
+        var rejected = Assert.Single(store.ReviewCandidates(group.Run, group.Id), c => c.Face.Rejected).Face;
+        Assert.Throws<InventoryPolicyException>(() => store.ReviewSelection([new(rejected.Face, rejected.DecisionVersion)], name, false, false, group.Run, group.Id));
+        store.ReviewSelection([new(rejected.Face, rejected.DecisionVersion)], name, false, true, group.Run, group.Id);
+        Assert.Contains("Rejected", store.ReviewHistory(rejected.Face));
+        Assert.Contains(name.Name, store.ReviewHistory(rejected.Face));
+        store.EnqueuePeople(new(source), true);
+        var worker = new ScanWorker(store, files, fixture.Clock, people: new PeopleWorker(store));
+        while (await worker.RunNextAsync()) { }
+        Assert.Throws<InventoryPolicyException>(() => store.ReviewSelection([choice], null, true, false, group.Run, group.Id));
+        using var reopened = new SqliteCatalogue(fixture.Catalogue, fixture.Clock);
+        Assert.Equal(3, Assert.Single(reopened.PeopleQueue(ReviewFilter.All, 0, default).Groups).Confirmed);
+        Assert.Empty(reopened.PeopleQueue(ReviewFilter.AwaitingReview, 0, default).Groups);
+    }
+
+    [Fact]
+    public async Task Review_priority_paging_and_assigning_separate_groups_to_one_person()
+    {
+        using var fixture = new Fixture();
+        var (source, files) = await CompletionDiscoveryTests.Seed(fixture);
+        var store = fixture.Store;
+        var folder = Directory.CreateDirectory(Path.Combine(fixture.Archive, "second")).FullName;
+        foreach (var name in new[] { "four.png", "five.png" })
+            File.WriteAllBytes(Path.Combine(folder, name), VisualFixtures.Encode(240, 160, VisualFixtures.Pattern));
+        store.Enqueue(source);
+        while (await fixture.Worker(files).RunNextAsync()) { }
+        var detector = new FaceTests.Detector();
+        var provider = new FacialEmbeddingTests.Provider();
+        var reads = new WindowsBinaryFiles(files);
+        var worker = new ScanWorker(store, files, fixture.Clock, faces: new FaceWorker(store, files, reads, detector),
+            facial: new FacialWorker(store, files, reads, provider), people: new PeopleWorker(store));
+        store.EnqueueProcessing(source, new("second", false, false, new("unused", "1", "local", "unused", "unused", "", null, 0, false), new()),
+            false, false, false, false, discover: false, faces: true, faceProfile: detector.Profile,
+            facial: true, facialProfile: provider.Profile, people: true);
+        while (await worker.RunNextAsync()) { }
+        var first = store.PeopleQueue(ReviewFilter.AwaitingReview, 0, default, limit: 1);
+        Assert.Equal(2, first.Matching);
+        var large = Assert.Single(first.Groups);
+        Assert.Equal(3, large.Remaining);
+        var small = Assert.Single(store.PeopleQueue(ReviewFilter.AwaitingReview, 1, default, limit: 1).Groups);
+        Assert.Equal(2, small.Remaining);
+        var person = store.SaveNamedPerson(new(Guid.NewGuid(), "Group reviewer", []));
+        foreach (var group in new[] { large, small })
+        {
+            var choices = store.ReviewCandidates(group.Run, group.Id).Select(c => new IdentityChoice(c.Face.Face, 0)).ToArray();
+            store.ReviewSelection(choices, person, false, false, group.Run, group.Id);
+        }
+        Assert.Equal(5, store.IdentityFaces(person: person.Id).Count);
+        Assert.Empty(store.PeopleQueue(ReviewFilter.AwaitingReview, 0, default).Groups);
+        Assert.All(store.PeopleQueue(ReviewFilter.Reviewed, 0, default).Groups, g => Assert.Equal(person.Name, g.AssignedName));
+    }
+
+    [Fact]
+    public async Task Schema_29_backup_and_migration_preserve_confirmed_faces()
+    {
+        using var fixture = new Fixture();
+        await CompletionDiscoveryTests.Seed(fixture);
+        var person = fixture.Store.SaveNamedPerson(new(Guid.NewGuid(), "Migration fixture", []));
+        var face = fixture.Store.IdentityFaces()[0];
+        fixture.Store.ReviewFaces([new(face.Face, 0)], person.Id);
+        using (var connection = fixture.Connect())
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText = "DROP TABLE person_covers; PRAGMA user_version=29";
+            command.ExecuteNonQuery();
+        }
+        using var upgraded = new SqliteCatalogue(fixture.Catalogue, fixture.Clock);
+        var saved = Assert.Single(upgraded.IdentityFaces(person: person.Id));
+        Assert.Equal(face.Face, saved.Face);
+        Assert.Null(upgraded.ReadPersonCover(person.Id));
+        var backup = Assert.Single(Directory.GetFiles(Path.Combine(fixture.Catalogue, "migration-backups"), "catalogue-schema-29-before-30-*.sqlite"));
+        using var prior = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={backup};Mode=ReadOnly;Pooling=False");
+        prior.Open();
+        using var query = prior.CreateCommand();
+        query.CommandText = "SELECT COUNT(*) FROM identity_reviews";
+        Assert.Equal(1L, query.ExecuteScalar());
+    }
+
+    [Fact]
+    public async Task Cover_is_private_fenced_and_survives_rediscovery_and_reopen()
+    {
+        using var fixture = new Fixture();
+        var (source, files) = await CompletionDiscoveryTests.Seed(fixture, multipleFaces: true);
+        var store = fixture.Store;
+        File.WriteAllText(Path.Combine(fixture.Archive, "one.png.xmp"), "<synthetic>unchanged</synthetic>");
+        var hashes = DiscoveryTests.Snapshot(fixture.Archive);
+        var person = store.SaveNamedPerson(new(Guid.NewGuid(), "Cover fixture", []));
+        var faces = store.IdentityFaces();
+        var chosen = faces[^1];
+        var cover = new PersonCover(chosen.Photograph, chosen.Face, .25, -.3, 1.6);
+        Assert.Throws<InventoryPolicyException>(() => store.SavePersonCover(person, cover));
+        store.ReviewFaces(faces.Select(f => new IdentityChoice(f.Face, f.DecisionVersion)).ToArray(), person.Id);
+        var decisions = store.IdentityFaces(person: person.Id).ToArray();
+        string Vectors()
+        {
+            using var c = fixture.Connect();
+            using var q = c.CreateCommand();
+            q.CommandText = "SELECT group_concat(hex(vector)) FROM facial_vectors ORDER BY id";
+            return (string)q.ExecuteScalar()!;
+        }
+        var vectors = Vectors();
+        store.SavePersonCover(person, cover);
+        Assert.Throws<InventoryPolicyException>(() => store.SavePersonCover(person, null));
+        store.EnqueuePeople(new(source), true);
+        var worker = new ScanWorker(store, files, fixture.Clock, people: new PeopleWorker(store));
+        while (await worker.RunNextAsync()) { }
+        using var reopened = new SqliteCatalogue(fixture.Catalogue, fixture.Clock);
+        Assert.Equal(cover, reopened.ReadPersonCover(person.Id));
+        Assert.Equal(cover, Assert.Single(reopened.Collections(CollectionKind.People, "", CollectionSort.Name, 0).Items).CustomCover);
+        using (var c = fixture.Connect())
+        using (var q = c.CreateCommand())
+        {
+            q.CommandText = "UPDATE sources SET availability=1";
+            q.ExecuteNonQuery();
+            Assert.Null(Assert.Single(reopened.Collections(CollectionKind.People, "", CollectionSort.Name, 0).Items).CustomCover);
+            Assert.Equal(cover, reopened.ReadPersonCover(person.Id));
+            q.CommandText = "UPDATE sources SET availability=0";
+            q.ExecuteNonQuery();
+        }
+        Assert.Equal(cover, Assert.Single(reopened.Collections(CollectionKind.People, "", CollectionSort.Name, 0).Items).CustomCover);
+        Assert.Equal(chosen.Face, Assert.Single(reopened.IdentityFaces(person: person.Id), f => f.Face == cover.Face).Face);
+        Assert.Equal(decisions, store.IdentityFaces(person: person.Id));
+        Assert.Equal(vectors, Vectors());
+        Assert.Equal(hashes, DiscoveryTests.Snapshot(fixture.Archive));
+        var selected = store.IdentityFace(chosen.Face)!;
+        store.ReviewFaces([new(selected.Face, selected.DecisionVersion)], null, replace: true);
+        Assert.Null(Assert.Single(store.Collections(CollectionKind.People, "", CollectionSort.Name, 0).Items).CustomCover);
+        Assert.Equal(cover, store.ReadPersonCover(person.Id));
+        store.SavePersonCover(store.NamedPersonById(person.Id)!, null);
+        Assert.Null(store.ReadPersonCover(person.Id));
+        Assert.Equal(hashes, DiscoveryTests.Snapshot(fixture.Archive));
+    }
+
+    [Fact]
     public async Task Cards_count_current_distinct_photographs_and_preserve_confirmed_representative()
     {
         using var fixture = new Fixture();
@@ -68,7 +232,7 @@ public sealed class CollectionTests
         Assert.Equal("A private note", card.Description);
         Assert.Equal(2, card.Count);
         Assert.Equal(3, reopened.GetOverview().Candidates);
-        Assert.Single(Directory.GetFiles(Path.Combine(fixture.Catalogue, "migration-backups"), "catalogue-schema-27-before-29-*.sqlite"));
+        Assert.Single(Directory.GetFiles(Path.Combine(fixture.Catalogue, "migration-backups"), "catalogue-schema-27-before-30-*.sqlite"));
         for (var index = 0; index < 25; index++) reopened.SaveAlbum(new(Guid.NewGuid(), $"Empty {index:00}"));
         var page = reopened.Collections(CollectionKind.Albums, "", CollectionSort.MostPhotographs, 0);
         Assert.True(page.More);
