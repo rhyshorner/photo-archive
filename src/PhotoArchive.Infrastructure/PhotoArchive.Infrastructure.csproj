@@ -8,5 +8,6 @@
     <PackageReference Include="NetTopologySuite.Features" />
     <PackageReference Include="Microsoft.ML.OnnxRuntime" />
     <InternalsVisibleTo Include="PhotoArchive.InventoryTests" />
+    <InternalsVisibleTo Include="PhotoArchive.AiEvaluation" />
   </ItemGroup>
 </Project>

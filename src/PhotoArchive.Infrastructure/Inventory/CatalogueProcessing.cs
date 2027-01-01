@@ -204,18 +204,18 @@ public sealed partial class SqliteCatalogue
 
     // Only include attempts that retain both a job identity and a photograph revision.
     // Metadata and some upstream skips have counters only. Never infer identities from them.
-    private const string ProcessingAttempts = """
-        SELECT job_id,occurrence_id,revision,status<>1 AS issue,issue AS reason FROM binary_attempts
-        UNION ALL SELECT job_id,occurrence_id,revision,status<>1,issue FROM visual_runs
-        UNION ALL SELECT job_id,occurrence_id,revision,status>=2,json_extract(result,'$.Issue') FROM ocr_runs
-        UNION ALL SELECT job_id,occurrence_id,revision,status>=2,json_extract(result,'$.Issue') FROM face_runs
+    internal const string ProcessingAttempts = """
+        SELECT job_id,occurrence_id,revision,status<>1 AS issue,issue AS reason,'Binary' AS operation FROM binary_attempts
+        UNION ALL SELECT job_id,occurrence_id,revision,status<>1,issue,'Visual' FROM visual_runs
+        UNION ALL SELECT job_id,occurrence_id,revision,status>=2,json_extract(result,'$.Issue'),'OCR' FROM ocr_runs
+        UNION ALL SELECT job_id,occurrence_id,revision,status>=2,json_extract(result,'$.Issue'),'Detection' FROM face_runs
         UNION ALL SELECT job_id,occurrence_id,revision,status>=2 OR EXISTS(
-            SELECT 1 FROM facial_vectors WHERE run_id=facial_runs.id AND status<>0),issue FROM facial_runs
+            SELECT 1 FROM facial_vectors WHERE run_id=facial_runs.id AND status<>0),issue,'Comparison' FROM facial_runs
         UNION ALL SELECT job_id,occurrence_id,revision,output IS NULL OR suspicious,
-            CASE WHEN suspicious THEN 'SuspiciousOutput' WHEN status='UnsupportedInput' THEN provenance ELSE status END
-            FROM description_suggestions
-        UNION ALL SELECT job_id,occurrence_id,revision,0,NULL FROM semantic_runs
-        UNION ALL SELECT job_id,occurrence_id,revision,1,issue FROM semantic_failures
+            CASE WHEN suspicious THEN 'SuspiciousOutput' WHEN status='UnsupportedInput' THEN provenance ELSE status END,
+            'Descriptions' FROM description_suggestions
+        UNION ALL SELECT job_id,occurrence_id,revision,0,NULL,'Search' FROM semantic_runs
+        UNION ALL SELECT job_id,occurrence_id,revision,1,issue,'Search' FROM semantic_failures
         """;
 
     private const string WorkflowResults = $"""

@@ -299,16 +299,7 @@ public sealed class SkiaImageDecoder(VisualPolicy policy) : IImageDecoder
             {
                 if (data.IndexOf("http://ns.google.com/photos/1.0/container/"u8) >= 0 && data.IndexOf("MotionPhoto"u8) >= 0)
                     ReadMotionDirectory(data["http://ns.adobe.com/xap/1.0/\0"u8.Length..], ref motionOffset, ref padding);
-                var offsetTag = "GCamera:MicroVideoOffset=\""u8;
-                var index = data.IndexOf(offsetTag);
-                if (index >= 0)
-                {
-                    var value = data[(index + offsetTag.Length)..];
-                    var end = value.IndexOf((byte)'"');
-                    if (motionOffset != 0 || end is < 1 or > 9 || value[(end + 1)..].IndexOf(offsetTag) >= 0 ||
-                        !int.TryParse(value[..end], System.Globalization.NumberStyles.None, null, out motionOffset) || motionOffset <= 0)
-                        throw Malformed();
-                }
+                ReadLegacyOffset(data, ref motionOffset);
             }
             if (marker == 0xe1 && data.StartsWith("Exif\0\0"u8))
             {
@@ -326,7 +317,7 @@ public sealed class SkiaImageDecoder(VisualPolicy policy) : IImageDecoder
 
     // Samsung SEF, single MotionPhoto_Data entry. Its directory offset is
     // measured backwards from SEFH. Require it to cover the entire trailer.
-    private static bool SamsungMotionVideo(ReadOnlySpan<byte> trailer, CancellationToken cancellation)
+    internal static bool SamsungMotionVideo(ReadOnlySpan<byte> trailer, CancellationToken cancellation)
     {
         const int directorySize = 24;
         if (trailer.Length < directorySize + 8 + 8 + "MotionPhoto_Data"u8.Length ||
@@ -344,7 +335,19 @@ public sealed class SkiaImageDecoder(VisualPolicy policy) : IImageDecoder
         return MotionVideo(block[(8 + "MotionPhoto_Data"u8.Length)..], cancellation);
     }
 
-    private static void ReadMotionDirectory(ReadOnlySpan<byte> packet, ref int offset, ref int padding)
+    internal static void ReadLegacyOffset(ReadOnlySpan<byte> data, ref int motionOffset)
+    {
+        var offsetTag = "GCamera:MicroVideoOffset=\""u8;
+        var index = data.IndexOf(offsetTag);
+        if (index < 0) return;
+        var value = data[(index + offsetTag.Length)..];
+        var end = value.IndexOf((byte)'"');
+        if (motionOffset != 0 || end is < 1 or > 9 || value[(end + 1)..].IndexOf(offsetTag) >= 0 ||
+            !int.TryParse(value[..end], System.Globalization.NumberStyles.None, null, out motionOffset) || motionOffset <= 0)
+            throw Malformed();
+    }
+
+    internal static void ReadMotionDirectory(ReadOnlySpan<byte> packet, ref int offset, ref int padding)
     {
         // XMP is confined to one APP1 segment. Never resolve external XML resources.
         using var stream = new MemoryStream(packet.ToArray(), writable: false);
@@ -387,7 +390,7 @@ public sealed class SkiaImageDecoder(VisualPolicy policy) : IImageDecoder
 
     // Inspect the declared video envelope only. Never decode or allocate the
     // appended stream. Reject unknown, truncated or duplicate top-level boxes.
-    private static bool MotionVideo(ReadOnlySpan<byte> video, CancellationToken cancellation)
+    internal static bool MotionVideo(ReadOnlySpan<byte> video, CancellationToken cancellation)
     {
         var movie = false;
         var media = false;
@@ -409,7 +412,7 @@ public sealed class SkiaImageDecoder(VisualPolicy policy) : IImageDecoder
         return video.IsEmpty && movie && media;
     }
 
-    private static void InspectExifColour(ReadOnlySpan<byte> tiff, bool analysis, ref bool uncalibrated)
+    internal static ushort? InspectExifColour(ReadOnlySpan<byte> tiff, bool analysis, ref bool uncalibrated)
     {
         var little = tiff.StartsWith("II"u8);
         if (tiff.Length < 8 || (!little && !tiff.StartsWith("MM"u8)) || Read16(tiff[2..], little) != 42)
@@ -417,14 +420,17 @@ public sealed class SkiaImageDecoder(VisualPolicy policy) : IImageDecoder
             throw Malformed();
         }
         var root = Read32(tiff[4..], little);
-        var exif = InspectDirectory(root, tiff, little, analysis, ref uncalibrated);
+        ushort? colour = null;
+        var exif = InspectDirectory(root, tiff, little, analysis, ref uncalibrated, ref colour);
         if (exif != 0)
         {
-            InspectDirectory(exif, tiff, little, analysis, ref uncalibrated);
+            InspectDirectory(exif, tiff, little, analysis, ref uncalibrated, ref colour);
         }
+        return colour;
     }
 
-    private static uint InspectDirectory(uint offset, ReadOnlySpan<byte> tiff, bool little, bool analysis, ref bool uncalibrated)
+    private static uint InspectDirectory(uint offset, ReadOnlySpan<byte> tiff, bool little, bool analysis,
+        ref bool uncalibrated, ref ushort? colour)
     {
         if (offset < 8 || offset > tiff.Length - 2)
         {
@@ -446,6 +452,7 @@ public sealed class SkiaImageDecoder(VisualPolicy policy) : IImageDecoder
                 if (Read16(field[2..], little) != 3 || Read32(field[4..], little) != 1)
                     throw Unsupported("UnqualifiedRenderingMetadata");
                 var space = Read16(field[8..], little);
+                colour = space;
                 if (analysis && space == 65535) uncalibrated = true;
                 else if (space != 1) throw Unsupported("UnqualifiedRenderingMetadata");
             }
@@ -467,7 +474,7 @@ public sealed class SkiaImageDecoder(VisualPolicy policy) : IImageDecoder
     private static uint Read32(ReadOnlySpan<byte> input, bool little) => little
         ? BinaryPrimitives.ReadUInt32LittleEndian(input) : BinaryPrimitives.ReadUInt32BigEndian(input);
 
-    private static int NextJpegMarker(ReadOnlySpan<byte> bytes, int offset, CancellationToken cancellation)
+    internal static int NextJpegMarker(ReadOnlySpan<byte> bytes, int offset, CancellationToken cancellation)
     {
         while (offset < bytes.Length - 1)
         {

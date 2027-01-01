@@ -17,6 +17,8 @@ var preprocessor = new ModelPreprocessor(new SkiaImageDecoder(SkiaImageDecoder.D
 
 try
 {
+    if (args is ["jpeg-qualification", ..])
+        return JpegQualification.Run(args[1..], token);
     if (args is ["hardware"])
     {
         Print(await HardwareProbe.ReadAsync(token));
@@ -123,6 +125,7 @@ try
     }
     Console.Error.WriteLine("""
         Commands (run from the repository root):
+          jpeg-qualification <approved-copy-folder> [<standalone-RC6-snapshot> <workflow-id>]
           hardware
           fixtures
           export-fixtures
@@ -139,6 +142,11 @@ catch (OperationCanceledException)
 catch (DecodeException e)
 {
     Console.Error.WriteLine(e.Category);
+    return 2;
+}
+catch (Exception e) when (args is ["jpeg-qualification", ..])
+{
+    Console.Error.WriteLine($"JPEG qualification failed ({e.GetType().Name}).");
     return 2;
 }
 catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)

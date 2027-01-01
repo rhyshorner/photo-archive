@@ -12,3 +12,15 @@ Schema 31 records skipped saved-place matching. Opening an older catalogue creat
 ## Release gate
 
 The owner reported 1,242 extra-data rejections and two colour rejections in RC6. Synthetic compatibility checks cannot identify the owner's payloads or establish identical revisions. RC7 qualification requires a local comparison on approved copies. Owner acceptance, physical accessibility and outstanding specialist checks remain open.
+
+## Phase 16B diagnostic for #23
+
+Run from the repository root with the three retained packages. Supply only an isolated, approved copy folder. The optional snapshot must be a consistent standalone SQLite copy with no journal or WAL files. Specify the RC6 processing workflow ID for revision matching.
+
+```powershell
+dotnet run --project tools/PhotoArchive.AiEvaluation -c Release -- jpeg-qualification <copy-folder> <snapshot> <workflow-id>
+```
+
+The tool checks the decoder assemblies and native library against the package manifests. It compares analysis and OCR preparation under the same policy, without inference. The private run under `.artifacts/ai-evaluation` contains the inventory, structural observations, decode results, representative IDs and integrity check. A primary-only decode after a trailer rejection is diagnostic evidence. Full-file acceptance governs coverage. A digest match establishes equivalent bytes. Multiple occurrences can share those bytes, and missing or conflicting digests leave revision identity unresolved.
+
+The 12 retained synthetic JPEGs produced 7 RC5, 3 RC6 and 7 Phase 16A acceptances in each profile. Both profiles showed zero pixel differences between mutually accepted outputs. Phase 16A rejected unknown text, a truncated image, an additional JPEG, uncalibrated EXIF without a profile and a damaged Samsung directory. The owner selected synthetic checks only. RC7 remains on hold.
