@@ -46,7 +46,7 @@ public sealed class FaceQualificationTests
         using var canvas = new SkiaSharp.SKCanvas(enlarged);
         canvas.DrawBitmap(original, new SkiaSharp.SKRect(0, 0, 8160, 6120));
         using var encoded = enlarged.Encode(SkiaSharp.SKEncodedImageFormat.Jpeg, 95);
-        using var stream = new MemoryStream(encoded.ToArray());
+        using var stream = new MemoryStream(CameraAnalysisTests.SamsungMotion(encoded.ToArray()));
         var camera = PhotoArchive.Infrastructure.VisualIdentity.SkiaImageDecoder.ForAnalysis(VisualFixtures.Policy).Decode(stream, default);
         var detections = await detector.DetectAsync(detector.Prepare(camera, default), default);
         Assert.Equal(7, detections.Faces.Count(face => face.Score >= .8));

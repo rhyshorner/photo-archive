@@ -48,7 +48,7 @@ public sealed class SkiaImageDecoder(VisualPolicy policy) : IImageDecoder
             input.ReadExactly(bytes.AsSpan(offset, take));
             offset += take;
         }
-        var (format, width, height) = Inspect(bytes, cancellation, browsing, analysis);
+        var (format, width, height) = Inspect(bytes, cancellation, browsing, analysis, out var primaryLength);
         if (width < 1 || height < 1)
         {
             throw Malformed();
@@ -63,7 +63,7 @@ public sealed class SkiaImageDecoder(VisualPolicy policy) : IImageDecoder
             throw Deferred();
         }
         cancellation.ThrowIfCancellationRequested();
-        using var encoded = new MemoryStream(bytes, writable: false);
+        using var encoded = new MemoryStream(bytes, 0, primaryLength, writable: false);
         using var codec = SKCodec.Create(encoded) ?? throw Malformed();
         // Skia reports zero frames for some still-image codecs.
         if (codec.Info.Width != width || codec.Info.Height != height || codec.FrameCount > 1 ||
@@ -96,15 +96,16 @@ public sealed class SkiaImageDecoder(VisualPolicy policy) : IImageDecoder
         return new DecodedImage(width, height, (int)codec.EncodedOrigin, pixels, format);
     }
 
-    private static (string Format, int Width, int Height) Inspect(ReadOnlySpan<byte> bytes, CancellationToken cancellation, bool browsing, bool analysis)
+    private static (string Format, int Width, int Height) Inspect(ReadOnlySpan<byte> bytes, CancellationToken cancellation, bool browsing, bool analysis, out int primaryLength)
     {
+        primaryLength = bytes.Length;
         if (bytes.StartsWith(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }))
         {
             return Png(bytes, cancellation, browsing);
         }
         if (bytes.Length >= 2 && bytes[0] == 255 && bytes[1] == 216)
         {
-            return Jpeg(bytes, cancellation, browsing, analysis);
+            return Jpeg(bytes, cancellation, browsing, analysis, out primaryLength);
         }
         if (bytes.StartsWith("BM"u8))
         {
@@ -194,7 +195,7 @@ public sealed class SkiaImageDecoder(VisualPolicy policy) : IImageDecoder
         return ~crc == expected;
     }
 
-    private static (string, int, int) Jpeg(ReadOnlySpan<byte> bytes, CancellationToken cancellation, bool browsing, bool analysis)
+    private static (string, int, int) Jpeg(ReadOnlySpan<byte> bytes, CancellationToken cancellation, bool browsing, bool analysis, out int primaryLength)
     {
         var width = 0;
         var height = 0;
@@ -202,6 +203,8 @@ public sealed class SkiaImageDecoder(VisualPolicy policy) : IImageDecoder
         List<byte[]>? profile = null;
         var profileParts = 0;
         var motionOffset = 0;
+        var padding = 0;
+        var uncalibrated = false;
         for (var offset = 2; offset < bytes.Length - 1;)
         {
             cancellation.ThrowIfCancellationRequested();
@@ -231,16 +234,25 @@ public sealed class SkiaImageDecoder(VisualPolicy policy) : IImageDecoder
                     using var icc = SKColorSpaceIccProfile.Create(dataBytes) ?? throw Malformed();
                     using var colour = SKColorSpace.CreateIcc(icc) ?? throw Malformed();
                 }
+                if (uncalibrated && profile is null) throw Unsupported("UnqualifiedRenderingMetadata");
                 var trailer = bytes[offset..];
-                if (analysis && motionOffset != 0)
+                if (analysis && motionOffset == 0 && trailer.EndsWith("SEFT"u8))
                 {
-                    if (trailer.Length != motionOffset || !MotionVideo(trailer, cancellation))
+                    if (!SamsungMotionVideo(trailer, cancellation)) throw Unsupported("UnqualifiedJpegTrailer");
+                }
+                else if (analysis && motionOffset != 0)
+                {
+                    if (padding > trailer.Length || trailer.Length - padding != motionOffset ||
+                        trailer[..padding].IndexOfAnyExcept((byte)0, (byte)255) >= 0 ||
+                        !MotionVideo(trailer[padding..], cancellation))
                         throw Unsupported("UnqualifiedJpegTrailer");
                 }
                 else if (trailer.Length > 4096 || trailer.IndexOf(new byte[] { 255, 216 }) >= 0 ||
                     analysis && trailer.Length != 0 && trailer.IndexOfAnyExcept((byte)0, (byte)255) >= 0 &&
                     trailer.IndexOfAnyExcept(trailer[0]) >= 0)
                     throw Unsupported("UnqualifiedJpegTrailer");
+                // Only the complete primary encoding reaches the codec.
+                primaryLength = offset;
                 return ("JPEG", width, height);
             }
             if (marker == 0xd8 || offset > bytes.Length - 2)
@@ -253,7 +265,7 @@ public sealed class SkiaImageDecoder(VisualPolicy policy) : IImageDecoder
                 throw Malformed();
             }
             var data = bytes.Slice(offset + 2, length - 2);
-            if (marker == 0xc0 || browsing && marker == 0xc2)
+            if (marker == 0xc0 || (browsing || analysis) && marker == 0xc2)
             {
                 if (data.Length < 6 || width != 0)
                 {
@@ -285,6 +297,8 @@ public sealed class SkiaImageDecoder(VisualPolicy policy) : IImageDecoder
             }
             if (analysis && marker == 0xe1 && data.StartsWith("http://ns.adobe.com/xap/1.0/\0"u8))
             {
+                if (data.IndexOf("http://ns.google.com/photos/1.0/container/"u8) >= 0 && data.IndexOf("MotionPhoto"u8) >= 0)
+                    ReadMotionDirectory(data["http://ns.adobe.com/xap/1.0/\0"u8.Length..], ref motionOffset, ref padding);
                 var offsetTag = "GCamera:MicroVideoOffset=\""u8;
                 var index = data.IndexOf(offsetTag);
                 if (index >= 0)
@@ -298,7 +312,7 @@ public sealed class SkiaImageDecoder(VisualPolicy policy) : IImageDecoder
             }
             if (marker == 0xe1 && data.StartsWith("Exif\0\0"u8))
             {
-                InspectExifColour(data[6..]);
+                InspectExifColour(data[6..], analysis, ref uncalibrated);
             }
             offset += length;
             if (marker == 0xda)
@@ -308,6 +322,67 @@ public sealed class SkiaImageDecoder(VisualPolicy policy) : IImageDecoder
             }
         }
         throw Malformed();
+    }
+
+    // Samsung SEF, single MotionPhoto_Data entry. Its directory offset is
+    // measured backwards from SEFH. Require it to cover the entire trailer.
+    private static bool SamsungMotionVideo(ReadOnlySpan<byte> trailer, CancellationToken cancellation)
+    {
+        const int directorySize = 24;
+        if (trailer.Length < directorySize + 8 + 8 + "MotionPhoto_Data"u8.Length ||
+            BinaryPrimitives.ReadUInt32LittleEndian(trailer[^8..]) != directorySize) return false;
+        var directory = trailer[^(directorySize + 8)..];
+        var block = trailer[..^(directorySize + 8)];
+        if (!directory.StartsWith("SEFH"u8) || BinaryPrimitives.ReadUInt32LittleEndian(directory[4..]) != 101 ||
+            BinaryPrimitives.ReadUInt32LittleEndian(directory[8..]) != 1 ||
+            !directory.Slice(12, 4).SequenceEqual(new byte[] { 0, 0, 0x30, 0x0a }) ||
+            !block[..4].SequenceEqual(directory.Slice(12, 4)) ||
+            BinaryPrimitives.ReadUInt32LittleEndian(directory[16..]) != block.Length ||
+            BinaryPrimitives.ReadUInt32LittleEndian(directory[20..]) != block.Length ||
+            BinaryPrimitives.ReadUInt32LittleEndian(block[4..]) != "MotionPhoto_Data"u8.Length ||
+            !block[8..].StartsWith("MotionPhoto_Data"u8)) return false;
+        return MotionVideo(block[(8 + "MotionPhoto_Data"u8.Length)..], cancellation);
+    }
+
+    private static void ReadMotionDirectory(ReadOnlySpan<byte> packet, ref int offset, ref int padding)
+    {
+        // XMP is confined to one APP1 segment. Never resolve external XML resources.
+        using var stream = new MemoryStream(packet.ToArray(), writable: false);
+        using var reader = System.Xml.XmlReader.Create(stream, new System.Xml.XmlReaderSettings
+        {
+            DtdProcessing = System.Xml.DtdProcessing.Prohibit,
+            XmlResolver = null,
+            MaxCharactersInDocument = 65535
+        });
+        const string container = "http://ns.google.com/photos/1.0/container/";
+        const string item = container + "item/";
+        var count = 0;
+        try
+        {
+            while (reader.Read())
+            {
+                if (reader.Depth > 32) throw Malformed();
+                if (reader.NodeType != System.Xml.XmlNodeType.Element || reader.NamespaceURI != container ||
+                    reader.LocalName != "Item") continue;
+                var mime = reader.GetAttribute("Mime", item);
+                var semantic = reader.GetAttribute("Semantic", item);
+                var length = reader.GetAttribute("Length", item);
+                var pad = reader.GetAttribute("Padding", item);
+                if (++count == 1 && mime == "image/jpeg" && semantic == "Primary" && length is null or "0")
+                {
+                    if (pad is not null && (!int.TryParse(pad, System.Globalization.NumberStyles.None, null, out padding)
+                        || padding > 4096)) throw Malformed();
+                }
+                else if (count == 2 && mime == "video/mp4" && semantic == "MotionPhoto" && pad is null &&
+                    offset == 0 && int.TryParse(length, System.Globalization.NumberStyles.None, null, out offset) && offset > 0)
+                {
+                    continue;
+                }
+                else throw Unsupported("UnqualifiedJpegAdditionalImage");
+            }
+        }
+        catch (System.Xml.XmlException) { throw Malformed(); }
+        if (count != 2) throw Malformed();
     }
 
     // Inspect the declared video envelope only. Never decode or allocate the
@@ -334,7 +409,7 @@ public sealed class SkiaImageDecoder(VisualPolicy policy) : IImageDecoder
         return video.IsEmpty && movie && media;
     }
 
-    private static void InspectExifColour(ReadOnlySpan<byte> tiff)
+    private static void InspectExifColour(ReadOnlySpan<byte> tiff, bool analysis, ref bool uncalibrated)
     {
         var little = tiff.StartsWith("II"u8);
         if (tiff.Length < 8 || (!little && !tiff.StartsWith("MM"u8)) || Read16(tiff[2..], little) != 42)
@@ -342,14 +417,14 @@ public sealed class SkiaImageDecoder(VisualPolicy policy) : IImageDecoder
             throw Malformed();
         }
         var root = Read32(tiff[4..], little);
-        var exif = InspectDirectory(root, tiff, little);
+        var exif = InspectDirectory(root, tiff, little, analysis, ref uncalibrated);
         if (exif != 0)
         {
-            InspectDirectory(exif, tiff, little);
+            InspectDirectory(exif, tiff, little, analysis, ref uncalibrated);
         }
     }
 
-    private static uint InspectDirectory(uint offset, ReadOnlySpan<byte> tiff, bool little)
+    private static uint InspectDirectory(uint offset, ReadOnlySpan<byte> tiff, bool little, bool analysis, ref bool uncalibrated)
     {
         if (offset < 8 || offset > tiff.Length - 2)
         {
@@ -366,10 +441,13 @@ public sealed class SkiaImageDecoder(VisualPolicy policy) : IImageDecoder
         {
             var field = directory.Slice(2 + 12 * entry, 12);
             var tag = Read16(field, little);
-            if (tag == 0xa001 && (Read16(field[2..], little) != 3 ||
-                Read32(field[4..], little) != 1 || Read16(field[8..], little) != 1))
+            if (tag == 0xa001)
             {
-                throw Unsupported("UnqualifiedRenderingMetadata");
+                if (Read16(field[2..], little) != 3 || Read32(field[4..], little) != 1)
+                    throw Unsupported("UnqualifiedRenderingMetadata");
+                var space = Read16(field[8..], little);
+                if (analysis && space == 65535) uncalibrated = true;
+                else if (space != 1) throw Unsupported("UnqualifiedRenderingMetadata");
             }
             if (tag == 0x8769)
             {

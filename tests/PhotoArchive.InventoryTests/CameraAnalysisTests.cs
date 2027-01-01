@@ -30,6 +30,15 @@ public sealed class CameraAnalysisTests(ITestOutputHelper output)
         return data.ToArray();
     }
 
+    internal static byte[] SamsungMotion(byte[] primary)
+    {
+        // One declared 58-byte block with a complete, synthetic MP4 envelope.
+        return [.. primary, 0, 0, 0x30, 0x0a, 16, 0, 0, 0, .. "MotionPhoto_Data"u8,
+            .. "\0\0\0\u0010ftypisom\0\0\0\0\0\0\0\x09moov\0\0\0\0\x09mdat\0"u8,
+            .. "SEFH"u8, 101, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0x30, 0x0a, 58, 0, 0, 0,
+            58, 0, 0, 0, 24, 0, 0, 0, .. "SEFT"u8];
+    }
+
     private static DecodedImage Decode(byte[] bytes, SkiaImageDecoder? decoder = null)
     {
         using var stream = new MemoryStream(bytes, writable: false);
@@ -42,11 +51,16 @@ public sealed class CameraAnalysisTests(ITestOutputHelper output)
         using var fixture = new Fixture();
         var bytes = Camera();
         var image = Path.Combine(fixture.Archive, "camera.jpg");
-        File.WriteAllBytes(image, bytes);
-        File.WriteAllBytes(Path.Combine(fixture.Archive, "other.jpg"), VisualFixtures.JpegMarker(bytes, 0xfe, "other"u8));
+        File.WriteAllBytes(image, SamsungMotion(bytes));
+        File.WriteAllBytes(Path.Combine(fixture.Archive, "other.jpg"), SamsungMotion(VisualFixtures.JpegMarker(bytes, 0xfe, "other"u8)));
         File.WriteAllBytes(Path.Combine(fixture.Archive, "small.png"), VisualFixtures.Encode(96, 72, VisualFixtures.Pattern));
         File.WriteAllText(image + ".xmp", "<fixture>unchanged</fixture>");
-        var hashes = Directory.GetFiles(fixture.Archive).ToDictionary(path => path, path => SHA256.HashData(File.ReadAllBytes(path)));
+        static (string Hash, DateTime Created, DateTime Modified, FileAttributes Attributes) Observe(string path)
+        {
+            var info = new FileInfo(path);
+            return (Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))), info.CreationTimeUtc, info.LastWriteTimeUtc, info.Attributes);
+        }
+        var hashes = Directory.GetFiles(fixture.Archive).ToDictionary(path => path, Observe);
         var files = new WindowsArchiveFileSystem();
         var source = fixture.Service(files).Register(fixture.Archive, "Synthetic camera");
         fixture.Store.Enqueue(source.Id);
@@ -73,14 +87,14 @@ public sealed class CameraAnalysisTests(ITestOutputHelper output)
         var match = Assert.Single(fixture.Store.Similar(anchor.Id, 0).Items);
         Assert.Equal("", match.Digest);
         Assert.Equal(3, (await Run(decoder)).Skipped);
-        Assert.All(hashes, pair => Assert.Equal(pair.Value, SHA256.HashData(File.ReadAllBytes(pair.Key))));
+        Assert.All(hashes, pair => Assert.Equal(pair.Value, Observe(pair.Key)));
     }
 
     [Fact]
     public void Camera_preparation_is_bounded_oriented_and_cancellable()
     {
         var bytes = Camera();
-        var rotated = VisualFixtures.OrientedJpeg(bytes, 6);
+        var rotated = SamsungMotion(VisualFixtures.OrientedJpeg(bytes, 6));
         var decoder = SkiaImageDecoder.ForAnalysis(VisualFixtures.Policy);
         var process = Process.GetCurrentProcess();
         var before = process.WorkingSet64;
@@ -141,6 +155,54 @@ public sealed class CameraAnalysisTests(ITestOutputHelper output)
         Assert.Throws<DecodeException>(() => Decode(VisualFixtures.JpegMarker(plain, 0xe2, "ICC_PROFILE\0\x01\x02broken"u8)));
     }
 
+    [Fact]
+    public void Analysis_checks_declared_motion_boundaries_and_preserves_primary_pixels()
+    {
+        var plain = VisualFixtures.Encode(96, 72, VisualFixtures.Pattern, SKEncodedImageFormat.Jpeg);
+        var xmp = """
+            <r xmlns:c="http://ns.google.com/photos/1.0/container/" xmlns:i="http://ns.google.com/photos/1.0/container/item/">
+              <c:Directory>
+                <c:Item i:Mime="image/jpeg" i:Semantic="Primary" i:Padding="3"/>
+                <c:Item i:Mime="video/mp4" i:Semantic="MotionPhoto" i:Length="34"/>
+              </c:Directory>
+            </r>
+            """;
+        var motion = VisualFixtures.JpegMarker(plain, 0xe1,
+            [.. "http://ns.adobe.com/xap/1.0/\0"u8, .. System.Text.Encoding.UTF8.GetBytes(xmp)]);
+        var video = "\0\0\0\u0010ftypisom\0\0\0\0\0\0\0\x09moov\0\0\0\0\x09mdat\0"u8.ToArray();
+        byte[] bytes = [.. motion, 0, 255, 0, .. video];
+        var expected = Decode(plain);
+        Assert.Equal(expected.Rgba, Decode(bytes).Rgba);
+        Assert.Equal(expected.Rgba, Decode(bytes, SkiaImageDecoder.ForOcr(VisualFixtures.Policy)).Rgba);
+        Assert.Throws<DecodeException>(() => Decode([.. motion, 0, 255, .. video]));
+        Assert.Throws<DecodeException>(() => Decode([.. motion, 0, 1, 0, .. video]));
+        Assert.Throws<DecodeException>(() => Decode([.. bytes, 0]));
+        Assert.Throws<DecodeException>(() => Decode([.. plain, .. video]));
+        Assert.Throws<DecodeException>(() => Decode([.. plain, 1, 2, 3]));
+        Assert.Throws<DecodeException>(() => Decode([.. plain, .. plain]));
+        Assert.Equal(expected.Rgba, Decode([.. plain, 0, 255, 0]).Rgba);
+        Assert.Throws<DecodeException>(() => Decode([.. plain, .. new byte[4097]]));
+        var samsung = SamsungMotion(plain);
+        Assert.Equal(expected.Rgba, Decode(samsung).Rgba);
+        Assert.Throws<DecodeException>(() => Decode([.. plain, 1, .. samsung[plain.Length..]]));
+        samsung[^16]--;
+        Assert.Throws<DecodeException>(() => Decode(samsung));
+    }
+
+    [Fact]
+    public void Uncalibrated_exif_requires_a_valid_embedded_colour_profile()
+    {
+        using var colour = SKColorSpace.CreateSrgbLinear();
+        using var bitmap = new SKBitmap(new SKImageInfo(96, 72, SKColorType.Rgba8888, SKAlphaType.Opaque, colour));
+        bitmap.Erase(SKColors.CornflowerBlue);
+        using var encoded = bitmap.Encode(SKEncodedImageFormat.Jpeg, 95);
+        var plain = VisualFixtures.Encode(96, 72, VisualFixtures.Pattern, SKEncodedImageFormat.Jpeg);
+        byte[] exif = [.. "Exif\0\0II"u8, 42, 0, 8, 0, 0, 0, 1, 0, 1, 160, 3, 0, 1, 0, 0, 0, 255, 255, 0, 0, 0, 0, 0, 0];
+        var tagged = VisualFixtures.JpegMarker(encoded.ToArray(), 0xe1, exif);
+        Assert.Equal(Decode(encoded.ToArray()).Rgba, Decode(tagged).Rgba);
+        Assert.Throws<DecodeException>(() => Decode(VisualFixtures.JpegMarker(plain, 0xe1, exif)));
+    }
+
     [ApprovedLocalRuntimeFact]
     public async Task Local_description_of_synthetic_camera_input()
     {
@@ -149,7 +211,7 @@ public sealed class CameraAnalysisTests(ITestOutputHelper output)
         Assert.Equal(InferenceStatus.Success, model.Status);
         Assert.Equal("84f7ed8042fa7cdbd902f7dcb7d0370e032095047cc3244179f263b77b5bc318", model.Model!.Revision);
         var decoder = SkiaImageDecoder.ForAnalysis(VisualFixtures.Policy);
-        using var stream = new MemoryStream(Camera());
+        using var stream = new MemoryStream(SamsungMotion(Camera()));
         var input = new ModelPreprocessor(decoder).Prepare(stream, 640, default);
         var result = await provider.DescribeAsync(new(model.Model, input, new(KeepAliveSeconds: 0)), default);
         Assert.True(result.Status is InferenceStatus.Success or InferenceStatus.Partial, result.Status.ToString());
@@ -160,7 +222,7 @@ public sealed class CameraAnalysisTests(ITestOutputHelper output)
     [OcrNativeFact]
     public async Task Camera_text_and_visual_search_use_local_providers()
     {
-        var bytes = Camera();
+        var bytes = SamsungMotion(Camera());
         var ocr = TesseractOcrProvider.OpenConfigured(Environment.GetEnvironmentVariable("PHOTOARCHIVE_OCR_HOST")!, out var availability);
         Assert.True(ocr is not null, availability);
         var input = ocr.Prepare(Decode(bytes, SkiaImageDecoder.ForOcr(VisualFixtures.Policy)), default);
