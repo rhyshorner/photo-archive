@@ -4,7 +4,7 @@ namespace PhotoArchive.Infrastructure.Inventory;
 
 public sealed partial class SqliteCatalogue
 {
-    private const int SchemaVersion = 30;
+    private const int SchemaVersion = 31;
 
     private static void Migrate(SqliteConnection connection, Action<long, int> backup)
     {
@@ -453,6 +453,17 @@ public sealed partial class SqliteCatalogue
                 PRAGMA user_version=30;
                 """);
             covers.ExecuteNonQuery();
+        }
+        if (current < 31)
+        {
+            using var column = Command(transaction, "SELECT 1 FROM pragma_table_info('processing_scope') WHERE name='skipped_places'");
+            if (column.ExecuteScalar() is null)
+            {
+                using var add = Command(transaction, "ALTER TABLE processing_scope ADD COLUMN skipped_places INTEGER NOT NULL DEFAULT 0 CHECK(skipped_places IN (0,1))");
+                add.ExecuteNonQuery();
+            }
+            using var skipped = Command(transaction, "PRAGMA user_version=31");
+            skipped.ExecuteNonQuery();
         }
         transaction.Commit();
     }

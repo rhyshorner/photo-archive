@@ -21,10 +21,10 @@
   <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
     <DockPanel>
       <Button x:Name="JobsLink" DockPanel.Dock="Right" Content="View jobs" Click="ShowJobs"/>
-      <StackPanel Orientation="Horizontal" Spacing="10">
+      <WrapPanel ItemSpacing="10" LineSpacing="6">
         <Button Content="Back" Click="CancelPlan"/>
-        <TextBlock Classes="section" Text="Process photographs" VerticalAlignment="Center"/>
-      </StackPanel>
+        <TextBlock Classes="section" FontSize="26" FontWeight="Bold" Text="Process photographs" VerticalAlignment="Center" TextWrapping="Wrap"/>
+      </WrapPanel>
     </DockPanel>
     <ScrollViewer x:Name="Page" Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled">
       <Grid x:Name="Layout" ColumnDefinitions="*,1.1*" ColumnSpacing="24" RowSpacing="20" Margin="0,0,10,0">

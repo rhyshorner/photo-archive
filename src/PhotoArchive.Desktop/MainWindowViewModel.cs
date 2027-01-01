@@ -342,7 +342,7 @@ internal sealed class MainWindowViewModel(InventoryService? service, string work
         var coverageSelection = (activeTab, activeTab == 1 ? activeSource : null);
         var refreshCoverage = (activeTab is 6 or 1) && (coverageSelection != lastCoverageSelection ||
             Environment.TickCount64 >= nextCoverageRefresh);
-        var snapshot = await Task.Run(() => (Counts: inventory.Overview(), Sources: inventory.Sources(), Jobs: (descriptions as PhotoArchive.Infrastructure.Inventory.SqliteCatalogue)?.ProcessingActivities() ?? [],
+        var snapshot = await Task.Run(() => (Counts: inventory.Overview(), Sources: inventory.Sources(), Jobs: (descriptions as PhotoArchive.Infrastructure.Inventory.SqliteCatalogue)?.ProcessingActivities(includeProgress: true) ?? [],
             Metadata: refreshCoverage && activeTab == 6 ? metadata?.MetadataCounts() : null,
             Coverage: refreshCoverage && activeTab == 1 && activeSource is Guid id ? metadata?.MetadataCounts(id) : null,
             BinaryTotal: refreshCoverage && activeTab == 6 ? binary?.BinaryCounts() : null,

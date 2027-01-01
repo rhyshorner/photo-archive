@@ -60,9 +60,13 @@ public static class ProcessingPlan
         };
     }
 
+    public const string NoSavedPlaces = "No saved places yet. You can add places later and run matching again.";
+
     public static IReadOnlyList<ProcessingStep> Resolve(IEnumerable<JobKind> selection, ProcessingCoverage coverage)
     {
         var requested = selection.ToHashSet();
+        // An empty place list cannot produce matches or justify prerequisite work.
+        if (!coverage.HasSavedPlaces) requested.Remove(JobKind.SavedPlaces);
         var required = new Dictionary<JobKind, string>();
         void Require(JobKind kind, string reason)
         {

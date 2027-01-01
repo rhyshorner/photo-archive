@@ -58,6 +58,18 @@ public sealed class ProcessingFeedbackTests
     }
 
     [Fact]
+    public void Empty_places_are_inapplicable_before_dependency_resolution()
+    {
+        var coverage = new ProcessingCoverage(0, 0, 0, 0, false, HasSavedPlaces: false);
+        Assert.Empty(ProcessingPlan.Resolve([JobKind.SavedPlaces], coverage));
+        Assert.Equal([JobKind.Inventory, JobKind.Binary],
+            ProcessingPlan.Resolve([JobKind.SavedPlaces, JobKind.Binary], coverage).Select(s => s.Kind));
+        Assert.Equal([JobKind.Inventory, JobKind.Metadata, JobKind.SavedPlaces],
+            ProcessingPlan.Resolve([JobKind.SavedPlaces], coverage with { HasSavedPlaces = true }).Select(s => s.Kind));
+        Assert.Equal(13, ProcessingPlan.Resolve(Enum.GetValues<JobKind>(), coverage).Count);
+    }
+
+    [Fact]
     public void Face_instances_and_photograph_counts_have_distinct_units()
     {
         var job = new ScanJob(1, Guid.Empty, "Synthetic", 1, JobState.Completed,

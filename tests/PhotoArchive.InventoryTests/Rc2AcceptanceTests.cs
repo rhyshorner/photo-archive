@@ -706,6 +706,7 @@ public sealed class Rc2AcceptanceTests
             connection.Open();
             original.BackupDatabase(connection);
             command.CommandText = """
+                ALTER TABLE processing_scope DROP COLUMN skipped_places;
                 DROP TABLE person_covers;
                 DROP TABLE processing_retry;
                 DROP VIEW visual_members;
@@ -750,11 +751,11 @@ public sealed class Rc2AcceptanceTests
             if (!desktop.HasExited) desktop.Kill(entireProcessTree: true);
         }
         var backup = Assert.Single(Directory.GetFiles(Path.Combine(workspace, "migration-backups"),
-            "catalogue-schema-28-before-30-*.sqlite"));
+            "catalogue-schema-28-before-31-*.sqlite"));
         var restored = Path.Combine(Directory.CreateDirectory(Path.Combine(fixture.Base, "rollback")).FullName, "catalogue.sqlite");
         File.Copy(backup, restored);
         Assert.Equal(Hash(backup), Hash(restored));
-        foreach (var (database, expected) in new[] { (databasePath, 30L), (restored, 28L) })
+        foreach (var (database, expected) in new[] { (databasePath, 31L), (restored, 28L) })
         {
             using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
                 { DataSource = database, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());

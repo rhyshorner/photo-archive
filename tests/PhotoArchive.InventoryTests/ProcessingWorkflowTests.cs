@@ -93,6 +93,59 @@ public sealed class ProcessingWorkflowTests
         Assert.Equal(before, DiscoveryTests.Snapshot(fixture.Archive));
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(5)]
+    public async Task Active_stage_and_cursor_share_a_snapshot_across_pause_and_transition(int count)
+    {
+        using var fixture = new Fixture();
+        for (var i = 0; i < count; i++) fixture.Put($"{i}.jpg");
+        var files = new WindowsArchiveFileSystem();
+        var source = fixture.Service(files).Register(fixture.Archive, "Synthetic");
+        var store = fixture.Store;
+        var id = store.EnqueueProcessing(source.Id, DescriptionJobTests.Scope() with { Folder = "" },
+            true, true, false, false);
+        ProcessingActivity Read() => Assert.Single(store.ProcessingActivities(includeProgress: true));
+        Assert.Null(Read().Progress);
+        var discovery = store.Claim(ScanWorker.LeaseDuration)!;
+        Assert.Null(Read().Progress);
+        store.Release(discovery);
+        Assert.True(await fixture.Worker(files).RunNextAsync());
+        var lease = store.Claim(ScanWorker.LeaseDuration)!;
+        Assert.Equal(JobKind.Metadata, lease.Kind);
+        for (var done = 0; done <= count; done++)
+        {
+            for (var refresh = 0; refresh < 3; refresh++)
+            {
+                var snapshot = Read();
+                Assert.Equal(((long)done, (long)count), snapshot.Progress);
+                Assert.Equal(lease.JobId, Assert.Single(snapshot.Stages, s => s.State == JobState.Running).Id);
+                Assert.Single(snapshot.Stages, s => s.State == JobState.Completed);
+            }
+            if (done == count) break;
+            var target = store.NextMetadata(lease)!;
+            var record = TemporalLocationTests.Record(target.Id, 0, false) with { Assertions = [] };
+            Assert.True(store.CheckpointMetadata(lease, target, "synthetic", record));
+            if (done == 0)
+            {
+                Assert.True(store.Control(id, JobAction.Pause));
+                Assert.Null(Read().Progress);
+                Assert.True(store.Control(id, JobAction.Resume));
+                Assert.Null(Read().Progress);
+                lease = store.Claim(ScanWorker.LeaseDuration)!;
+            }
+        }
+        Assert.True(store.Finish(lease, false, null));
+        Assert.Null(Read().Progress);
+        var next = store.Claim(ScanWorker.LeaseDuration)!;
+        Assert.Equal(JobKind.Binary, next.Kind);
+        Assert.Equal((0L, (long)count), Read().Progress);
+        Assert.True(store.Control(id, JobAction.Cancel));
+        Assert.Null(Read().Progress);
+        Assert.False(store.Finish(next, false, null));
+    }
+
     [Fact]
     public async Task Scoped_progress_and_interrupted_workflow_survive_reopen()
     {
@@ -103,7 +156,7 @@ public sealed class ProcessingWorkflowTests
         var source = fixture.Service(files).Register(fixture.Archive, "Synthetic");
         var scope = new DescriptionScope("", false, false, new("unused", "1", "local", "unused", "unused", "", null, 0, false), new());
         var store = fixture.Store;
-        var id = store.EnqueueProcessing(source.Id, scope, false, true, false, false, events: true);
+        var id = store.EnqueueProcessing(source.Id, scope, false, true, false, false, events: true, skippedPlaces: true);
         Assert.Throws<InventoryPolicyException>(() => store.EnqueueProcessing(source.Id, scope, true, false, false, false));
         Assert.True(await fixture.Worker(files).RunNextAsync());
         Assert.Equal(1, store.ProcessingCoverage(source, "", false).Known);
@@ -111,12 +164,18 @@ public sealed class ProcessingWorkflowTests
         var lease = store.Claim(ScanWorker.LeaseDuration)!;
         Assert.Equal(JobKind.Binary, lease.Kind);
         Assert.Equal((0L, 1L), store.ProcessingProgress(store.Job(lease.JobId)));
+        var running = Assert.Single(store.ProcessingActivities(includeProgress: true));
+        Assert.Equal((0L, 1L), running.Progress);
+        Assert.True(running.SkippedPlaces);
+        Assert.DoesNotContain(running.Stages, s => s.Kind == JobKind.SavedPlaces);
         Assert.True(store.Fail(lease, "BinaryReadFailure"));
         Assert.Null(store.ProcessingProgress(store.Job(lease.JobId)));
         Assert.Equal((0L, 1L), store.ProcessingTargetCounts(store.Job(lease.JobId)));
         using var reopened = new SqliteCatalogue(fixture.Catalogue, fixture.Clock);
         var job = Assert.Single(reopened.ProcessingActivities());
         Assert.Equal("Awaiting attention", job.Outcome);
+        Assert.True(job.SkippedPlaces);
+        Assert.Null(job.Progress);
         Assert.Equal(JobKind.EventDiscovery, job.Stages[^1].Kind);
         Assert.Null(reopened.Claim(ScanWorker.LeaseDuration));
         Assert.True(reopened.Control(id, JobAction.Cancel));

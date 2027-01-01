@@ -181,7 +181,7 @@ public sealed class CollectionTests
         var saved = Assert.Single(upgraded.IdentityFaces(person: person.Id));
         Assert.Equal(face.Face, saved.Face);
         Assert.Null(upgraded.ReadPersonCover(person.Id));
-        var backup = Assert.Single(Directory.GetFiles(Path.Combine(fixture.Catalogue, "migration-backups"), "catalogue-schema-29-before-30-*.sqlite"));
+        var backup = Assert.Single(Directory.GetFiles(Path.Combine(fixture.Catalogue, "migration-backups"), "catalogue-schema-29-before-31-*.sqlite"));
         using var prior = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={backup};Mode=ReadOnly;Pooling=False");
         prior.Open();
         using var query = prior.CreateCommand();
@@ -297,7 +297,7 @@ public sealed class CollectionTests
         Assert.Equal("A private note", card.Description);
         Assert.Equal(2, card.Count);
         Assert.Equal(3, reopened.GetOverview().Candidates);
-        Assert.Single(Directory.GetFiles(Path.Combine(fixture.Catalogue, "migration-backups"), "catalogue-schema-27-before-30-*.sqlite"));
+        Assert.Single(Directory.GetFiles(Path.Combine(fixture.Catalogue, "migration-backups"), "catalogue-schema-27-before-31-*.sqlite"));
         for (var index = 0; index < 25; index++) reopened.SaveAlbum(new(Guid.NewGuid(), $"Empty {index:00}"));
         var page = reopened.Collections(CollectionKind.Albums, "", CollectionSort.MostPhotographs, 0);
         Assert.True(page.More);

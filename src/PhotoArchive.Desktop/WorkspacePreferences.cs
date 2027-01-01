@@ -11,11 +11,12 @@ internal sealed record SetupFolder(string Path, string Name, bool Recursive)
     public override string ToString() => $"{Name} · {Path}" + (Recursive ? " · Include subfolders" : "");
 }
 internal sealed record SetupDraft(SetupFolder[] Folders, string[] Capabilities, bool Discover, int Step = 1,
-    Dictionary<string, string>? Staged = null, bool ReadCamera = false);
+    Dictionary<string, string>? Staged = null, bool ReadCamera = false, bool FirstSetup = false);
 internal sealed record WorkspacePreferences(ExperienceMode Mode = ExperienceMode.Simple, string Theme = "System", bool WelcomeCompleted = false,
     Dictionary<string, string>? Components = null, int HashReaders = 1, int VisualReaders = 1, string? DefaultBackup = null,
     SetupDraft? Draft = null, LocalAiSettings? LocalAi = null, int PhotosPerPage = 30,
-    PhotoSort GallerySort = PhotoSort.CaptureDateDescending)
+    PhotoSort GallerySort = PhotoSort.CaptureDateDescending,
+    string[]? Features = null, ProcessingPreset? PreferredPreset = null, JobKind[]? CustomOperations = null)
 {
     public static readonly IReadOnlyDictionary<string, string> ComponentNames = new Dictionary<string, string>
     {

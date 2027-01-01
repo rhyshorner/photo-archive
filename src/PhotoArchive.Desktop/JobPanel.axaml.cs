@@ -14,6 +14,7 @@ internal sealed partial class JobPanel : UserControl
     private ProcessingActivity? displayed;
     private bool updating;
     private int version;
+    private readonly Dictionary<JobKind, TextBlock> labels = [];
 
     public JobPanel(MainWindow main, SqliteCatalogue store)
     {
@@ -73,7 +74,7 @@ internal sealed partial class JobPanel : UserControl
         var activities = main.Model.Activities;
         var activity = activities.FirstOrDefault(a => a.Summary.Id == main.Model.SelectedJob?.Id) ?? activities.FirstOrDefault();
         if (activity is not null && displayed is not null && activity.Summary.Id == displayed.Summary.Id &&
-            activity.Stages.SequenceEqual(displayed.Stages) && History.ItemCount == activities.Count)
+            activity.Stages.SequenceEqual(displayed.Stages) && activity.Progress == displayed.Progress && History.ItemCount == activities.Count)
         {
             if (sample is { } previous && System.Diagnostics.Stopwatch.GetElapsedTime(previous.Time).TotalSeconds >= 5)
             {
@@ -84,6 +85,10 @@ internal sealed partial class JobPanel : UserControl
             return;
         }
         var request = ++version;
+        var previousActivity = displayed;
+        var sameStages = activity is not null && previousActivity is not null &&
+            activity.Stages.Select(s => (s.Id, s.State, s.Errors, s.Unsupported, s.Partial, s.LastError))
+                .SequenceEqual(previousActivity.Stages.Select(s => (s.Id, s.State, s.Errors, s.Unsupported, s.Partial, s.LastError)));
         var scrollPosition = JobScroll.Offset;
         updating = true;
         if (History.ItemsSource is not IReadOnlyList<ProcessingActivity> old ||
@@ -98,30 +103,24 @@ internal sealed partial class JobPanel : UserControl
         if (activity?.Summary.Id != displayed?.Summary.Id) Details.IsExpanded = false;
         var changed = activity?.Summary.Id != displayed?.Summary.Id;
         displayed = activity;
-        estimate = null;
-        UpdateElapsed(activity);
-        Overall.IsVisible = Results.IsVisible = false;
+        UpdateProgress(activity);
+        if (sameStages && activity!.Stages.Any(s => s.State < JobState.Completed))
+        {
+            UpdateDiagnostics(activity.Stages);
+            foreach (var stage in activity.Stages.Where(stage => stage.State < JobState.Completed))
+                labels[stage.Kind].Text = ProcessingFeedback.Results(stage);
+            return;
+        }
+        Results.IsVisible = false;
         Sequence.Children.Clear();
+        labels.Clear();
         Actions.Children.Clear();
-        Diagnostics.Text = Advice.Text = Current.Text = Totals.Text = "";
-        Current.Stop();
+        Diagnostics.Text = Advice.Text = Totals.Text = "";
         Pause.IsVisible = Resume.IsVisible = Cancel.IsVisible = Details.IsVisible = false;
         Outcome.Text = activity?.Outcome ?? "No jobs yet";
         if (activity is null) return;
         var stages = activity.Stages;
         var state = activity.Summary.State;
-        var active = stages.FirstOrDefault(s => s.State == JobState.Running);
-        var completed = stages.Count(s => s.State == JobState.Completed);
-        Overall.Maximum = stages.Count;
-        Overall.Value = completed;
-        Overall.IsVisible = state < JobState.Completed;
-        if (active is null) { sample = null; intervals = 0; }
-        Current.Text = stages.Count == 1 ? $"{completed} of 1 operation complete" : $"{completed} of {stages.Count} operations complete";
-        if (active is not null) Current.Text += " · " + ProcessingPanel.NameOf(active.Kind);
-        if (stages.Any(s => s.Errors > 0) && state < JobState.Completed)
-            Current.Text += " · Errors need review";
-        if (active is not null) Current.Start(Current.Text);
-        else if (state == JobState.Queued) Current.Text = "Queued · waiting for the local worker";
         var terminal = stages.All(s => s.State >= JobState.Completed);
         if (changed || !terminal) Sequence.IsVisible = !terminal;
         Results.IsVisible = terminal && !Sequence.IsVisible;
@@ -143,12 +142,7 @@ internal sealed partial class JobPanel : UserControl
             Advice.Text = "PhotoArchive will try again automatically. Resume to try now, or pause to keep your place.";
         if (state == JobState.Paused) Advice.Text = "Resume continues from saved progress, including after reopening this workspace.";
         Details.IsVisible = true;
-        Diagnostics.Text = string.Join("\n\n", stages.Select(s =>
-            $"Job {s.Id} · {s.Kind} · binding {s.Binding} · {s.State}\n" +
-            $"Started {PhotoArchive.Application.Inventory.ProcessingFeedback.OperationTime(s.StartedAt)} · ended {PhotoArchive.Application.Inventory.ProcessingFeedback.OperationTime(s.EndedAt)} · {s.Retries} retries\n" +
-            $"Candidates {s.Candidates} · skipped {s.Skipped} · errors {s.Errors} · unsupported {s.Unsupported}\n" +
-            $"Bytes {s.BytesProcessed:N0} · pixels {s.VisualPixels:N0} · {s.LastError}"));
-        var labels = new Dictionary<JobKind, TextBlock>();
+        UpdateDiagnostics(stages);
         foreach (var stage in stages)
         {
             var title = ProcessingPanel.NameOf(stage.Kind);
@@ -200,13 +194,15 @@ internal sealed partial class JobPanel : UserControl
                 recursive: activity.Recursive, retry: activity));
         else if (terminal && stages.Any(s => s.Errors > 0 || s.Unsupported > 0 || s.State == JobState.Failed))
             Advice.Text += " No automatic retry scope. Check format limits, prerequisites and the registered folder before a new plan.";
+        if (!terminal) return;
         try
         {
+            var semanticSpace = main.Model.Semantic?.Space.Key;
             var evidence = await Task.Run(() => (
+                Searchable: stages.Any(s => store.HasSearchableResults(s, semanticSpace)),
                 Scope: terminal && activity.Folder is not null ? store.CurrentScope(activity) : ((long Known, long PendingMetadata, long PendingVisual)?)null,
                 Identified: terminal && activity.Folder is not null ? store.IdentifiedResults(activity.Summary.Id) : default,
                 Groups: terminal && stages.Any(s => s.Kind == JobKind.Binary) ? store.BinaryCounts().Groups : 0,
-                Progress: active is null ? null : store.ProcessingProgress(active),
                 Targets: terminal && activity.Folder is not null ? stages.ToDictionary(s => s.Kind, store.ProcessingTargetCounts) : [],
                 Counts: stages.ToDictionary(s => s.Kind, store.ProcessingResultCount),
                 Details: terminal ? stages.ToDictionary(s => s.Kind, store.ProcessingDetails) : []));
@@ -215,12 +211,6 @@ internal sealed partial class JobPanel : UserControl
             {
                 if (request == version) JobScroll.Offset = scrollPosition;
             }, Avalonia.Threading.DispatcherPriority.Loaded);
-            if (evidence.Progress is { } progress)
-            {
-                Current.Start(Current.Text + " · photographs checked", progress.Done, progress.Total);
-                Measure(active!.Id, progress.Done, progress.Total);
-                UpdateElapsed(activity);
-            }
             if (evidence.Scope is { } scope)
             {
                 Totals.Text = $"Known in this scope now · {ProcessingFeedback.Photographs(scope.Known)}. " + Totals.Text;
@@ -262,13 +252,60 @@ internal sealed partial class JobPanel : UserControl
             if (evidence.Counts.GetValueOrDefault(JobKind.RecurringPeople) > 0) AddAction("Review suggested people", () => main.Model.Tab = 7);
             if (evidence.Counts.GetValueOrDefault(JobKind.TemporalLocation) > 0) AddAction("Review suggested locations", () => main.Model.Tab = 8);
             if (stages.Any(s => s.Kind == JobKind.EventDiscovery && s.Candidates > 0)) AddAction("Review suggested events", () => main.Model.Tab = 11);
-            if (stages.Any(s => s.Kind is JobKind.Ocr or JobKind.Semantic or JobKind.Description && s.Candidates + s.Skipped > 0))
+            if (evidence.Searchable && !activity.Blocked && stages.All(s => s.State == JobState.Completed))
                 AddAction("Search photographs", () => main.SearchPhotos());
         }
         catch (Microsoft.Data.Sqlite.SqliteException)
         {
             if (request == version) Advice.Text = "Could not read all results. Reopen Jobs to check again.";
         }
+    }
+
+    private void UpdateDiagnostics(IReadOnlyList<ScanJob> stages)
+    {
+        Diagnostics.Text = string.Join("\n\n", stages.Select(s =>
+            $"Job {s.Id} · {s.Kind} · binding {s.Binding} · {s.State}\n" +
+            $"Started {ProcessingFeedback.OperationTime(s.StartedAt)} · ended {ProcessingFeedback.OperationTime(s.EndedAt)} · {s.Retries} retries\n" +
+            $"Candidates {s.Candidates} · skipped {s.Skipped} · errors {s.Errors} · unsupported {s.Unsupported}\n" +
+            $"Bytes {s.BytesProcessed:N0} · pixels {s.VisualPixels:N0} · {s.LastError}"));
+    }
+
+    private void UpdateProgress(ProcessingActivity? activity)
+    {
+        var stages = activity?.Stages ?? [];
+        var active = stages.FirstOrDefault(s => s.State == JobState.Running);
+        var completed = stages.Count(s => s.State == JobState.Completed);
+        Overall.Maximum = Math.Max(1, stages.Count);
+        Overall.Value = completed;
+        Overall.IsVisible = stages.Any(s => s.State < JobState.Completed);
+        OperationCount.Text = stages.Count == 0 ? "" : $"{completed} of {stages.Count} operations complete";
+        Current.Text = active is null ? activity?.Summary.State switch
+        {
+            JobState.Queued => "Waiting for the next operation",
+            JobState.Paused => "Paused",
+            JobState.Waiting => "Waiting to resume",
+            _ => ""
+        } : ProcessingPanel.NameOf(active.Kind);
+        CheckedCount.IsVisible = CheckedBar.IsVisible = active is not null;
+        if (active is not null && activity!.Progress is { } progress && progress.Done >= 0 && progress.Done <= progress.Total)
+        {
+            CheckedCount.Text = $"Photographs checked  {progress.Done:N0} / {progress.Total:N0}";
+            CheckedBar.IsIndeterminate = false;
+            CheckedBar.Maximum = Math.Max(1, progress.Total);
+            CheckedBar.Value = progress.Done;
+            if (sample is not { } prior || prior.Job != active.Id || prior.Done != progress.Done || prior.Total != progress.Total)
+                Measure(active.Id, progress.Done, progress.Total);
+        }
+        else
+        {
+            CheckedCount.Text = active is null ? "" : "Photograph total unavailable";
+            CheckedBar.Value = 0;
+            CheckedBar.IsIndeterminate = active is not null && SetupActivity.MotionEnabled;
+            sample = null;
+            intervals = 0;
+            estimate = null;
+        }
+        UpdateElapsed(activity);
     }
 
     private async void ShowAffected(ProcessingActivity activity)

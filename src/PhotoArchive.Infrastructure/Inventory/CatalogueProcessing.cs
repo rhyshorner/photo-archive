@@ -4,7 +4,7 @@ using PhotoArchive.Application.Inventory;
 
 namespace PhotoArchive.Infrastructure.Inventory;
 
-public sealed record ProcessingActivity(ScanJob Summary, IReadOnlyList<ScanJob> Stages, string? Folder, bool Recursive)
+public sealed record ProcessingActivity(ScanJob Summary, IReadOnlyList<ScanJob> Stages, string? Folder, bool Recursive, bool SkippedPlaces = false, (long Done, long Total)? Progress = null)
 {
     public string LocalTime => ProcessingFeedback.OperationTime(Summary.CreatedAt);
     public override string ToString() => $"{Scope} · {Outcome} · {LocalTime}";
@@ -16,28 +16,33 @@ public sealed record ProcessingActivity(ScanJob Summary, IReadOnlyList<ScanJob> 
 
 public sealed partial class SqliteCatalogue
 {
-    public IReadOnlyList<ProcessingActivity> ProcessingActivities()
+    public IReadOnlyList<ProcessingActivity> ProcessingActivities(bool includeProgress = false)
     {
         using var connection = Open();
-        using var query = Command(connection, $"""
+        using var transaction = connection.BeginTransaction(deferred: true);
+        using var query = Command(transaction, $"""
             WITH recent AS (
                 SELECT COALESCE(ps.workflow,j.id) AS workflow, MAX(j.state<4) AS active
                 FROM jobs j LEFT JOIN processing_scope ps ON ps.job_id=j.id
                 GROUP BY 1 ORDER BY active DESC,workflow DESC LIMIT 50
             )
-            SELECT {JobColumns},recent.workflow,ps.folder,ps.recursive
+            SELECT {JobColumns},recent.workflow,ps.folder,ps.recursive,ps.skipped_places
             FROM recent LEFT JOIN processing_scope ps ON ps.workflow=recent.workflow
             JOIN jobs j ON j.id=COALESCE(ps.job_id,recent.workflow) JOIN sources s ON s.id=j.source_id
             ORDER BY recent.active DESC,recent.workflow DESC,j.id
             """);
         using var reader = query.ExecuteReader();
-        var entries = new List<(ScanJob Job, long Workflow, string? Folder, bool Recursive)>();
+        var entries = new List<(ScanJob Job, long Workflow, string? Folder, bool Recursive, bool SkippedPlaces)>();
         while (reader.Read())
-            entries.Add((ReadJob(reader), reader.GetInt64(19), Text(reader, 20), !reader.IsDBNull(21) && reader.GetBoolean(21)));
+            entries.Add((ReadJob(reader), reader.GetInt64(19), Text(reader, 20), !reader.IsDBNull(21) && reader.GetBoolean(21), !reader.IsDBNull(22) && reader.GetBoolean(22)));
+        reader.Close();
         return entries.GroupBy(e => e.Workflow).Select(group =>
         {
             var stages = group.Select(e => e.Job).ToArray();
-            return new ProcessingActivity(ProcessingFeedback.Summary(stages), stages, group.First().Folder, group.First().Recursive);
+            var first = group.First();
+            var active = stages.FirstOrDefault(s => s.State == JobState.Running);
+            var progress = includeProgress && active is not null ? TargetCounts(active, transaction) : null;
+            return new ProcessingActivity(ProcessingFeedback.Summary(stages), stages, first.Folder, first.Recursive, first.SkippedPlaces, progress);
         }).ToArray();
     }
 
@@ -45,6 +50,13 @@ public sealed partial class SqliteCatalogue
         => job.State == JobState.Running ? ProcessingTargetCounts(job) : null;
 
     public (long Done, long Total)? ProcessingTargetCounts(ScanJob job)
+    {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction(deferred: true);
+        return TargetCounts(job, transaction);
+    }
+
+    private static (long Done, long Total)? TargetCounts(ScanJob job, Microsoft.Data.Sqlite.SqliteTransaction transaction)
     {
         // Measure current in-scope candidates against the durable cursor. Reuse and failed attempts both advance it.
         var (table, cursor, upper) = job.Kind switch
@@ -67,8 +79,7 @@ public sealed partial class SqliteCatalogue
         var targetJoin = table.Length == 0 ? "" : $"JOIN {table} k ON k.job_id=j.id";
         // Standalone provider jobs carry their scope in their configuration, not processing_scope.
         var scopeJoin = table.Length == 0 ? "LEFT JOIN" : "JOIN";
-        using var connection = Open();
-        using var query = Command(connection, $"""
+        using var query = Command(transaction, $"""
             SELECT COUNT(CASE WHEN i.row_id<={cursor} THEN 1 END),COUNT(*)
             FROM jobs j JOIN sources s ON s.id=j.source_id JOIN occurrences i ON i.source_id=s.id
             {targetJoin} {scopeJoin} processing_scope ps ON ps.job_id=j.id
@@ -81,7 +92,31 @@ public sealed partial class SqliteCatalogue
                 OR ps.recursive=1 AND (ps.folder='' OR substr(i.relative_path,1,length(ps.folder)+1)=ps.folder||'/'))
             """, ("job", job.Id));
         using var row = query.ExecuteReader();
-        return row.Read() && row.GetInt64(1) > 0 ? (row.GetInt64(0), row.GetInt64(1)) : null;
+        return row.Read() ? (row.GetInt64(0), row.GetInt64(1)) : null;
+    }
+
+    public bool HasSearchableResults(ScanJob job, string? semanticSpace)
+    {
+        var result = job.Kind switch
+        {
+            JobKind.Ocr => "ocr_runs r JOIN ocr_current c ON c.run_id=r.id WHERE r.status=0",
+            JobKind.Semantic when semanticSpace is not null =>
+                "semantic_runs r JOIN semantic_current c ON c.run_id=r.id WHERE r.space=@space",
+            JobKind.Description => """
+                description_suggestions r WHERE r.suspicious=0 AND r.output IS NOT NULL
+                AND r.id=(SELECT MAX(id) FROM description_suggestions WHERE occurrence_id=r.occurrence_id)
+                """,
+            _ => null
+        };
+        if (result is null || job.State < JobState.Completed || job.Candidates == 0) return false;
+        using var connection = Open();
+        using var query = Command(connection, $"""
+            SELECT 1 FROM {result} AND r.job_id=@job AND EXISTS(
+                SELECT 1 FROM occurrences i JOIN sources s ON s.id=i.source_id
+                WHERE i.id=r.occurrence_id AND i.revision=r.revision AND i.binding=s.binding
+                    AND i.last_job>=s.authoritative_job) LIMIT 1
+            """, ("job", job.Id), ("space", semanticSpace));
+        return query.ExecuteScalar() is not null;
     }
 
     public long? ProcessingResultCount(ScanJob job)
@@ -327,9 +362,15 @@ public sealed partial class SqliteCatalogue
         bool geography = false, string? geographicPackIdentity = null, bool savedPlaces = false,
         bool temporalLocation = false, PhotoArchive.Application.Geography.TemporalLocationPolicy? temporalPolicy = null,
         bool faces = false, PhotoArchive.Application.Faces.FaceProfile? faceProfile = null, bool facial = false, PhotoArchive.Application.Faces.FacialProfile? facialProfile = null, bool people = false,
-        bool events = false, int? expectedBinding = null, long? retryWorkflow = null)
+        bool events = false, int? expectedBinding = null, long? retryWorkflow = null, bool skippedPlaces = false)
         => Write(transaction =>
     {
+        if (skippedPlaces)
+        {
+            using var places = Command(transaction, "SELECT 1 FROM saved_places WHERE archived=0 LIMIT 1");
+            if (savedPlaces || places.ExecuteScalar() is not null)
+                throw new InventoryPolicyException("Saved places changed. Review the processing plan again.");
+        }
         if (geography && string.IsNullOrWhiteSpace(geographicPackIdentity))
             throw new InventoryPolicyException("Install a valid geographic pack before enrichment.");
         if (temporalLocation) (temporalPolicy ?? new()).Validate();
@@ -377,7 +418,8 @@ public sealed partial class SqliteCatalogue
                 ("kind", (int)kind), ("force", scope.Force), ("protocol", VisualPolicy.Key));
             var id = (long)insert.ExecuteScalar()!;
             if (workflow == 0) workflow = id;
-            using var addScope = Command(transaction, "INSERT INTO processing_scope VALUES(@id,@workflow,@folder,@recursive)",
+            using var addScope = Command(transaction, "INSERT INTO processing_scope(job_id,workflow,folder,recursive,skipped_places) VALUES(@id,@workflow,@folder,@recursive,@skipped)",
+                ("skipped", skippedPlaces),
                 ("id", id), ("workflow", workflow), ("folder", scope.Folder), ("recursive", scope.Recursive));
             addScope.ExecuteNonQuery();
             if (retryWorkflow.HasValue && (kind is JobKind.Visual or JobKind.Description or JobKind.Semantic

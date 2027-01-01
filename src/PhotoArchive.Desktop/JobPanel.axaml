@@ -24,7 +24,10 @@
           <TextBlock x:Name="Outcome" FontWeight="SemiBold" FontSize="21" TextWrapping="Wrap"/>
           <TextBlock x:Name="Elapsed" Classes="muted" TextWrapping="Wrap"/>
           <ProgressBar x:Name="Overall" Height="6" AutomationProperties.Name="Completed operations"/>
-          <local:SetupActivity x:Name="Current"/>
+          <TextBlock x:Name="OperationCount" FontFamily="Consolas" TextWrapping="Wrap"/>
+          <TextBlock x:Name="Current" FontWeight="SemiBold" TextWrapping="Wrap"/>
+          <TextBlock x:Name="CheckedCount" FontFamily="Consolas" TextWrapping="Wrap"/>
+          <ProgressBar x:Name="CheckedBar" Height="6" AutomationProperties.Name="Photographs checked in this operation"/>
         </StackPanel>
         <ScrollViewer x:Name="JobScroll" Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
           <StackPanel Spacing="10" Margin="0,0,8,0">

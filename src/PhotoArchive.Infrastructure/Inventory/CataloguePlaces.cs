@@ -180,7 +180,7 @@ public sealed partial class SqliteCatalogue : ISavedPlaceCatalogue
             using var active = Command(t, "SELECT 1 FROM jobs WHERE source_id=@source AND state<4", ("source", Id(source)));
             if (active.ExecuteScalar() is not null) throw new InventoryPolicyException("Finish or cancel active source jobs first.");
             using var add = Command(t, "INSERT INTO jobs(source_id,binding,state,created_at,kind) VALUES(@source,@binding,0,@now,8) RETURNING id", ("source", Id(source)), ("binding", registered.Binding), ("now", Now())); job = (long)add.ExecuteScalar()!;
-            using var scope = Command(t, "INSERT INTO processing_scope VALUES(@id,@id,@folder,@recursive)", ("id", job.Value), ("folder", folder), ("recursive", recursive)); scope.ExecuteNonQuery();
+            using var scope = Command(t, "INSERT INTO processing_scope(job_id,workflow,folder,recursive) VALUES(@id,@id,@folder,@recursive)", ("id", job.Value), ("folder", folder), ("recursive", recursive)); scope.ExecuteNonQuery();
         }
         using var config = Command(t, "INSERT INTO saved_place_jobs(job_id,place_id,upper_row,force) VALUES(@job,@place,@upper,@force)",
             ("job", job.Value), ("place", place.HasValue ? Id(place.Value) : null), ("force", force),

@@ -37,8 +37,10 @@ internal sealed class WelcomeWindow : Window
     private readonly SetupActivity status = new();
     private readonly StackPanel review = new() { Spacing = 8 };
     private readonly TextBlock hint = Label("");
-    private readonly TextBlock route = Label("");
-    private readonly Button process = new() { Content = "Prepare processing" };
+    private readonly TextBlock selection = Label("");
+    private readonly bool firstSetup = !WorkspacePreferences.Active.WelcomeCompleted || WorkspacePreferences.Active.Draft?.FirstSetup == true;
+    private readonly TextBlock[] steps = new[] { "Welcome", "Folders", "Features", "Components", "Review" }
+        .Select(name => new TextBlock { Text = name, HorizontalAlignment = HorizontalAlignment.Center, FontSize = 13 }).ToArray();
     private readonly TextBlock indicator = Label("");
     private readonly Button appearance = new();
     private readonly Button cancelEdit = new() { Content = "Cancel edit", IsVisible = false };
@@ -64,6 +66,8 @@ internal sealed class WelcomeWindow : Window
         components = new ComponentPanel(model, guided: true);
         components.StateChanged += UpdateActions;
         heading.Classes.Add("section");
+        heading.FontSize = 26;
+        heading.FontWeight = FontWeight.Bold;
         components.Activated += () => ToolsActivated = true;
         indicator.Classes.Add("muted");
         void ThemeLabel()
@@ -85,13 +89,18 @@ internal sealed class WelcomeWindow : Window
             { status.Text = "Could not save appearance. Check workspace access."; }
         };
         next.Classes.Add("accent");
-        var buttons = new WrapPanel { ItemSpacing = 8, LineSpacing = 5, Children = { back, next, process, pause, skip } };
+        var buttons = new WrapPanel { ItemSpacing = 8, LineSpacing = 5, Children = { back, next, pause, skip } };
         var nav = new DockPanel { Children = { appearance, buttons } };
         appearance.VerticalAlignment = VerticalAlignment.Bottom;
         DockPanel.SetDock(appearance, Dock.Right);
         hint.Classes.Add("muted");
         var footer = new StackPanel { Spacing = 6, Children = { status, hint, nav } };
-        var title = new StackPanel { Spacing = 3, Children = { indicator, heading } };
+        var progress = new Avalonia.Controls.Primitives.UniformGrid { Columns = steps.Length };
+        progress.Children.AddRange(steps);
+        var panel = new Border { Child = heading, Padding = new Thickness(12, 8), CornerRadius = new(7) };
+        panel.Bind(Border.BackgroundProperty, new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("LibrarySelected"));
+        var title = new StackPanel { Spacing = 8, Children = { indicator, progress, panel } };
+        footer.Children.Insert(0, new Separator());
         var root = new Grid { Margin = new Thickness(20), RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 10,
             Children = { title, page, footer } };
         Grid.SetRow(page, 1);
@@ -105,7 +114,8 @@ internal sealed class WelcomeWindow : Window
         next.Click += async (_, _) =>
         {
             if (!string.IsNullOrWhiteSpace(location.Text) && !AddFolder()) return;
-            if (step == pages.Length - 1) await FinishAsync(false);
+            if (step == 3 && !await components.ConfirmIncompleteAsync()) return;
+            if (step == pages.Length - 1) await FinishAsync();
             else ShowStep(step + 1);
         };
         pause.Click += (_, _) => Close();
@@ -132,7 +142,7 @@ internal sealed class WelcomeWindow : Window
             if (finishing) { e.Cancel = true; return; }
             if (savedExit || Completed) return;
             if (step == 1 && !string.IsNullOrWhiteSpace(location.Text) && !AddFolder()) { e.Cancel = true; return; }
-            e.Cancel = !SaveDraft(new(folders.ToArray(), ChosenNames(), scan.IsChecked == true, step, components.Staged, metadata.IsChecked == true));
+            e.Cancel = !SaveDraft(new(folders.ToArray(), ChosenNames(), scan.IsChecked == true, step, components.Staged, metadata.IsChecked == true, firstSetup));
         };
         if (WorkspacePreferences.Active.Draft is { } saved)
         {
@@ -162,6 +172,12 @@ internal sealed class WelcomeWindow : Window
     private Control Welcome()
     {
         var change = new Button { Content = "Change workspace" };
+        const string workspaceHelp = "Your workspace is the folder on this computer that holds your photo list, settings and private decisions. Changing it saves this draft.";
+        AutomationProperties.SetHelpText(change, workspaceHelp);
+        ToolTip.SetTip(change, Label(workspaceHelp));
+        ToolTip.SetShowDelay(change, 650);
+        change.GotFocus += (_, _) => ToolTip.SetIsOpen(change, true);
+        change.LostFocus += (_, _) => ToolTip.SetIsOpen(change, false);
         change.Click += async (_, _) =>
         {
             var path = (await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Choose a fixed local workspace folder" })).FirstOrDefault()?.TryGetLocalPath();
@@ -172,11 +188,10 @@ internal sealed class WelcomeWindow : Window
         };
         return Section(
             Label("Choose folders to browse. Your photos stay in place. The catalogue and optional analysis stay on this computer."),
-            new WrapPanel { ItemSpacing = 6, LineSpacing = 5, Children = {
-                SetupHelp.Explain("discovery and workspace", SetupHelp.Library),
-                SetupHelp.Explain("publishing metadata", SetupHelp.Publication),
-                SetupHelp.Explain("backups", SetupHelp.Recovery) } },
-            new Separator(), Label("Your local workspace"), new SelectableTextBlock { Text = model.Workspace, TextWrapping = TextWrapping.Wrap }, change, Label("Changing workspace saves this draft."));
+            Label("Keep a separate backup of your photographs. Writing metadata to a photograph or XMP sidecar requires your approval."),
+            new Separator(), Label("Your local workspace"),
+            new SelectableTextBlock { Text = model.Workspace, TextWrapping = TextWrapping.Wrap }, change,
+            Label(workspaceHelp));
     }
 
     private Control SelectFolders()
@@ -292,63 +307,75 @@ internal sealed class WelcomeWindow : Window
 
     private Control Capabilities()
     {
-        var minimal = new Button { Content = "Select minimal" };
         var all = new Button { Content = "Select all" };
-        var none = new Button { Content = "Clear selection" };
-        minimal.Click += (_, _) =>
-        {
-            foreach (var item in choices) item.Choice.IsChecked = false;
-            status.Text = "Minimal selected · browse, search filenames and check duplicates.";
-        };
-        all.Click += (_, _) => { foreach (var item in choices) item.Choice.IsChecked = true; status.Text = ""; };
-        none.Click += (_, _) => { foreach (var item in choices) item.Choice.IsChecked = false; status.Text = ""; };
+        all.Click += (_, _) => { foreach (var item in choices) item.Choice.IsChecked = true; };
+        var help = SetupHelp.Explain("Local AI and faces", SetupHelp.Intelligence);
+        DockPanel.SetDock(help, Dock.Right);
         var options = new List<Control> {
-            Label("Minimal includes browsing, filename search and duplicate checks. Choose optional features to check their tools."),
-            new WrapPanel { ItemSpacing = 6, LineSpacing = 5, Children = { minimal, all, none, SetupHelp.Explain("local AI and faces", SetupHelp.Intelligence) } }
+            Label(firstSetup ? "All features are selected by default. Deselect any features you don't wish to use."
+                : "Review your optional features. Choose which tools to check."),
+            new DockPanel { LastChildFill = false, Children = { help, all } }
         };
+        var saved = WorkspacePreferences.Active.Features;
+        selection.FontWeight = FontWeight.SemiBold;
+        AutomationProperties.SetLiveSetting(selection, AutomationLiveSetting.Polite);
+        void Summarize()
+        {
+            var count = ChosenNames().Length;
+            selection.Text = count == choices.Count ? "All features selected" : $"{count} of {choices.Count} features selected";
+        }
         foreach (var (title, detail, keys) in ComponentPanel.Capabilities)
         {
-            var choice = new CheckBox { Content = title };
+            var choice = new CheckBox { Content = title, IsChecked = saved?.Contains(title) ?? firstSetup };
+            choice.IsCheckedChanged += (_, _) => Summarize();
             choices.Add((choice, keys));
             AutomationProperties.SetHelpText(choice, detail);
             ToolTip.SetTip(choice, detail);
             options.Add(choice);
         }
+        Summarize();
+        options.Add(new Separator());
+        options.Add(selection);
         return Section(options.ToArray());
     }
 
     private Control Review()
     {
-        scan.IsCheckedChanged += (_, _) =>
-        {
-            metadata.IsEnabled = scan.IsChecked == true && defer.IsChecked != true;
-            if (!metadata.IsEnabled) metadata.IsChecked = false;
-            ReviewHint();
-        };
-        metadata.IsCheckedChanged += (_, _) => ReviewHint();
         defer.IsCheckedChanged += (_, _) =>
         {
             if (defer.IsChecked == true) metadata.IsChecked = false;
-            metadata.IsEnabled = scan.IsChecked == true && defer.IsChecked != true;
+            metadata.IsEnabled = defer.IsChecked != true;
         };
-        process.Click += async (_, _) => await FinishAsync(true);
         return Section(review, defer, new Separator(),
-            Label("Open gallery registers folders and runs the checked steps."), scan, metadata,
-            route,
-            SetupHelp.Explain("discovery", SetupHelp.Library));
+            new TextBlock { Text = "What happens next?", FontWeight = FontWeight.SemiBold },
+            Label("Finish setup saves your choices. Discovery lists your photographs for browsing. To analyse them, review a processing plan and approve it separately."));
+    }
+
+    private async Task ChooseNextAsync()
+    {
+        var dialog = new Window { Title = "Setup complete", Width = 520, Height = 420, MinWidth = 390,
+            MinHeight = 300, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        var browse = new Button { Content = "Discover and browse", Classes = { "accent" } };
+        var prepare = new Button { Content = "Review processing plan" };
+        var later = new Button { Content = "Browse without discovery", IsCancel = true };
+        browse.Click += (_, _) => dialog.Close(1);
+        prepare.Click += (_, _) => dialog.Close(2);
+        later.Click += (_, _) => dialog.Close(0);
+        dialog.Content = new ScrollViewer { Content = new StackPanel { Margin = new Thickness(20), Spacing = 12, Children = {
+            new TextBlock { Classes = { "section" }, Text = "Your folders are ready" },
+            Label("Discovery lists the photographs in your selected folders. You can browse them while discovery runs."),
+            metadata, browse, new Separator(),
+            Label("Processing can also find duplicates and analyse your photographs. Review the operations and time required before starting."),
+            prepare, later } } };
+        dialog.Opened += (_, _) => browse.Focus();
+        var choice = await dialog.ShowDialog<int>(this);
+        ReviewProcessing = choice == 2;
+        scan.IsChecked = choice == 1;
     }
 
     private void ReviewHint()
     {
-        if (step != 4)
-        {
-            hint.Text = "Finish later saves a draft. Skip discards it.";
-            return;
-        }
-        var discovery = folders.Count == 0 || scan.IsChecked != true ? "no discovery" :
-            metadata.IsChecked == true ? "discover photos and read camera details" : "discover photos only";
-        hint.Text = $"Gallery · {discovery}. Review · nothing starts" +
-            (folders.Count == 0 ? "." : $", first folder ({Scope(folders[0])}).");
+        hint.Text = !firstSetup && step != 4 ? "Finish later saves a draft. Skip discards it." : "";
     }
 
     private void UpdateReview()
@@ -364,7 +391,9 @@ internal sealed class WelcomeWindow : Window
         Group("Folders", folders.Select(f => $"{f.Name} · {Scope(f)}"));
         var pending = components.Group(ToolGroup.Pending).ToArray();
         var missing = components.Group(ToolGroup.NeedsSetup).ToArray();
-        Group("Readiness", [$"{components.Group(ToolGroup.Active).Count()} ready · {pending.Length} activate on finish · {missing.Length} need attention"]);
+        review.Children.Add(new Separator());
+        Group("Selected features", [selection.Text ?? "None"]);
+        Group("Tool readiness", [$"{components.Group(ToolGroup.Active).Count()} active · {pending.Length} verified for activation when setup finishes · {missing.Length} need attention"]);
         if (missing.Length > 0) Group("Check tools", missing);
         if (components.HasUnverifiedSelections)
             review.Children.Add(Label("Only verified choices can be saved. Return to Check tools to verify pending selections or finish without them."));
@@ -376,15 +405,8 @@ internal sealed class WelcomeWindow : Window
             links.Children.Add(link);
         }
         review.Children.Add(links);
-        route.Text = "Prepare processing opens a plan. Choose Start processing there to run it.";
-        scan.IsVisible = folders.Count > 0;
-        metadata.IsVisible = scan.IsVisible && components.CameraReady;
-        if (!scan.IsVisible || scan.IsChecked != true) metadata.IsChecked = false;
-        if (scan.IsVisible && !metadata.IsVisible && metadata.IsChecked == true)
-        {
-            metadata.IsVisible = true;
-            review.Children.Add(Label("Camera information was requested. Check and activate the camera tool or clear the camera choice before opening the gallery."));
-        }
+        metadata.IsVisible = folders.Count > 0 && components.CameraReady && choices[0].Choice.IsChecked == true;
+        if (!metadata.IsVisible) metadata.IsChecked = false;
         ReviewHint();
     }
 
@@ -392,7 +414,17 @@ internal sealed class WelcomeWindow : Window
     {
         step = index;
         ReviewHint();
-        indicator.Text = $"Step {step + 1} of {pages.Length}   ·   Welcome   /   Folders   /   Features   /   Components   /   Review";
+        indicator.Text = $"Step {step + 1} of {pages.Length}";
+        for (var i = 0; i < steps.Length; i++)
+        {
+            var current = i == index;
+            var label = steps[i];
+            label.FontWeight = current ? FontWeight.Bold : FontWeight.Normal;
+            label.TextDecorations = current ? TextDecorations.Underline : null;
+            label.Bind(TextBlock.ForegroundProperty, new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension(
+                current ? "LibraryAccent" : "LibraryMuted"));
+            AutomationProperties.SetName(label, $"{label.Text}, step {i + 1} of {steps.Length}" + (current ? ", current step" : ""));
+        }
         heading.Text = index switch
         {
             0 => "Welcome to PhotoArchive",
@@ -404,14 +436,13 @@ internal sealed class WelcomeWindow : Window
         status.Text = "";
         page.Content = pages[index];
         back.IsVisible = index > 0;
-        process.IsVisible = index == 4;
-        skip.IsVisible = index != 4;
-        next.Content = index == pages.Length - 1 ? "Open photograph gallery" : "Continue";
+        skip.IsVisible = pause.IsVisible = !firstSetup && index != 4;
+        next.Content = index == pages.Length - 1 ? "Finish setup" : "Continue";
         if (index == 1) UpdateFolders();
         if (index == 3)
         {
             var keys = choices.Where(c => c.Choice.IsChecked == true).SelectMany(c => c.Keys);
-            _ = components.RefreshAsync(keys);
+            _ = components.RefreshAsync(keys, ChosenNames());
         }
         if (index == 4)
         {
@@ -424,22 +455,17 @@ internal sealed class WelcomeWindow : Window
 
     private void UpdateActions()
     {
-        next.IsEnabled = back.IsEnabled = skip.IsEnabled = process.IsEnabled = pause.IsEnabled = !components.Busy && !finishing;
+        next.IsEnabled = back.IsEnabled = skip.IsEnabled = pause.IsEnabled = !components.Busy && !finishing;
         page.IsEnabled = appearance.IsEnabled = !finishing;
     }
 
-    private async Task FinishAsync(bool reviewProcessing)
+    private async Task FinishAsync()
     {
         if (finishing || model.Descriptions is not SqliteCatalogue store) return;
         finishing = true;
         UpdateActions();
         try
         {
-            if (!reviewProcessing && scan.IsChecked == true && metadata.IsChecked == true && !components.CameraReady)
-            {
-                status.Text = "Return to Check tools or clear Read camera information. Discovery hasn’t started.";
-                return;
-            }
             Deferred = defer.IsChecked == true;
             if (!Deferred)
             {
@@ -454,8 +480,7 @@ internal sealed class WelcomeWindow : Window
                     return;
                 }
             }
-            var discover = scan.IsChecked == true && !reviewProcessing;
-            var extract = metadata.IsVisible && metadata.IsChecked == true && discover;
+            var registered = new List<(StorageSource Source, SetupFolder Folder)>();
             var service = new InventoryService(store, new WindowsArchiveFileSystem(), TimeProvider.System);
             int done = 0, total = folders.Count;
             foreach (var folder in folders.ToArray())
@@ -468,23 +493,41 @@ internal sealed class WelcomeWindow : Window
                     ProcessRecursive = folder.Recursive;
                 }
                 folders.Remove(folder);
-                if (discover)
+                registered.Add((source, folder));
+            }
+            var preferences = WorkspacePreferences.Active;
+            WorkspacePreferences.Save(model.Workspace, preferences with { WelcomeCompleted = true, Draft = null, Features = ChosenNames() });
+            Completed = true;
+            scan.IsChecked = false;
+            if (registered.Count > 0)
+            {
+                status.Stop();
+                await ChooseNextAsync();
+            }
+            if (scan.IsChecked == true && !ReviewProcessing)
+            {
+                var extract = metadata.IsVisible && metadata.IsChecked == true;
+                foreach (var (source, folder) in registered)
                 {
                     Discoveries.Add(await Task.Run(() => store.EnqueueProcessing(source.Id, new("", folder.Recursive, false,
                         new("unused", "1", "local", "unused", "unused", "", null, 0, false), new()),
                         extract, false, false, false, discover: true, expectedBinding: source.Binding)));
                 }
             }
-            WorkspacePreferences.Save(model.Workspace, WorkspacePreferences.Active with { WelcomeCompleted = true, Draft = null });
-            Completed = true;
-            ReviewProcessing = reviewProcessing;
+
             finishing = false;
             Close();
         }
         catch (Exception e) when (e is InventoryPolicyException or IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException or ArgumentException)
         {
             status.Text = e is InventoryPolicyException ? e.Message : "Could not finish setup. Check the folder and workspace. Registered folders are retained.";
-            UpdateReview();
+            if (Completed)
+            {
+                model.SetStatus("Setup saved. Check Jobs and review the folders before retrying discovery.");
+                finishing = false;
+                Close();
+            }
+            else UpdateReview();
         }
         finally
         {

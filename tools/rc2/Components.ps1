@@ -15,8 +15,11 @@ function Test-ComponentSetup {
         if ((Read-Value 'Photograph folder') -ne $sample) { throw 'Folder mismatch' }
         Invoke-Control 'Continue'
         Capture 'capabilities'
-        Check-Control 'Search for objects or scenes'
-        Invoke-Control 'Finish later'
+        foreach ($name in @('Read camera information','Read text inside photographs','Generate private descriptions',
+            'Find recurring faces','Explore locations and maps','Suggest events')) {
+            (Find-Control $name 5 CheckBox).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
+        }
+        Close-Dialog 'Get started with PhotoArchive'
         Find-Control 'Add photographs' 6 Button | Out-Null
         $saved = Get-Content -Raw "$workspace\workspace-settings.json" | ConvertFrom-Json
         if ($saved.Draft.Folders.Count -ne 1) { throw 'Draft missing' }
@@ -24,9 +27,7 @@ function Test-ComponentSetup {
     Start-Desktop $workspace '' $exe
     try {
         Find-Control 'Add photographs' 10 Button | Out-Null
-        Invoke-Control 'Add photographs'
-        Find-Control 'Folders to add' 5 List | Out-Null
-        Invoke-Control 'Continue'
+        Invoke-Control 'Resume setup'
         Invoke-Control 'Continue'
         $use = 'Use installed ' + [char]0xb7 + ' Visual search'
         Find-Control $use 12 Button | Out-Null
@@ -34,18 +35,19 @@ function Test-ComponentSetup {
         Start-Sleep -Seconds 2
         Invoke-Control 'Continue'
         Capture 'review'
-        Invoke-Control 'Open photograph gallery'
+        Invoke-Control 'Finish setup'
+        Invoke-Control 'Discover and browse'
         Find-Control 'gamma.png' 15 ListItem | Out-Null
         Capture 'folder'
         if ((Get-FileHash "$sample\gamma.png").Hash -ne $baseline) { throw 'Original changed' }
         Invoke-Control 'Components'
         $import = 'Import English data ' + [char]0xb7 + ' Text recognition'
-        Find-Control $import 10 Button | Out-Null
         $check = Find-Control 'Check again' 10 Button
         $deadline = [DateTime]::UtcNow.AddSeconds(45)
         while (!$check.Current.IsEnabled -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 500 }
         if (!$check.Current.IsEnabled) { throw 'Discovery timed out' }
         Capture 'components'
+        (Find-Control ('Advanced ' + [char]0xb7 + ' Text recognition') 10 Button).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
         Invoke-Control $import
         Start-Sleep -Milliseconds 1000
         $edit = @(Controls | Where-Object { $_.Current.AutomationId -eq '1148' -and $_.Current.ControlType.ProgrammaticName -eq 'ControlType.Edit' })
@@ -77,10 +79,9 @@ function Test-ComponentSetup {
         Invoke-Control 'Save workspace settings'
         Close-Dialog 'Workspace settings'
         Invoke-Control 'Components'
-        Find-Control $import 10 Button | Out-Null
-        Start-Sleep -Seconds 4
+        Wait-Ready 'Check again'
         Capture 'active-dark'
-        $states = @(Controls | Where-Object { $_.Current.Name -eq 'Available and working' })
+        $states = @(Controls | Where-Object { $_.Current.Name -like '*Ready*Active' })
         if ($states.Count -lt 2) { throw 'Expected working OCR and visual search' }
     } finally { Stop-Desktop }
     Write-Output 'Setup, resume, import, failed validation and restart passed.'

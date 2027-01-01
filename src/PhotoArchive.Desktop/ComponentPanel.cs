@@ -85,6 +85,20 @@ internal sealed class ComponentPanel : UserControl
     public IEnumerable<string> Group(ToolGroup group) => keys.Where(k =>
         (!Ready(k) || k == Facial && !Ready(Face) ? ToolGroup.NeedsSetup : NeedsActivation(k) ? ToolGroup.Pending : ToolGroup.Active) == group)
         .Select(k => Details[k].Title + (group == ToolGroup.NeedsSetup ? " · " + StateText(k) : ""));
+    private string[] selectedFeatures = [];
+
+    internal async Task<bool> ConfirmIncompleteAsync()
+    {
+        var missing = keys.Where(key => !Ready(key) || key == Facial && !Ready(Face))
+            .Select(key => $"{Details[key].Title} · {string.Join(", ", Capabilities.Where(c => c.Keys.Contains(key) && selectedFeatures.Contains(c.Name)).Select(c => c.Name))}")
+            .ToArray();
+        if (missing.Length == 0) return true;
+        return await ConfirmAsync("Component setup is incomplete",
+            "These tools still need setup. The corresponding features may be unavailable until you configure them.\n\n" +
+            string.Join("\n\n", missing) + "\n\nYou can finish setup later in Components.",
+            "Continue anyway", "Go back and finish setup");
+    }
+
     public event Action? Activated;
     public event Action? OpenSetup;
     public event Action? OpenManual;
@@ -158,10 +172,11 @@ internal sealed class ComponentPanel : UserControl
     private string? Effective(string key) => key == Ollama ? AiSettings.Approval?.Executable : WorkspacePreferences.IsEnvironmentOverride(key)
         ? Environment.GetEnvironmentVariable(key) : Saved(key) ?? Environment.GetEnvironmentVariable(key);
 
-    public async Task RefreshAsync(IEnumerable<string>? selected = null)
+    public async Task RefreshAsync(IEnumerable<string>? selected = null, string[]? features = null)
     {
         if (Busy) return;
         keys = (selected ?? Details.Keys).Distinct().ToArray();
+        if (features is not null) selectedFeatures = features;
         checks.Clear();
         alternatives.Clear();
         Render(coverage);
@@ -246,19 +261,20 @@ internal sealed class ComponentPanel : UserControl
     private string StateText(string key)
     {
         if (checking == key) return key == Ollama && ai?.State == RuntimeState.Starting ? "Starting" : "Checking";
-        if (key == Ollama) return ai?.Message ?? "Checking";
+        if (!checks.ContainsKey(key)) return Busy ? "Waiting to check" : "Check required";
+        if (key == Ollama) return ai?.Message ?? "Action required";
         if (!Selected(key) && NeedsRestart(key)) return "Removal awaiting activation";
-        if (!checks.TryGetValue(key, out var check)) return "Checking";
+        var check = checks[key];
         return check.State switch
         {
             ComponentState.Validated when !Selected(key) => "Available · choose Use installed",
             ComponentState.Validated when key == Facial && !Ready(Face) => "Set up face detection too",
-            ComponentState.Validated when NeedsActivation(key) => guided ? "Activates on finish" : "Awaiting activation",
-            ComponentState.Validated => "Ready",
+            ComponentState.Validated when NeedsActivation(key) => guided ? "Verified · Ready to activate" : "Verified · Awaiting activation",
+            ComponentState.Validated => "Ready · Active",
             ComponentState.Unsupported => "Unavailable on this computer",
             ComponentState.NeedsApproval => "Approval required",
             ComponentState.Invalid => "Unavailable · check files",
-            _ => Selected(key) ? "Unavailable" : "Not enabled"
+            _ => Selected(key) ? "Unavailable" : "Action required · choose files in Advanced"
         };
     }
 
@@ -274,7 +290,7 @@ internal sealed class ComponentPanel : UserControl
         }
         rows.Children.Clear();
         int active = Group(ToolGroup.Active).Count(), pending = Group(ToolGroup.Pending).Count();
-        totals.Text = keys.Length == 0 ? "" : $"{active} ready · {pending} pending · {keys.Length - active - pending} need setup";
+        totals.Text = keys.Length == 0 ? "" : $"{active} active · {pending} verified for activation · {keys.Length - active - pending} need setup";
         configure.IsVisible = checks.Any(p => p.Key != Ollama && p.Value.Valid && !Selected(p.Key) && p.Value.Location is not null);
         activate.IsVisible = !guided && PendingActivation;
         foreach (var key in keys)
@@ -283,15 +299,30 @@ internal sealed class ComponentPanel : UserControl
             var check = checks.GetValueOrDefault(key);
             var content = new StackPanel { Spacing = 4 };
             var state = StateText(key);
-            var (icon, color) = checking == key || check is null ? ("◷", "Checking") :
-                Ready(key) && !NeedsActivation(key) && (key != Facial || Ready(Face)) ? ("✓", "Ready") :
+            var (icon, color) = checking == key ? ("", "Checking") : check is null ? ("○", "Muted") :
+                Ready(key) && (key != Facial || Ready(Face)) ? ("✓", "Ready") :
                 check.State is ComponentState.Invalid or ComponentState.Unsupported || key == Ollama && ai?.State == RuntimeState.Unavailable
-                    ? ("×", "Unavailable") : state == "Not enabled" ? ("○", "Muted") : ("!", "Attention");
+                    ? ("×", "Unavailable") : ("!", "Attention");
             var header = Label($"{details.Title}  ·  {icon} {state}", "");
             header.Bind(TextBlock.ForegroundProperty, new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Library" + color));
             header.FontWeight = Avalonia.Media.FontWeight.SemiBold;
             AutomationProperties.SetName(header, $"{details.Title} · {state}");
-            content.Children.Add(header);
+            if (checking == key)
+            {
+                var spinner = new Avalonia.Controls.Shapes.Ellipse
+                {
+                    Width = 14, Height = 14, StrokeThickness = 2, StrokeDashArray = [14, 7],
+                    Margin = new Thickness(0, 0, 8, 0), RenderTransform = new Avalonia.Media.RotateTransform()
+                };
+                spinner.Bind(Avalonia.Controls.Shapes.Shape.StrokeProperty,
+                    new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("LibraryChecking"));
+                Animate(spinner, seconds => ((Avalonia.Media.RotateTransform)spinner.RenderTransform!).Angle = seconds * 360);
+                DockPanel.SetDock(spinner, Dock.Left);
+                content.Children.Add(new DockPanel { Children = { spinner, header } });
+            }
+            else content.Children.Add(header);
+            if (guided && Ready(key) && NeedsActivation(key))
+                content.Children.Add(Label("Activates when you finish setup."));
             if (check is not null)
             {
                 var actions = new WrapPanel { ItemSpacing = 6, LineSpacing = 4 };
@@ -306,12 +337,12 @@ internal sealed class ComponentPanel : UserControl
                     if (alternatives.TryGetValue(key, out var alternative))
                         actions.Children.Add(ActionButton("Check another installation", key, () => SelectAsync(key, alternative)));
                     var browse = ActionButton(BrowseLabel(key), key, () => PickAsync(key));
-                    if (check.Valid && Selected(key)) info.Children.Add(browse);
-                    else actions.Children.Add(browse);
+                    info.Children.Add(browse);
                     if (key == Ocr)
                     {
                         info.Children.Add(ActionButton("Import English data", key, ImportAsync));
-                        if (!check.Valid && !alternatives.ContainsKey(key)) info.Children.Add(ActionButton("Download English data", key, ApproveDownloadAsync));
+                        if (!check.Valid && !alternatives.ContainsKey(key))
+                            actions.Children.Add(ActionButton("Download English data", key, ApproveDownloadAsync));
                     }
                 }
                 if (check.Bytes is { } bytes) info.Children.Add(Label($"{bytes / 1048576d:N1} MiB on disk"));
@@ -321,16 +352,36 @@ internal sealed class ComponentPanel : UserControl
                 {
                     if (TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard) await clipboard.SetTextAsync(details.Notice);
                 }));
-                var expander = new Avalonia.Controls.Primitives.ToggleButton { Content = "Component details" };
+                if (actions.Children.FirstOrDefault() is Button primary && !Ready(key))
+                {
+                    primary.Classes.Add("accent");
+                    Animate(primary, seconds => primary.Opacity = 0.94 + 0.06 * Math.Cos(seconds * Math.PI));
+                }
+                var expander = new Avalonia.Controls.Primitives.ToggleButton { Content = "Advanced" };
                 info.IsVisible = false;
                 expander.IsCheckedChanged += (_, _) => info.IsVisible = expander.IsChecked == true;
-                AutomationProperties.SetName(expander, "Component details · " + details.Title);
+                AutomationProperties.SetName(expander, "Advanced · " + details.Title);
                 actions.Children.Add(expander);
                 content.Children.Add(actions);
                 content.Children.Add(info);
             }
             rows.Children.Add(content);
+            rows.Children.Add(new Separator());
         }
+    }
+
+    private static void Animate(Control control, Action<double> update)
+    {
+        if (!SetupActivity.MotionEnabled) return;
+        var timer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
+        var clock = new System.Diagnostics.Stopwatch();
+        timer.Tick += (_, _) =>
+        {
+            if (SetupActivity.MotionEnabled && (control is not Button || control.IsEffectivelyEnabled)) update(clock.Elapsed.TotalSeconds);
+            else if (control is Button) control.Opacity = 1;
+        };
+        control.AttachedToVisualTree += (_, _) => { clock.Restart(); timer.Start(); };
+        control.DetachedFromVisualTree += (_, _) => timer.Stop();
     }
 
     private async Task CheckAiAsync(string? path, bool start, CancellationToken token)
@@ -383,14 +434,14 @@ internal sealed class ComponentPanel : UserControl
                 status.Text = "";
             });
         };
-        actions.Children.Add(choices);
+        info.Children.Add(choices);
         if (ai?.State is RuntimeState.Stopped or RuntimeState.Failed or RuntimeState.Unavailable)
         {
             var start = ActionButton("Start local AI", Ollama, () => StartAiAsync(path));
             start.Classes.Add("accent");
             actions.Children.Add(start);
         }
-        actions.Children.Add(ActionButton("Reconnect", Ollama, () => RefreshAsync(keys)));
+        info.Children.Add(ActionButton("Reconnect", Ollama, () => RefreshAsync(keys)));
         if (settings.Approval is { } approved)
         {
             var automatic = new CheckBox { Content = "Start automatically when descriptions are requested", IsChecked = settings.AutoStart };
@@ -522,6 +573,8 @@ internal sealed class ComponentPanel : UserControl
 
     private async Task ValidateAsync(string key, string path, CancellationToken token)
     {
+        checking = key;
+        Render(coverage);
         var check = await Task.Run(() => InspectAsync(key, path, host, true, token), token);
         token.ThrowIfCancellationRequested();
         if (!check.Valid)
@@ -610,18 +663,18 @@ internal sealed class ComponentPanel : UserControl
         await ValidateAsync(Ocr, folder, token);
     });
 
-    private async Task<bool> ConfirmAsync(string title, string message, string approval)
+    private async Task<bool> ConfirmAsync(string title, string message, string approval, string? safeAction = null)
     {
         var owner = (Window)TopLevel.GetTopLevel(this)!;
         var dialog = new Window { Title = title, Width = 560, Height = 450, MinWidth = 390, MinHeight = 300, WindowStartupLocation = WindowStartupLocation.CenterOwner };
-        var cancelButton = new Button { Content = "Cancel", IsCancel = true };
+        var cancelButton = new Button { Content = safeAction ?? "Cancel", IsCancel = true, IsDefault = safeAction is not null };
         var approveButton = new Button { Content = approval };
-        approveButton.Classes.Add("accent");
+        (safeAction is null ? approveButton : cancelButton).Classes.Add("accent");
         cancelButton.Click += (_, _) => dialog.Close(false);
         approveButton.Click += (_, _) => dialog.Close(true);
         var buttons = new WrapPanel { ItemSpacing = 10, Children = { cancelButton, approveButton } };
         var body = new DockPanel { Margin = new Thickness(18), Children = { buttons,
-            new ScrollViewer { Content = new SelectableTextBlock { Text = message, TextWrapping = Avalonia.Media.TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12) } } } };
+            new ScrollViewer { Content = new StackPanel { Spacing = 12, Children = { Label(title, "section"), new SelectableTextBlock { Text = message, TextWrapping = Avalonia.Media.TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12) } } } } } };
         DockPanel.SetDock(buttons, Dock.Bottom);
         dialog.Content = body;
         dialog.Opened += (_, _) => cancelButton.Focus();

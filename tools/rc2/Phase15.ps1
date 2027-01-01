@@ -9,28 +9,30 @@ function Test-SetupDraft {
     try {
         Invoke-Control 'Continue'
         Invoke-Control 'Continue'
-        Invoke-Control 'Select all'
         Check-Choice $feature On
         Check-Choice 'Find recurring faces' On
-        Invoke-Control 'Select minimal'
-        Check-Choice $feature Off
+        foreach ($name in @('Read camera information','Read text inside photographs','Generate private descriptions',
+            'Find recurring faces','Explore locations and maps','Suggest events')) {
+            Check-Choice $name On
+            (Find-Control $name 5 CheckBox).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
+        }
+        Check-Choice $feature On
         Check-Choice 'Find recurring faces' Off
-        Check-Control $feature
-        Invoke-Control 'Finish later'
+        Close-Dialog 'Get started with PhotoArchive'
         Find-Control 'Add photographs' 10 Button | Out-Null
         $draft = (Get-Content -Raw "$workspace/workspace-settings.json" | ConvertFrom-Json).Draft
         if (@($draft.Capabilities).Count -ne 1 -or $draft.Capabilities -ne $feature) { throw 'Incorrect saved feature selection' }
     } finally { Stop-Desktop }
     Start-Desktop $workspace
     try {
-        Invoke-Control 'Add photographs'
+        Invoke-Control 'Resume setup'
         Check-Choice $feature On
         Check-Choice 'Find recurring faces' Off
         Save-Screenshot 'resumed-features'
-        Invoke-Control 'Finish later'
+        Close-Dialog 'Get started with PhotoArchive'
         Find-Control 'Add photographs' 10 Button | Out-Null
     } finally { Stop-Desktop }
-    Record 'Setup draft and individual selection' 'UI + saved settings' 'passed' 'Minimal, all, a single saved choice, restart and finish later checked.' 'resumed-features.png'
+    Record 'Setup draft and individual selection' 'UI + saved settings' 'passed' 'All selected initially, individual opt-outs and draft restart checked.' 'resumed-features.png'
 }
 
 function Test-SearchRace($workspace) {
@@ -173,7 +175,7 @@ function Test-PagedPerson($workspace) {
 function Test-RollbackCopy {
     $oldExe = Join-Path $artifacts 'irc5\PhotoArchive-engineering-rc-5\app\PhotoArchive.Desktop.exe'
     $trial = Join-Path $evidence 'gallery\rollback'
-    $snapshot = @(Get-ChildItem -LiteralPath (Join-Path $evidence 'gallery\upgrade\migration-backups') -Filter 'catalogue-schema-28-before-30-*.sqlite')
+    $snapshot = @(Get-ChildItem -LiteralPath (Join-Path $evidence 'gallery\upgrade\migration-backups') -Filter 'catalogue-schema-28-before-31-*.sqlite')
     if ($snapshot.Count -ne 1) { throw 'Expected one pre-upgrade backup' }
     $hash = (Get-FileHash -LiteralPath $snapshot[0].FullName).Hash
     if ((Get-FileHash -LiteralPath (Join-Path $trial 'catalogue.sqlite')).Hash -ne $hash) { throw 'Rollback copy mismatch' }

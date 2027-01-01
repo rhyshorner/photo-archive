@@ -48,8 +48,12 @@ function Test-Registration {
         Find-Control 'Check optional tools' | Out-Null
         Wait-Ready 'Continue'
         Invoke-Control 'Continue'
+        if (@(Controls | Where-Object { $_.Current.Name -eq 'Continue anyway' }).Count) {
+            Invoke-Control 'Continue anyway'
+        }
         Find-Control 'Review setup' | Out-Null
-        Invoke-Control 'Open photograph gallery'
+        Invoke-Control 'Finish setup'
+        Invoke-Control 'Discover and browse'
         Find-Control 'synthetic.jpg' 15 ListItem | Out-Null
         Save-Screenshot 'registered'
     } finally { Stop-Desktop }
@@ -66,7 +70,7 @@ function Test-RegistrationApproval {
         Choose-Source $other.FullName 'Choose subfolder'
         Find-Control 'Choose a folder inside this registered source, or register a different folder.' | Out-Null
         Save-Screenshot 'registration-approval'
-        Invoke-Control 'Add a photo folder'
+        Invoke-Control 'Add another photo folder'
         Choose-Source $other.FullName 'Choose photograph folder'
         Invoke-Control 'Add folder to list'
         Find-Control 'Remove new-source' 5 Button | Out-Null
@@ -74,6 +78,7 @@ function Test-RegistrationApproval {
         Invoke-Control 'Process photographs'
         Choose-Option 'Processing source' 'Synthetic collection'
         Choose-Source (Join-Path $setup 'source') 'Choose subfolder'
+        Select-Preset 'Minimal'
         Wait-Ready
         if ((Controls | Where-Object { $_.Current.Name -eq 'new-source' }).Count) { throw 'Unapproved folder retained' }
         Invoke-Control 'Folders'

@@ -2,11 +2,11 @@
 
 Essential setup needs no AI models. Start with ordinary discovery and filename searching. Optional components add metadata extraction, visual search, text recognition, face suggestions and richer geography.
 
-Open **Components** from the sidebar. **Guided setup** opens the first-run steps. Choose **Finish later** to resume a folder list and capability choices. The review lists the folders and shows whether subfolders are included. Choosing an optional feature checks its prerequisites. Start analysis separately in **Process photographs**.
+Open **Components** from the sidebar. **Guided setup** opens the first-run steps. Close setup to save a draft of your folder list and feature choices. The review lists the folders and shows whether subfolders are included. Choosing an optional feature checks its prerequisites. Start analysis separately in **Process photographs**.
 
 Choose **Use installed** to reference a validated installation in place. **Check and use** verifies a discovered map pack or runs an approved ExifTool version check. **Advanced configuration** opens the detailed settings. A launch setting takes precedence over saved values. Use **Check again** if an external installation becomes unavailable.
 
-Each row shows a name, status and relevant actions. Green ✓ means ready, amber ! needs attention, red × means unavailable, blue ◷ means checking or starting and grey ○ means disabled. **Component details** contains paths, versions, diagnostics and notices. Use **Back** to return to the previous screen. A processing plan checks readiness again on return.
+Each row shows a name, status and relevant actions. Green ✓ means active or verified for activation at Finish setup. Amber ! means attention, red × means unavailable, blue indicates checking or starting and grey ○ means waiting. **Advanced** contains file choices, paths, versions, diagnostics and notices. Use **Back** to return to the previous screen. A processing plan checks readiness again on return.
 
 **Configure verified tools** selects validated installations together. New executable trust requires approval. Guided setup activates verified selections on completion. Components applies saved changes when Jobs is idle. If jobs are active, finish them and use **Check again** or **Activate saved tools**. Processing remains separate.
 
@@ -14,9 +14,9 @@ Each row shows a name, status and relevant actions. Green ✓ means ready, amber
 
 Visual search needs the approved CLIP folder with its models and vocabulary. Recurring faces need both the approved YuNet and SFace files. Maps need prepared data packs. Keep face files and reviewed identity data private.
 
-Under **Private descriptions**, choose an installed Qwen3-VL 4B or 2B model. **Reconnect** checks the local service and model. If Ollama is stopped, choose **Start local AI**. On first use, select the existing model folder and approve the trusted executable. PhotoArchive checks its SHA-256 before each launch and starts it on loopback with cloud disabled. A changed executable requires fresh approval through **Component details**.
+Under **Private descriptions**, choose an installed Qwen3-VL 4B or 2B model. **Reconnect** checks the local service and model. If Ollama is stopped, choose **Start local AI**. On first use, select the existing model folder and approve the trusted executable. PhotoArchive checks its SHA-256 before each launch and starts it on loopback with cloud disabled. A changed executable requires fresh approval through **Advanced**.
 
-**Start automatically when descriptions are requested** is off by default. Enable it in **Component details** after approval to start the service when a description plan needs it. Starting the service never starts analysis or downloads a model. For an independently started service, check its offline configuration before use.
+**Start automatically when descriptions are requested** is off by default. Enable it in **Advanced** after approval to start the service when a description plan needs it. Starting the service never starts analysis or downloads a model. For an independently started service, check its offline configuration before use.
 
 1. Open **Components**, then **Advanced configuration** for the **Local components** tab.
 2. Ask your supplier which approved components are already installed. Use the labelled **Browse** buttons to select the supplied files or folders.

@@ -79,11 +79,11 @@ if ($Components) {
 
 Start-Desktop (Join-Path $evidence 'empty') '' $exe
 try {
-    Find-Control 'Skip setup' 10 Button | Out-Null
-    Invoke-Control 'Skip setup'
+    Close-Dialog 'Get started with PhotoArchive'
     Find-Control 'Add photographs' 10 Button | Out-Null
     Capture 'empty'
     Invoke-Control 'Add photographs'
+    Invoke-Control 'Continue'
     Find-Control 'Choose photograph folder' 5 Button | Out-Null
     Close-Dialog 'Get started with PhotoArchive'
 } finally { Stop-Desktop }
