@@ -21,6 +21,22 @@ public sealed class ExifToolFactAttribute : FactAttribute
 
 public sealed class MetadataTests
 {
+    [Theory]
+    [InlineData("0.0303030303", "1/33 s")]
+    [InlineData("0.000125", "1/8000 s")]
+    [InlineData("0.3", "0.3 s")]
+    [InlineData("2.5", "2.5 s")]
+    [InlineData("0", null)]
+    [InlineData("-1", null)]
+    [InlineData("null", null)]
+    [InlineData("1e999", null)]
+    public void Shutter_speed_preserves_non_reciprocal_exposures(string raw, string? expected)
+    {
+        using var document = System.Text.Json.JsonDocument.Parse(raw);
+        Assert.Equal(expected, MetadataDisplay.Exposure(document.RootElement));
+        Assert.Equal(raw, document.RootElement.GetRawText());
+    }
+
     [ExifToolFact]
     public async Task Synthetic_webp_heic_and_dng_are_identified_by_the_application_provider()
     {

@@ -97,7 +97,7 @@
                   <Button x:Name="NextPlan" Content="Review processing options" Click="ReviewSetup" />
                   <Button x:Name="ViewJobs" Content="View jobs" Tag="3" Click="Navigate" />
                   <Button x:Name="NextTools" Content="Manage optional tools" Tag="10" Click="Navigate" />
-                  <Button x:Name="Dismiss" Content="Browse photographs" Click="DismissSetup" />
+                  <Button x:Name="Dismiss" Content="Dismiss" Click="DismissSetup" />
                 </WrapPanel>
               </StackPanel>
             </Border>

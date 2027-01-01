@@ -169,7 +169,7 @@ internal sealed partial class MetadataInspector : UserControl
     private void CloseInspector(object? sender, RoutedEventArgs args) => ReturnRequested?.Invoke();
 }
 
-internal sealed record InspectorSection(string Heading, string Content, bool Expanded = false);
+internal sealed record InspectorSection(string Heading, string Content, bool Expanded = false, bool Warning = false);
 internal sealed record InspectorEvidence(string Label, string Value);
 internal sealed record InspectorView(
     string Name, string Status, IReadOnlyList<InspectorSection> Sections, IReadOnlyList<InspectorEvidence> Raw)
@@ -192,8 +192,13 @@ internal sealed record InspectorView(
             var disputed = record.Assertions.Where(a => record.Conflicts.Any(key =>
                 key == a.Field || key == $"{a.Field}/{a.Qualifier}" || key.StartsWith(a.Field + "/", StringComparison.Ordinal)))
                 .Select(a => $"{a.Field} {a.Qualifier} · {Display(a.Value)} (evidence {string.Join(", ", a.EvidenceIds)})");
-            sections.Insert(0, new("Conflicting observations", string.Join("\n", disputed), true));
+            sections.Insert(0, new("⚠ Conflicting observations", "Recorded values disagree. Compare the evidence below.\n" +
+                string.Join("\n", disputed), true, true));
         }
+        if (record.Status is MetadataStatus.Partial or MetadataStatus.Failed || record.Issue == "ProviderWarning")
+            sections.Insert(0, new("⚠ Extraction warning", record.Status == MetadataStatus.Failed
+                ? "Metadata extraction failed. Check Jobs and Advanced extraction details."
+                : "Some details may be missing. See Advanced extraction details for the reported issue.", true, true));
         var groups = new (string Name, string[] Fields)[]
         {
             ("File properties", ["detectedFormat","mimeType","width","height","orientation","bitDepth","colourSpace","colourProfile","compression","thumbnailAvailable"]),
@@ -207,8 +212,8 @@ internal sealed record InspectorView(
         foreach (var (name, fields) in groups)
         {
             var assertions = record.Assertions.Where(item => fields.Contains(item.Field))
-                .Select(item => $"{item.Qualifier ?? item.Field}{(item.Language is null ? "" : $" [{item.Language}]")}: " +
-                    $"{Display(item.Value)}   (evidence {string.Join(", ", item.EvidenceIds)})").ToArray();
+                .Select(item => $"{(item.Field == "exposureSeconds" ? "Shutter speed" : item.Qualifier ?? item.Field)}{(item.Language is null ? "" : $" [{item.Language}]")}: " +
+                     $"{(item.Field == "exposureSeconds" ? MetadataDisplay.Exposure(item.Value) ?? "Unknown" : Display(item.Value))}   (evidence {string.Join(", ", item.EvidenceIds)})").ToArray();
             sections.Add(new InspectorSection(name, assertions.Length == 0 ? "No observations." : string.Join("\n", assertions)));
         }
         var conflicts = record.Conflicts.Count == 0 ? "No unresolved field conflicts recorded." :

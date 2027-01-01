@@ -200,7 +200,8 @@
             <TextBlock x:Name="MatchReason" Classes="detail" Foreground="{DynamicResource LibraryAccent}" />
             <TextBlock x:Name="FolderInfo" Classes="detail muted" />
             <TextBlock x:Name="Information" Classes="detail" />
-            <TextBlock x:Name="Warnings" Classes="detail" Foreground="{DynamicResource LibraryAccent}" />
+            <TextBlock x:Name="AvailabilityInfo" Classes="detail muted" />
+            <TextBlock x:Name="Warnings" Classes="detail attention" AutomationProperties.LiveSetting="Polite" />
             <Button x:Name="Conflicts" Content="Compare conflicting observations" IsVisible="False" />
             <WrapPanel x:Name="PreviewActions" ItemSpacing="6" LineSpacing="6" IsVisible="False">
               <Button x:Name="RetryPreview" Content="Retry preview"/>

@@ -259,13 +259,15 @@ internal sealed partial class MainWindow : Window
         if (setup.SwitchTo is { } path) { UpdateGuidance(); ChangeWorkspace(path); return; }
         Model.Tab = 0;
         if (setup.ToolsActivated) gallery?.UpdateMode();
-        completion = setup.Completed ? new(setup.ProcessSource, setup.ProcessRecursive, setup.Discoveries, setup.ToolsActivated, setup.Deferred) : null;
+        completion = setup.Completed && !setup.ReviewProcessing
+            ? new(setup.ProcessSource, setup.ProcessRecursive, setup.Discoveries, setup.ToolsActivated, setup.Deferred,
+                Model.Activities.MaxBy(a => a.Summary.Id)?.Summary.Id ?? 0) : null;
         await RefreshWorkspaceAsync(wait: true);
         UpdateGuidance();
         if (setup.ReviewProcessing) Process(setup.ProcessSource, recursive: setup.ProcessRecursive);
     }
 
-    private sealed record Completion(Guid? Source, bool Recursive, List<long> Jobs, bool Activated, bool Deferred);
+    private sealed record Completion(Guid? Source, bool Recursive, List<long> Jobs, bool Activated, bool Deferred, long PreviousJob);
     private Completion? completion;
 
     private void ChangeWorkspace(string path)
@@ -312,6 +314,9 @@ internal sealed partial class MainWindow : Window
     private void UpdateGuidance()
     {
         var draft = WorkspacePreferences.Active.Draft;
+        if (completion is { } banner && Model.Activities.Any(a =>
+            a.Summary.Id > banner.PreviousJob && !banner.Jobs.Contains(a.Summary.Id)))
+            completion = null;
         Guidance.IsVisible = completion is not null || draft is not null;
         ResumeSetup.IsVisible = draft is not null;
         NextTools.IsVisible = completion is not null;
@@ -327,7 +332,7 @@ internal sealed partial class MainWindow : Window
         var scans = workflows.SelectMany(a => a.Stages).Where(s => s.Kind == JobKind.Inventory).ToArray();
         var count = scans.Sum(s => s.Candidates);
         var working = workflows.Any(a => a.Summary.State < JobState.Completed);
-        var state = done.Jobs.Count == 0 ? "Setup complete. No discovery requested." :
+        var state = done.Jobs.Count == 0 ? "Setup complete." :
             scans.Length != done.Jobs.Count ? "See Jobs for discovery results." :
             scans.Any(s => s.State == JobState.Failed) ? "Discovery failed for a folder." :
             scans.Any(s => s.State == JobState.Cancelled) ? "Discovery cancelled for a folder." :

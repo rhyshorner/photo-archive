@@ -82,12 +82,13 @@ internal sealed partial class PhotoGallery
         MatchReason.IsVisible = hit.Match is not null;
         FolderInfo.Text = $"{hit.Source} / {hit.Path}";
         Conflicts.IsVisible = false;
-        Warnings.Text = hit.Availability == FileAvailability.Present ? "" : AvailabilityLabel(hit.Availability);
+        Warnings.Text = "";
+        AvailabilityInfo.Text = hit.Availability == FileAvailability.Present ? "" : AvailabilityLabel(hit.Availability);
         Reviewed.Text = "Loading details…";
         Associations.Text = "";
         LocationReview.IsVisible = false;
         Evidence.Text = ProcessingFeedback.MetadataInformation(hit.Metadata);
-        PreviewMessage.Text = hit.Availability == FileAvailability.Present ? "Loading preview…" : Warnings.Text;
+        PreviewMessage.Text = hit.Availability == FileAvailability.Present ? "Loading preview…" : AvailabilityInfo.Text;
         await Task.WhenAll(ReadDetailsAsync(hit, token), ShowPreviewAsync(hit, token));
     }
 
@@ -163,7 +164,8 @@ internal sealed partial class PhotoGallery
             }, token);
             token.ThrowIfCancellationRequested();
             Evidence.Text = ProcessingFeedback.MetadataInformation(hit.Metadata);
-            Warnings.Text = hit.Availability == FileAvailability.Present ? "" : AvailabilityLabel(hit.Availability);
+            Warnings.Text = "";
+            AvailabilityInfo.Text = hit.Availability == FileAvailability.Present ? "" : AvailabilityLabel(hit.Availability);
             LocationReview.IsVisible = false;
             var record = details.metadata;
             if (record?.Revision != hit.Revision || hit.Metadata is not (MetadataStatus.Complete or MetadataStatus.Partial))
@@ -175,9 +177,12 @@ internal sealed partial class PhotoGallery
                 projection?.Camera, Exposure(record));
             Conflicts.IsVisible = record?.Conflicts.Count > 0;
             if (Conflicts.IsVisible)
-                Warnings.Text = Lines(Warnings.Text, "Recorded values disagree. Compare the observations before choosing a value.");
-            if (hit.Metadata != MetadataStatus.Complete)
-                Warnings.Text = Lines(Warnings.Text, ProcessingFeedback.MetadataInformation(hit.Metadata));
+                Warnings.Text = "⚠ Conflicting observations. Compare the recorded values before choosing one.";
+            if (hit.Metadata is MetadataStatus.Partial or MetadataStatus.Failed || record?.Issue == "ProviderWarning")
+                Warnings.Text = Lines(Warnings.Text, hit.Metadata == MetadataStatus.Failed
+                    ? "⚠ Metadata extraction failed. Check Jobs for details."
+                    : "⚠ Extraction warning. Some details may be missing. See Advanced details.");
+            Avalonia.Automation.AutomationProperties.SetName(Warnings, Warnings.Text?.Replace("⚠", "Warning"));
             var review = details.review;
             Reviewed.Text = review is null ? "No private review yet" : review.Rejected ? "Private review rejected"
                 : review.Revision != hit.Revision || hit.Availability == FileAvailability.PreviousBinding ? "Historical private review"
@@ -224,10 +229,12 @@ internal sealed partial class PhotoGallery
     {
         string? Value(string field, string prefix, string suffix)
         {
-            var values = record?.Assertions.Where(a => a.Field == field).Select(a => a.Value.ToString()).Distinct().ToArray();
-            return values is { Length: 1 } ? prefix + values[0] + suffix : null;
+            var values = record?.Assertions.Where(a => a.Field == field)
+                .Select(a => field == "exposureSeconds" ? MetadataDisplay.Exposure(a.Value) : a.Value.ToString())
+                .Distinct().ToArray();
+            return values is { Length: 1 } && values[0] is { } value ? prefix + value + suffix : null;
         }
         return string.Join(" · ", new[] { Value("focalLengthMm", "", " mm"), Value("aperture", "f/", ""),
-            Value("exposureSeconds", "", " s"), Value("iso", "ISO ", "") }.Where(v => v is not null));
+            Value("exposureSeconds", "", ""), Value("iso", "ISO ", "") }.Where(v => v is not null));
     }
 }

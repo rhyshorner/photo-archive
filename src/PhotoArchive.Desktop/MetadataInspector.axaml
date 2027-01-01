@@ -40,8 +40,11 @@
           <ItemsControl ItemsSource="{Binding Sections}" Margin="0,12,8,0">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="local:InspectorSection">
-                <Expander Header="{Binding Heading}" IsExpanded="{Binding Expanded, Mode=OneTime}"
+                <Expander IsExpanded="{Binding Expanded, Mode=OneTime}"
                           HorizontalAlignment="Stretch" Margin="0,0,0,8">
+                  <Expander.Header>
+                    <TextBlock Text="{Binding Heading}" Classes.attention="{Binding Warning}" TextWrapping="Wrap"/>
+                  </Expander.Header>
                   <SelectableTextBlock Text="{Binding Content}" TextWrapping="Wrap" />
                 </Expander>
               </DataTemplate>

@@ -54,9 +54,10 @@ if (Test-Path -LiteralPath $runtimeTargets) {
     Get-ChildItem -LiteralPath $runtimeTargets -Directory | Where-Object { $_.Name -in @('win-x64','win','any','win10-x64','win7-x64') } | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $targetRoot -Recurse }
 }
 Copy-Item -LiteralPath (Join-Path $repo 'LICENSE') -Destination $package
-Copy-Item -LiteralPath (Join-Path $repo 'docs/release.md') -Destination $package
+$notes = if ($Version -in 'engineering-rc-7','phase16a-validation') { 'docs/phase-16a-notes.md' } else { 'docs/release.md' }
+Copy-Item -LiteralPath (Join-Path $repo $notes) -Destination (Join-Path $package 'release.md')
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Install-Windows.ps1') -Destination $package
-if ($Version -in 'engineering-rc-4','engineering-rc-5','engineering-rc-6') {
+if ($Version -in 'engineering-rc-4','engineering-rc-5','engineering-rc-6','engineering-rc-7','phase16a-validation') {
     if ($Version -eq 'engineering-rc-4') {
         Copy-Item -LiteralPath (Join-Path $repo 'docs/rc4-notes.md') -Destination $package
     }
