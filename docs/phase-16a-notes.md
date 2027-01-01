@@ -41,9 +41,23 @@ RC5 refused 18 JPEG trailers and one ICC-bearing JPEG under both policies. Analy
 All 1,242 refused JPEGs have a complete primary EOI followed by a Samsung SEF version 107 directory with two to eight entries. The directory lengths, entry headers, offsets and extents account for the full trailers. RC6 rejected all 1,242 as extra data. Phase 16A reported 1,227 trailer refusals and 15 additional-image refusals.
 
 - **1,224 metadata-only trailers** contain no additional JPEG start marker. The Phase 16A Samsung validator expects version 101 with a single motion entry. Primary-only diagnostics succeeded for all 1,224 under both policies. The 655 analysis and 1,224 OCR comparisons against accepted RC5 outputs matched dimensions, orientation and RGBA SHA-256. The one mutually accepted RC6 and Phase 16A JPEG also matched under both policies.
-- **15 motion photos** have five SEF entries and a bounded MP4 with complete ftyp, mdat and moov boxes. XMP specifies 59 bytes of primary padding and zero video padding. The MP4 begins 161 bytes after EOI and the declared length includes the 68-byte SEF directory and footer. The XMP parser rejects the explicit video padding attribute before validating the trailer. Keep these deferred pending a cross-check of the XMP and SEF boundaries.
+- **15 motion photos** have five SEF entries and a bounded MP4 with complete ftyp, mdat and moov boxes. XMP specifies 59 bytes of primary padding and zero video padding. The MP4 begins 161 bytes after EOI and the declared length includes the 72-byte SEF directory and 8-byte footer. The XMP parser rejects the explicit video padding attribute before validating the trailer. Phase 16D corrected the combined size from 68 to 80 bytes after rechecking all 15 files.
 - **Three auxiliary-image files** contain depth data and a second JPEG with its own SOI and EOI. Keep these excluded.
 
 The next correction should validate bounded SEF 107 metadata directories against observed type and name pairs, including repeated types with distinct names. Require complete, non-overlapping coverage and reject unknown or image-bearing entries. Validate motion declarations against the actual SEF blocks and MP4 bounds separately. For PNG, test a narrow sRGB and gAMA path with valid CRCs, consistent colour declarations and verified rendering. Keep existing mutation safeguards and resource limits.
 
 All 1,245 files retained their SHA-256, length, creation and modification times and attributes through the final check. No sidecars were present. The qualification covered preparation only. Full inference and synthetic reruns were skipped. Limit manual UAT to unaffected workflows until the correction is requalified. RC7 and owner acceptance remain on hold.
+
+## Phase 16D read-only preparation for #23
+
+Analysis and OCR now validate the complete SEF trailer before decoding the primary image. Version 107 requires contiguous blocks with matching directory tags, known names, bounded text and full coverage. Two distinct names may share the editor type. Version 101 retains its single motion-block check. The five-entry version 107 motion layout requires the observed XMP padding, exact MP4 start and a length covering the MP4 and SEF directory and footer. Only the declared MP4 extent reaches the box validator. The PNG path accepts consistent sRGB and gAMA 45455 declarations with checked order, lengths and CRCs. The decoder identity advances to JPEG-v3 so existing results under the prior protocol can be retried. The resource limits and original-file mutation policies are unchanged.
+
+Supply the Phase 16C inventory as the final argument to compare the current Release build against the exact baseline, including PNGs. The diagnostic checks the inventory before preparation and repeats the integrity check afterwards.
+
+```powershell
+dotnet run --project tools/PhotoArchive.AiEvaluation -c Release -- jpeg-qualification <copy-folder> <snapshot> <workflow-id> <baseline-inventory>
+```
+
+Both policies accepted 1,240 of 1,243 JPEGs and both PNGs, recovering 1,241 inputs over RC6. The accepted JPEGs include 1,224 metadata-only trailers, 15 motion photos and the previously supported ICC image. Three auxiliary JPEG and depth cases remained unsupported with `UnqualifiedJpegTrailer`. There were no resource deferrals. Bounded scaling handled 570 JPEGs above 16 MP.
+
+All 1,245 SHA-256 revisions and file attributes matched Phase 16C. The original catalogue hash and the reconciliation report were unchanged. Dimensions, orientation and RGBA SHA-256 matched all comparable RC5 and RC6 outputs, the retained primary-only probes, and independent in-memory references for the 15 motion primaries and two sRGB PNGs. The diagnostic and desktop Release builds passed with 33 targeted tests. Full-library inference and installed end-to-end tests remain outstanding. Owner acceptance and RC7 remain on hold.

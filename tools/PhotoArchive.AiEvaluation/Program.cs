@@ -125,7 +125,7 @@ try
     }
     Console.Error.WriteLine("""
         Commands (run from the repository root):
-          jpeg-qualification <approved-copy-folder> [<standalone-RC6-snapshot> <workflow-id>]
+          jpeg-qualification <approved-copy-folder> [<standalone-RC6-snapshot> <workflow-id> [<baseline-inventory>]]
           hardware
           fixtures
           export-fixtures

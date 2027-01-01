@@ -17,12 +17,35 @@ internal sealed class InstalledDecoder : AssemblyLoadContext
     public string Policy { get; }
     public long Limit { get; }
 
-    public InstalledDecoder(string version, string commit)
+    public InstalledDecoder() : this("current-build", Convert.ToHexString(SHA256.HashData(
+        File.ReadAllBytes(typeof(PhotoArchive.Infrastructure.VisualIdentity.SkiaImageDecoder).Assembly.Location))), true)
+    {
+    }
+
+    public InstalledDecoder(string version, string commit) : this(version, commit, false)
+    {
+    }
+
+    private InstalledDecoder(string version, string commit, bool current)
     {
         Version = version;
         Commit = commit;
+        app = current ? AppContext.BaseDirectory : VerifyPackage(version, commit);
+        var assembly = current ? typeof(PhotoArchive.Infrastructure.VisualIdentity.SkiaImageDecoder).Assembly :
+            LoadFromAssemblyPath(Path.Combine(app, "PhotoArchive.Infrastructure.dll"));
+        var type = assembly.GetType("PhotoArchive.Infrastructure.VisualIdentity.SkiaImageDecoder", true)!;
+        var policy = type.GetProperty("DefaultPolicy")!.GetValue(null)!;
+        Policy = (string)policy.GetType().GetProperty("Key")!.GetValue(policy)!;
+        Limit = (long)policy.GetType().GetProperty("MaxEncodedBytes")!.GetValue(policy)!;
+        analysis = type.GetMethod("ForAnalysis")?.Invoke(null, [policy]) ?? Activator.CreateInstance(type, policy)!;
+        ocr = type.GetMethod("ForOcr")!.Invoke(null, [policy])!;
+        decode = type.GetMethod("Decode")!;
+    }
+
+    private static string VerifyPackage(string version, string commit)
+    {
         var folder = Path.GetFullPath($".artifacts/release/PhotoArchive-win-x64-{version}");
-        app = Path.Combine(folder, "app");
+        var app = Path.Combine(folder, "app");
         using var manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, "manifest.json")));
         var root = manifest.RootElement;
         if (root.GetProperty("SourceCommit").GetString() != commit || root.GetProperty("SourceDirty").GetBoolean())
@@ -36,14 +59,7 @@ internal sealed class InstalledDecoder : AssemblyLoadContext
                 throw new InvalidDataException("Package hash mismatch.");
         }
 
-        var assembly = LoadFromAssemblyPath(Path.Combine(app, "PhotoArchive.Infrastructure.dll"));
-        var type = assembly.GetType("PhotoArchive.Infrastructure.VisualIdentity.SkiaImageDecoder", true)!;
-        var policy = type.GetProperty("DefaultPolicy")!.GetValue(null)!;
-        Policy = (string)policy.GetType().GetProperty("Key")!.GetValue(policy)!;
-        Limit = (long)policy.GetType().GetProperty("MaxEncodedBytes")!.GetValue(policy)!;
-        analysis = type.GetMethod("ForAnalysis")?.Invoke(null, [policy]) ?? Activator.CreateInstance(type, policy)!;
-        ocr = type.GetMethod("ForOcr")!.Invoke(null, [policy])!;
-        decode = type.GetMethod("Decode")!;
+        return app;
     }
 
     protected override Assembly? Load(AssemblyName name) => name.Name is "PhotoArchive.Application" or "SkiaSharp"

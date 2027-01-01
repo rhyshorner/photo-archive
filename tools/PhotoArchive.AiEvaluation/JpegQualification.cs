@@ -15,7 +15,7 @@ internal static class JpegQualification
 
     public static int Run(string[] args, CancellationToken token)
     {
-        if (args.Length is not (1 or 3) || args.Length == 3 && (!long.TryParse(args[2], out var id) || id <= 0))
+        if (args.Length is not (1 or 3 or 4) || args.Length >= 3 && (!long.TryParse(args[2], out var id) || id <= 0))
             return 2;
         var root = new DirectoryInfo(args[0]);
         for (var parent = root; parent != null; parent = parent.Parent) CheckPath(parent);
@@ -25,29 +25,40 @@ internal static class JpegQualification
             throw new InvalidOperationException();
         var workspace = Workspace.CreateRun("jpeg-qualification");
 
-        var packages = new InstalledDecoder[]
-        {
+        // A pinned inventory selects the current build and includes PNGs. The
+        // retained-package comparison remains available for the original command.
+        var current = args.Length == 4;
+        InstalledDecoder[] packages = current ? [new()] :
+        [
             new("engineering-rc-5", "0fceef7a9986b8ae6f28d1feee0ef58e3eeff802"),
             new("engineering-rc-6", "994ba686dbc001bcd5b117cd16738409496ca49f"),
             new("phase16a-validation", "e276f218c9fe24672a6fa623e6510940a6d1f7b7")
-        };
-        if (packages.Any(p => p.Policy != SkiaImageDecoder.DefaultPolicy.Key))
+        ];
+        var policy = SkiaImageDecoder.DefaultPolicy.Key;
+        if (!current) policy = policy.Replace("JPEG-v3|", "JPEG-v2|", StringComparison.Ordinal);
+        if (packages.Any(p => p.Policy != policy))
             throw new InvalidOperationException("Mismatched limits.");
         var timer = Stopwatch.StartNew();
         var before = Inventory(root, token);
         if (!before.Any(f => f.Jpeg)) throw new InvalidDataException("No JPEG inputs.");
+        if (current)
+        {
+            var baseline = JsonSerializer.Deserialize<FileStamp[]>(File.ReadAllBytes(args[3]));
+            if (baseline == null || !before.SequenceEqual(baseline))
+                throw new InvalidDataException("Inventory differs from baseline.");
+        }
         Save("private-inventory.json", before);
         var inspections = new List<Inspection>();
         try
         {
-            if (args.Length == 3)
+            if (args.Length >= 3)
                 Save("private-revisions.json", TrialRevisions.Read(args[1], long.Parse(args[2]), before, token));
             using var log = new StreamWriter(Path.Combine(workspace, "private-diagnostics.jsonl"));
             for (int i = 0; i < before.Length; i++)
             {
                 token.ThrowIfCancellationRequested();
                 var file = before[i];
-                if (!file.Jpeg) continue;
+                if (!file.Jpeg && !(current && file.Relative.EndsWith(".png", StringComparison.OrdinalIgnoreCase))) continue;
                 var row = Diagnose(i, root, file, packages, token);
                 inspections.Add(row);
                 log.WriteLine(JsonSerializer.Serialize(row));
@@ -72,16 +83,17 @@ internal static class JpegQualification
         var summary = new
         {
             Packages = packages.Select(p => new { p.Version, p.Commit, p.Policy }),
-            Files = before.Length, Jpegs = inspections.Count, UniqueJpegBytes = before.Where(f => f.Jpeg).DistinctBy(f => f.Hash).Count(),
+            Files = before.Length, Jpegs = inspections.Count(i => before[i.Id].Jpeg),
+            Pngs = inspections.Count(i => !before[i.Id].Jpeg), UniqueJpegBytes = before.Where(f => f.Jpeg).DistinctBy(f => f.Hash).Count(),
             DifferentPixels = differences, Groups = groups,
             ElapsedSeconds = timer.Elapsed.TotalSeconds, PeakWorkingSet = Process.GetCurrentProcess().PeakWorkingSet64
         };
         Save("private-summary.json", summary);
         Console.WriteLine(JsonSerializer.Serialize(new
         {
-            Run = Path.GetFileName(workspace), summary.Files, summary.Jpegs, summary.UniqueJpegBytes,
+            Run = Path.GetFileName(workspace), summary.Files, summary.Jpegs, summary.Pngs, summary.UniqueJpegBytes,
             PixelDifferences = differences.Length, summary.ElapsedSeconds, summary.PeakWorkingSet,
-            Coverage = outcomes.GroupBy(x => new { x.Version, x.Profile, x.Outcome.Reason })
+            Coverage = outcomes.GroupBy(x => new { x.Version, x.Profile, Format = before[x.Id].Jpeg ? "JPEG" : "PNG", x.Outcome.Status, x.Outcome.Reason })
                 .Select(g => new { g.Key, Count = g.Count() })
         }));
         return differences.Length == 0 ? 0 : 1;
@@ -111,7 +123,7 @@ internal static class JpegQualification
         var bytes = new byte[(int)file.Bytes];
         stream.ReadExactly(bytes);
         if (Convert.ToHexString(SHA256.HashData(bytes)) != file.Hash) throw new InvalidDataException();
-        var structure = JpegStructure.Inspect(bytes, token);
+        var structure = file.Jpeg ? JpegStructure.Inspect(bytes, token) : null;
         var results = new List<Comparison>();
         foreach (var package in packages)
         {
@@ -119,7 +131,7 @@ internal static class JpegQualification
             results.Add(new(package.Version, "OCR", package.Run(bytes, bytes.Length, true, token)));
         }
         var primary = results[^2].Outcome;
-        if (primary.Reason != null && structure.PrimaryEnd > 0 && structure.PrimaryEnd < bytes.Length)
+        if (primary.Reason != null && structure is { PrimaryEnd: > 0 } && structure.PrimaryEnd < bytes.Length)
             primary = packages[^1].Run(bytes, structure.PrimaryEnd, false, token);
         return new(id, structure, primary, results.ToArray());
     }

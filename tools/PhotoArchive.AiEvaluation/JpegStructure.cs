@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using PhotoArchive.Application.VisualIdentity;
+using PhotoArchive.Infrastructure.VisualIdentity;
 using static PhotoArchive.Infrastructure.VisualIdentity.SkiaImageDecoder;
 
 namespace PhotoArchive.AiEvaluation;
@@ -120,11 +121,14 @@ internal sealed class JpegStructure
         if (trailer.IsEmpty) Trailer = "None";
         else if (trailer.EndsWith("SEFT"u8))
         {
-            Trailer = SamsungMotionVideo(trailer, token) ? "SamsungMotion" : "InvalidSEF";
-            if (Trailer == "SamsungMotion")
+            if (!SamsungSef.Validate(trailer, VideoBytes ?? 0, Padding ?? 0, token, out var start, out var length))
+                Trailer = "InvalidSEF";
+            else if (length == 0) Trailer = "SamsungMetadata";
+            else
             {
-                VideoStart = PrimaryEnd + 24;
-                VideoBytes = trailer.Length - 56;
+                Trailer = "SamsungMotion";
+                VideoStart = PrimaryEnd + start;
+                VideoBytes = length;
                 Declaration = "Samsung";
             }
         }

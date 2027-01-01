@@ -26,7 +26,7 @@ public sealed class SkiaImageDecoder(VisualPolicy policy) : IImageDecoder
 
     public static SkiaImageDecoder ForOcr(VisualPolicy policy) => new(policy) { analysis = true, scaledEdge = 2048 };
 
-    public static VisualPolicy DefaultPolicy => new("SkiaSharp-3.119.4-JPEG-v2",
+    public static VisualPolicy DefaultPolicy => new("SkiaSharp-3.119.4-JPEG-v3",
         Limit("PHOTOARCHIVE_VISUAL_MAX_PIXELS", 16_000_000, 1, 24_000_000),
         Limit("PHOTOARCHIVE_VISUAL_MAX_EDGE", 8192, 1, 12000),
         Limit("PHOTOARCHIVE_VISUAL_MAX_ENCODED_MIB", 32, 1, 64) * 1024L * 1024L);
@@ -101,7 +101,7 @@ public sealed class SkiaImageDecoder(VisualPolicy policy) : IImageDecoder
         primaryLength = bytes.Length;
         if (bytes.StartsWith(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }))
         {
-            return Png(bytes, cancellation, browsing);
+            return Png(bytes, cancellation, browsing, analysis);
         }
         if (bytes.Length >= 2 && bytes[0] == 255 && bytes[1] == 216)
         {
@@ -127,7 +127,7 @@ public sealed class SkiaImageDecoder(VisualPolicy policy) : IImageDecoder
         throw Unsupported("UnqualifiedImageFormat");
     }
 
-    private static (string, int, int) Png(ReadOnlySpan<byte> bytes, CancellationToken cancellation, bool browsing)
+    private static (string, int, int) Png(ReadOnlySpan<byte> bytes, CancellationToken cancellation, bool browsing, bool analysis)
     {
         if (bytes.Length < 33 || !bytes.Slice(12, 4).SequenceEqual("IHDR"u8) ||
             BinaryPrimitives.ReadUInt32BigEndian(bytes[8..]) != 13)
@@ -140,6 +140,12 @@ public sealed class SkiaImageDecoder(VisualPolicy policy) : IImageDecoder
         }
         var width = BinaryPrimitives.ReadInt32BigEndian(bytes[16..]);
         var height = BinaryPrimitives.ReadInt32BigEndian(bytes[20..]);
+        var srgb = false;
+        var gamma = false;
+        var imageData = false;
+        var dataEnded = false;
+        var physicalSize = false;
+        var compatible = bytes[25] is 2 or 6 && bytes[26] == 0 && bytes[27] == 0 && bytes[28] <= 1;
         for (var offset = 8; offset <= bytes.Length - 12;)
         {
             cancellation.ThrowIfCancellationRequested();
@@ -149,11 +155,54 @@ public sealed class SkiaImageDecoder(VisualPolicy policy) : IImageDecoder
                 throw Malformed();
             }
             var type = bytes.Slice(offset + 4, 4);
+            if (analysis)
+            {
+                var payload = bytes.Slice(offset + 8, (int)length);
+                var colour = type.SequenceEqual("sRGB"u8) || type.SequenceEqual("gAMA"u8);
+                if (colour || gamma || type.SequenceEqual("IHDR"u8) || type.SequenceEqual("pHYs"u8))
+                {
+                    var expected = BinaryPrimitives.ReadUInt32BigEndian(bytes[(offset + 8 + (int)length)..]);
+                    if (!ValidPngCrc(bytes.Slice(offset + 4, 4 + (int)length), expected, cancellation))
+                        throw Malformed();
+                }
+                if (colour && imageData) throw Malformed();
+                if (type.SequenceEqual("sRGB"u8))
+                {
+                    if (srgb || length != 1 || payload[0] > 3) throw Malformed();
+                    srgb = true;
+                }
+                else if (type.SequenceEqual("gAMA"u8))
+                {
+                    if (gamma || length != 4) throw Malformed();
+                    if (BinaryPrimitives.ReadUInt32BigEndian(payload) != 45455)
+                        throw Unsupported("UnqualifiedRenderingMetadata");
+                    gamma = true;
+                }
+                else if (type.SequenceEqual("pHYs"u8))
+                {
+                    if (physicalSize || imageData || length != 9 || payload[8] > 1) throw Malformed();
+                    physicalSize = true;
+                }
+                else if (type.SequenceEqual("IDAT"u8))
+                {
+                    if (dataEnded) throw Malformed();
+                    imageData = true;
+                }
+                else if (type.SequenceEqual("IHDR"u8))
+                {
+                    if (offset != 8) throw Malformed();
+                }
+                else if (!type.SequenceEqual("IEND"u8))
+                {
+                    compatible = false;
+                    dataEnded = imageData;
+                }
+            }
             if (type.SequenceEqual("acTL"u8) || type.SequenceEqual("fcTL"u8) || type.SequenceEqual("fdAT"u8))
             {
                 throw Unsupported("UnqualifiedMultiFrame");
             }
-            if (type.SequenceEqual("iCCP"u8) || type.SequenceEqual("gAMA"u8) || type.SequenceEqual("cHRM"u8))
+            if (type.SequenceEqual("iCCP"u8) || !analysis && type.SequenceEqual("gAMA"u8) || type.SequenceEqual("cHRM"u8))
             {
                 if (!browsing) throw Unsupported("UnqualifiedRenderingMetadata");
                 if (length > 1024 * 1024 || type.SequenceEqual("gAMA"u8) &&
@@ -176,7 +225,9 @@ public sealed class SkiaImageDecoder(VisualPolicy policy) : IImageDecoder
             offset += (int)length + 12;
             if (type.SequenceEqual("IEND"u8))
             {
-                return length == 0 && offset == bytes.Length ? ("PNG", width, height) : throw Malformed();
+                if (length != 0 || offset != bytes.Length || analysis && !imageData) throw Malformed();
+                if (gamma && (!srgb || !compatible)) throw Unsupported("UnqualifiedRenderingMetadata");
+                return ("PNG", width, height);
             }
         }
         throw Malformed();
@@ -236,9 +287,10 @@ public sealed class SkiaImageDecoder(VisualPolicy policy) : IImageDecoder
                 }
                 if (uncalibrated && profile is null) throw Unsupported("UnqualifiedRenderingMetadata");
                 var trailer = bytes[offset..];
-                if (analysis && motionOffset == 0 && trailer.EndsWith("SEFT"u8))
+                if (analysis && trailer.EndsWith("SEFT"u8))
                 {
-                    if (!SamsungMotionVideo(trailer, cancellation)) throw Unsupported("UnqualifiedJpegTrailer");
+                    if (!SamsungSef.Validate(trailer, motionOffset, padding, cancellation, out _, out _))
+                        throw Unsupported("UnqualifiedJpegTrailer");
                 }
                 else if (analysis && motionOffset != 0)
                 {
@@ -315,25 +367,6 @@ public sealed class SkiaImageDecoder(VisualPolicy policy) : IImageDecoder
         throw Malformed();
     }
 
-    // Samsung SEF, single MotionPhoto_Data entry. Its directory offset is
-    // measured backwards from SEFH. Require it to cover the entire trailer.
-    internal static bool SamsungMotionVideo(ReadOnlySpan<byte> trailer, CancellationToken cancellation)
-    {
-        const int directorySize = 24;
-        if (trailer.Length < directorySize + 8 + 8 + "MotionPhoto_Data"u8.Length ||
-            BinaryPrimitives.ReadUInt32LittleEndian(trailer[^8..]) != directorySize) return false;
-        var directory = trailer[^(directorySize + 8)..];
-        var block = trailer[..^(directorySize + 8)];
-        if (!directory.StartsWith("SEFH"u8) || BinaryPrimitives.ReadUInt32LittleEndian(directory[4..]) != 101 ||
-            BinaryPrimitives.ReadUInt32LittleEndian(directory[8..]) != 1 ||
-            !directory.Slice(12, 4).SequenceEqual(new byte[] { 0, 0, 0x30, 0x0a }) ||
-            !block[..4].SequenceEqual(directory.Slice(12, 4)) ||
-            BinaryPrimitives.ReadUInt32LittleEndian(directory[16..]) != block.Length ||
-            BinaryPrimitives.ReadUInt32LittleEndian(directory[20..]) != block.Length ||
-            BinaryPrimitives.ReadUInt32LittleEndian(block[4..]) != "MotionPhoto_Data"u8.Length ||
-            !block[8..].StartsWith("MotionPhoto_Data"u8)) return false;
-        return MotionVideo(block[(8 + "MotionPhoto_Data"u8.Length)..], cancellation);
-    }
 
     internal static void ReadLegacyOffset(ReadOnlySpan<byte> data, ref int motionOffset)
     {
@@ -376,7 +409,7 @@ public sealed class SkiaImageDecoder(VisualPolicy policy) : IImageDecoder
                     if (pad is not null && (!int.TryParse(pad, System.Globalization.NumberStyles.None, null, out padding)
                         || padding > 4096)) throw Malformed();
                 }
-                else if (count == 2 && mime == "video/mp4" && semantic == "MotionPhoto" && pad is null &&
+                else if (count == 2 && mime == "video/mp4" && semantic == "MotionPhoto" && pad is null or "0" &&
                     offset == 0 && int.TryParse(length, System.Globalization.NumberStyles.None, null, out offset) && offset > 0)
                 {
                     continue;
