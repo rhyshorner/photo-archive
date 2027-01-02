@@ -61,3 +61,8 @@ Once the requested functionality is implemented and sufficiently verified, stop.
 - Disable external processing and telemetry by default. Require explicit runtime opt-in for any future approved external provider and disclose the destination and payload. Keep biometric embeddings local and private under all settings.
 - Discovery and analysis open originals read-only. Keep portable writes behind an approved, format-specific transaction plan, a verified backup, a persistent journal and post-write checks. Preserve the encoded image payload, rendering-critical properties and untouched metadata. Put unsupported files on the sidecar path only when its own checks pass.
 - Never automatically delete photographs or overwrite human-confirmed information. Require explicit owner approval before destructive development operations. Future archive mutations require an explicit user-approved plan. Use copy-only organisation when that phase arrives.
+
+## Engineering journal
+
+- Add a concise entry to [the engineering journal](docs/engineering-journal.md) for significant fixes and architectural decisions. Link the relevant issues and commits, explain the evidence behind the decision and record measured results and limits.
+- Distinguish preparation, installed workflow checks and owner acceptance. Use aggregate evidence only and keep private material out of the journal.
